@@ -130,8 +130,8 @@
     <div class="tab-body hidden" data-tab-body="output">
       <div class="group">
         <div class="group-title">音声</div>
-        <label class="chk"><input type="checkbox" id="removeAllAudio"> 完成動画から音声をすべて削除する</label>
-        <p class="note">オンにすると、プレビューも無音になり、ブラウザ書き出しでも ffmpeg でも音声トラックのない動画になります。特定のクリップだけ削除するときは「クリップ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
+        <label class="chk"><input type="checkbox" id="removeAllAudio"> 完成動画の音声off（すべてのクリップ）</label>
+        <p class="note">チェックすると、プレビューも無音になり、ブラウザ書き出しでも ffmpeg でも音声トラックのない動画になります。特定のクリップだけ音声off / on にするときは「クリップ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
       </div>
       <div class="group">
         <div class="group-title">出力サイズ</div>
@@ -189,7 +189,7 @@
 
       <div class="group">
         <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
-        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。音声トラックのない動画は、そのクリップの音声を削除してから生成してください。</p>
+        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。音声トラックのない動画は、そのクリップを音声offにしてから生成してください。</p>
         <button class="btn block" id="ffmpegBtn">コマンドを生成</button>
         <textarea id="ffmpegOut" class="code hidden" readonly spellcheck="false"></textarea>
         <div class="row hidden" id="ffmpegActions">

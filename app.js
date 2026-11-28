@@ -322,7 +322,7 @@
     commit();
     c.muted = !c.muted;
     updateClipGain(c);
-    toast(c.muted ? `${c.name} の音声を削除しました` : `${c.name} の音声を戻しました`);
+    toast(`${c.name}：${c.muted ? '音声off' : '音声on'}`);
     refreshAll();
   }
 
@@ -731,12 +731,12 @@
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : '読み込み中…',
-            c.muted || settings.noAudio ? el('span', { class: 'badge-mute' }, '音声なし') : null),
+            c.muted || settings.noAudio ? el('span', { class: 'badge-mute' }, '音声off') : null),
         ),
         el('div', { class: 'acts' },
           el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
           el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
-          el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声を戻す' : '音声を削除', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
+          el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
           el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
           el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕'),
         ),
@@ -910,11 +910,11 @@
     vol.addEventListener('change', () => { refreshAll(); });
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '音声'),
-      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声を削除'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声off'),
       el('div', { class: 'row' },
-        el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップの音声を削除しました'); refreshAll(); } }, '全クリップの音声を削除'),
-        el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップの音声を戻しました'); refreshAll(); } }, 'すべて戻す')),
-      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '「書き出し」タブで音声をすべて削除する設定になっています。') : null,
+        el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップ：音声off'); refreshAll(); } }, '全クリップ音声off'),
+        el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
+      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '「書き出し」タブで完成動画の音声offが設定されています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
       el('p', { class: 'note' }, '速度を変えた区間の音声はピッチを保ったまま伸縮されます。静止中は無音です。'),
     ));
@@ -1082,7 +1082,7 @@
     progTrack.innerHTML = '';
     const ruler = $('#ruler');
     ruler.innerHTML = '';
-    $('#progTlInfo').textContent = clips.length ? `${clips.filter((c) => c.ready).length} クリップ ｜ 合計 ${fmt(totalDur)}${outputHasAudio() ? '' : ' ｜ 音声なし'}` : '';
+    $('#progTlInfo').textContent = clips.length ? `${clips.filter((c) => c.ready).length} クリップ ｜ 合計 ${fmt(totalDur)}${outputHasAudio() ? '' : ' ｜ 音声off'}` : '';
     if (totalDur <= 0) return;
 
     // 目盛り
@@ -1550,7 +1550,7 @@
   $('#removeAllAudio').addEventListener('change', (e) => {
     settings.noAudio = e.target.checked;
     clips.forEach(updateClipGain);
-    toast(settings.noAudio ? '完成動画の音声をすべて削除します' : '音声を戻しました');
+    toast(settings.noAudio ? '完成動画：音声off' : '完成動画：音声on');
     refreshAll();
   });
   $('#fitMode').addEventListener('change', (e) => { settings.fit = e.target.value; });
