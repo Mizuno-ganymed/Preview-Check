@@ -1570,7 +1570,67 @@
     return list.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
   }
 
+  function exportMethod() {
+    const sel = $('#exportMethod');
+    return sel ? sel.value : 'realtime';
+  }
+  function syncExportMethodUI() {
+    const offline = exportMethod() === 'offline';
+    $('#exportNoteOffline').hidden = !offline;
+    $('#exportNoteRealtime').hidden = offline;
+    $('#exportMonitorRow').hidden = offline;
+  }
+  // コマ落ちしない書き出し（webcodecs-export.js）
+  async function startOfflineExport() {
+    buildPieces();
+    if (!pieces.length) { toast('クリップがありません'); return; }
+    stop();
+    applyOutputSize();
+    const [W, H] = outputSize();
+    const controller = new AbortController();
+    state.exporting = { offline: true, controller, running: false };
+    $('#exportProgress').classList.remove('hidden');
+    $('#exportResult').innerHTML = '';
+    $('#exportBtn').disabled = true;
+    $('#exportBar').style.width = '0%';
+    $('#exportStatus').textContent = '準備中…';
+    try {
+      const res = await window.ClipJoinerOffline.render({
+        pieces: pieces.slice(), totalDur, width: W, height: H, fps: settings.fps, fit: settings.fit,
+        bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
+      }, ({ ratio, text }) => {
+        $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
+        $('#exportStatus').textContent = text;
+      }, controller.signal);
+      const name = `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.mp4`;
+      showExportResult(res.blob, name, [
+        `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
+        ...res.notes,
+      ]);
+    } catch (e) {
+      if (e && e.name === 'AbortError') toast('書き出しを中止しました');
+      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「実時間で録画」か ffmpeg での書き出しをお試しください。'); }
+    } finally {
+      state.exporting = null;
+      $('#exportBtn').disabled = false;
+      $('#exportProgress').classList.add('hidden');
+    }
+  }
+  function showExportResult(blob, name, notes = []) {
+    const url = URL.createObjectURL(blob);
+    const box = $('#exportResult');
+    box.innerHTML = '';
+    box.append(
+      el('button', { class: 'btn primary block', onclick: () => download(blob, name) }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
+      ...notes.map((n) => el('p', { class: 'note' }, n)),
+      el('video', { src: url, controls: true }),
+    );
+    if (!hosted) download(blob, name);
+    toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
+  }
+
   async function startExport() {
+    if (exportMethod() === 'offline') return startOfflineExport();
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
     if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。ffmpeg コマンドをご利用ください。'); return; }
@@ -1635,6 +1695,7 @@
   function cancelExport() {
     const ex = state.exporting;
     if (!ex) return;
+    if (ex.offline) { ex.controller.abort(); return; }
     ex.cancelled = true;
     ex.running = false;
     stop();
@@ -1651,15 +1712,7 @@
     const blob = new Blob(ex.chunks, { type });
     const ext = type.includes('mp4') ? 'mp4' : 'webm';
     const name = `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`;
-    const url = URL.createObjectURL(blob);
-    const box = $('#exportResult');
-    box.innerHTML = '';
-    box.append(
-      el('button', { class: 'btn primary block', onclick: () => download(blob, name) }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
-      el('video', { src: url, controls: true }),
-    );
-    if (!hosted) download(blob, name);
-    toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
+    showExportResult(blob, name);
   }
 
   // ====================================================================
@@ -1877,6 +1930,14 @@
   }
 
   $('#exportBtn').addEventListener('click', startExport);
+  $('#exportMethod').addEventListener('change', syncExportMethodUI);
+  if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) {
+    const opt = $('#exportMethod option[value=offline]');
+    opt.disabled = true;
+    opt.textContent += '（このブラウザは未対応）';
+    $('#exportMethod').value = 'realtime';
+  }
+  syncExportMethodUI();
   $('#exportCancel').addEventListener('click', cancelExport);
   let lastFf = { sh: '', bat: '' };
   $('#ffmpegBtn').addEventListener('click', () => {

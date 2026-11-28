@@ -180,6 +180,13 @@
       <div class="group">
         <div class="group-title">ブラウザで書き出し</div>
         <div class="row">
+          <span class="lbl">方法</span>
+          <select id="exportMethod">
+            <option value="offline">コマ落ちなし（1コマずつ変換）</option>
+            <option value="realtime">実時間で録画</option>
+          </select>
+        </div>
+        <div class="row">
           <span class="lbl">画質</span>
           <select id="bitrate">
             <option value="4000000">標準 (4 Mbps)</option>
@@ -187,14 +194,15 @@
             <option value="16000000">最高 (16 Mbps)</option>
           </select>
         </div>
-        <label class="chk"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
+        <label class="chk" id="exportMonitorRow"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
         <button class="btn primary block" id="exportBtn">書き出し開始</button>
         <div class="progress hidden" id="exportProgress">
           <div class="bar"><div id="exportBar"></div></div>
           <div class="row"><span id="exportStatus" class="muted"></span><button class="btn small" id="exportCancel">中止</button></div>
         </div>
         <div id="exportResult"></div>
-        <p class="note">再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。形式はブラウザにより MP4 または WebM になります。</p>
+        <p class="note" id="exportNoteOffline">元動画のフレームを1枚ずつ変換して MP4 を作ります。コマ落ちや尺のずれは起きません。かかる時間はパソコンの速さ次第です（多くは実時間より速く終わります）。Chrome / Edge 向けです。</p>
+        <p class="note" id="exportNoteRealtime" hidden>再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。重い動画やクリップの切り替わりで、コマ落ちや尺のずれが起きることがあります。形式はブラウザにより MP4 または WebM になります。</p>
       </div>
 
       <div class="group" id="directGroup">
@@ -315,6 +323,9 @@
 </dialog>
 
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<script src="vendor/mp4box.all.min.js"></script>
+<script src="vendor/mp4-muxer.js"></script>
+<script src="webcodecs-export.js"></script>
 <script src="guides.js"></script>
 <script src="app.js"></script>
 </body>
