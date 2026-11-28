@@ -52,7 +52,12 @@
       <div class="mode-info" id="modeInfo"></div>
       <div class="overlay-toggles">
         <label class="chk" title="右上に、いまの区間の伸縮率（0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> 倍率表示</label>
-        <label class="chk" title="左上に、元のソース動画を元の速さで小さく重ねます（全体表示のとき）"><input type="checkbox" id="ovPip" checked> 元動画</label>
+        <label class="chk" title="左上に、元のソース動画を元の速さで小さく重ねます（全体表示のとき）"><input type="checkbox" id="ovPip"> 元動画</label>
+        <select id="pipScaleBar" title="元動画の大きさ" hidden>
+          <option value="0.5">1/4</option>
+          <option value="0.3333" selected>1/9</option>
+          <option value="0.25">1/16</option>
+        </select>
       </div>
       <div class="pencil-bar" id="pencilBar">
         <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
@@ -83,6 +88,7 @@
       <canvas id="screen"></canvas>
       <canvas id="overlay"></canvas>
       <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
+      <div class="stage-status" id="stageStatus" hidden></div>
     </div>
     <div class="transport">
       <div class="tp-left">
@@ -145,12 +151,12 @@
       <div class="group">
         <div class="group-title">重ねて表示</div>
         <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
-        <label class="chk"><input type="checkbox" data-ov="pip" checked> 左上に元のソース動画</label>
+        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
         <div class="row indent">
           <span class="lbl">大きさ</span>
           <select id="pipScale">
             <option value="0.5">画面の 1/4（縦横 1/2）</option>
-            <option value="0.3333">画面の 1/9（縦横 1/3）</option>
+            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
             <option value="0.25">画面の 1/16（縦横 1/4）</option>
           </select>
         </div>

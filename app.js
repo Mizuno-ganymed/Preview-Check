@@ -118,8 +118,8 @@
     fit: 'contain', fps: 30,
     noAudio: false,            // 完成動画から音声をすべて削除
     badge: true,               // 右上に伸縮率を表示
-    pip: true,                 // 左上に元のソース動画
-    pipScale: 0.5,             // 元動画の大きさ（縦横の倍率。0.5 = 画面の1/4）
+    pip: false,                // 左上に元のソース動画（最初は非表示）
+    pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
   };
 
   const guides = {
@@ -351,6 +351,37 @@
     drawImageFit(video, video.videoWidth, video.videoHeight);
     drawOverlays();
     drawAnnotations();
+  }
+
+  // ====================================================================
+  // 動画ビューの状態表示（読み込み中・キャッシュ中）。画面の上に重ねるだけで、録画や書き出しには入らない
+  // ====================================================================
+  let stallSince = 0, lastStatus = '';
+  function updateStageStatus(now) {
+    const msgs = [];
+    const c = state.mode === 'source' ? selectedClip() : (pieces[state.pieceIdx] || {}).clip;
+    const v = state.mode === 'source' ? (c && c.video) : activeVideo;
+    let loading = false;
+    if (state.pendingPlay || (c && !c.ready)) loading = true;
+    else if (state.playing && v && (v.seeking || v.readyState < 3)) {
+      if (!stallSince) stallSince = now;
+      if (now - stallSince > 400) loading = true; // 一瞬の待ちは出さない
+    } else stallSince = 0;
+    if (loading) msgs.push('読み込み中…');
+    const building = clips.filter((x) => x.scrub && !x.scrub.done);
+    if (building.length) {
+      const total = building.reduce((a, x) => a + x.scrub.n, 0);
+      const done = building.reduce((a, x) => a + x.scrub.count, 0);
+      const pct = Math.floor((done / Math.max(1, total)) * 100);
+      msgs.push(`キャッシュ中 ${pct}%` + (building.some((x) => x.scrub.yielding) ? '（再生を優先して一時停止中）' : ''));
+    }
+    const text = msgs.join('　');
+    if (text !== lastStatus) {
+      lastStatus = text;
+      const box = $('#stageStatus');
+      box.textContent = text;
+      box.hidden = !text;
+    }
   }
 
   // ====================================================================
@@ -674,7 +705,11 @@
     ensureAudio();
     if (state.mode === 'source') {
       const c = selectedClip();
-      if (!c || !c.ready) return;
+      if (!c || !c.ready) {
+        // 読み込みが終わる前に押されたら、終わりしだい再生する
+        if (c) { state.pendingPlay = true; $('#playBtn').textContent = '❚❚'; }
+        return;
+      }
       const v = c.video;
       if (vTime(v) >= c.duration - 0.05) requestSeek(v, 0);
       v.playbackRate = 1;
@@ -684,7 +719,10 @@
       state.playing = true;
     } else {
       buildPieces();
-      if (!pieces.length) return;
+      if (!pieces.length) {
+        if (clips.length) { state.pendingPlay = true; $('#playBtn').textContent = '❚❚'; }
+        return;
+      }
       if (state.progT >= totalDur - 0.02) state.progT = 0;
       state.playing = true;
       enterPiece(pieceIndexAt(state.progT), state.progT, true);
@@ -693,6 +731,7 @@
   }
   function stop() {
     state.playing = false;
+    state.pendingPlay = false;
     for (const c of clips) if (!c.video.paused) c.video.pause();
     $('#playBtn').textContent = '▶';
   }
@@ -803,6 +842,7 @@
       drawFrame(activeVideo);
     }
     renderPlayheads();
+    updateStageStatus(now);
     if (state.exporting && state.exporting.running) updateExportProgress();
     if (mic.stream) updateMicMeters();
     requestAnimationFrame(loop);
@@ -882,11 +922,14 @@
           else if (v.audioTracks && 'length' in v.audioTracks) c.hasAudio = v.audioTracks.length > 0;
         }
         if (pendingProject) applyProjectTo(c);
+        const wantPlay = state.pendingPlay; // 読み込み前に押された再生（下の selectClip で消えないように先に覚える）
         if (!selectedClip()) selectClip(c.id);
         else if (c.id === state.selectedId) selectClip(c.id);
         applyOutputSize();
         refreshAll();
         makeThumbs(c);
+        if (wantPlay && c.ready && (state.mode === 'program' || c.id === state.selectedId)) { state.pendingPlay = false; play(); }
+        else if (wantPlay) state.pendingPlay = true;
       }, { once: true });
       c.video.addEventListener('error', () => toast(`${c.name}: このブラウザでは再生できない形式です`), { once: true });
       updateClipGain(c);
@@ -922,6 +965,8 @@
   const SCRUB_LRU = 90;         // デコード済み画像を保持する枚数
   const scrubQueue = [];
   let scrubBusy = false;
+  // 再生中・書き出し中は、裏の作り置きを止めて動画の処理を譲る
+  function playbackBusy() { return state.playing || !!state.exporting; }
   async function runScrub() {
     if (scrubBusy) return;
     scrubBusy = true;
@@ -968,19 +1013,33 @@
         updateScrubProgress(c);
       }, 'image/jpeg', 0.7);
     };
-    // 1) 高速再生しながら、表示されたフレームを取り込む
+    // 1) 高速再生しながら、表示されたフレームを取り込む。
+    //    ユーザーが再生している間は、動画の処理を取り合わないように一時停止して、再生を優先する。
     if ('requestVideoFrameCallback' in v) {
       v.playbackRate = clamp(Math.round(interval * 30), 1, 16);
       await new Promise((resolve) => {
-        const limit = setTimeout(finish, (c.duration / v.playbackRate) * 3000 + 10000);
-        function finish() { clearTimeout(limit); v.pause(); resolve(); }
+        let budget = (c.duration / v.playbackRate) * 3000 + 10000; // 一時停止中は減らさない
+        let done = false;
+        let tick = 0;
+        const finish = () => { if (done) return; done = true; clearInterval(tick); v.pause(); sc.yielding = false; resolve(); };
         const onFrame = (now, meta) => {
           capture(meta.mediaTime);
-          if (!v.ended && !v.paused) v.requestVideoFrameCallback(onFrame);
+          if (!v.ended) v.requestVideoFrameCallback(onFrame);
         };
+        tick = setInterval(() => {
+          if (playbackBusy()) {
+            sc.yielding = true;
+            if (!v.paused) v.pause();
+            return;
+          }
+          sc.yielding = false;
+          budget -= 200;
+          if (budget <= 0) { finish(); return; }
+          if (v.paused && !v.ended) v.play().catch(() => {});
+        }, 200);
         v.requestVideoFrameCallback(onFrame);
         v.addEventListener('ended', finish, { once: true });
-        v.play().catch(finish);
+        if (!playbackBusy()) v.play().catch(finish);
       });
     }
     // 2) 取りこぼし（前後どちらにも画像がない位置）だけシークで補う
@@ -992,6 +1051,8 @@
     });
     for (let i = 0; i < n; i++) {
       if (sc.frames[i] || sc.frames[i - 1] || sc.frames[i + 1]) continue;
+      while (playbackBusy()) { sc.yielding = true; await new Promise((r) => setTimeout(r, 200)); }
+      sc.yielding = false;
       await seekTo(Math.min(i * interval, Math.max(0, c.duration - 0.03)));
       capture(i * interval);
     }
@@ -2297,9 +2358,9 @@
     $('#fps').value = String(settings.fps);
     $('#removeAllAudio').checked = !!settings.noAudio;
     $('#ovBadge').checked = settings.badge !== false;
-    $('#ovPip').checked = settings.pip !== false;
-    $$('[data-ov]').forEach((cb) => { cb.checked = settings[cb.dataset.ov] !== false; });
-    $('#pipScale').value = String(settings.pipScale || 0.5);
+    $('#ovPip').checked = !!settings.pip;
+    $$('[data-ov]').forEach((cb) => { cb.checked = cb.dataset.ov === 'pip' ? !!settings.pip : settings.badge !== false; });
+    syncPipScaleUI();
     clips.forEach(updateClipGain);
     $('#guidesToggle').checked = guides.enabled;
     $$('[data-guide]').forEach((cb) => { cb.checked = !!guides[cb.dataset.guide]; });
@@ -2320,12 +2381,22 @@
     const mirror = document.querySelector(`[data-ov="${key}"]`);
     if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
+    if (key === 'pip') syncPipScaleUI();
     if (activeVideo) drawFrame(activeVideo);
   }
   $('#ovBadge').addEventListener('change', (e) => setOverlay('badge', e.target.checked));
   $('#ovPip').addEventListener('change', (e) => setOverlay('pip', e.target.checked));
   $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
-  $('#pipScale').addEventListener('change', (e) => { settings.pipScale = +e.target.value; if (activeVideo) drawFrame(activeVideo); });
+  // 元動画の大きさ：構図ガイドタブと、ツールバーの「元動画」の隣の両方から選べる
+  function syncPipScaleUI() {
+    const v = String(settings.pipScale || 0.3333);
+    $('#pipScale').value = v;
+    $('#pipScaleBar').value = v;
+    $('#pipScaleBar').hidden = !settings.pip;
+  }
+  for (const id of ['#pipScale', '#pipScaleBar']) {
+    $(id).addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
+  }
   $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
   $('#penClear').addEventListener('click', clearAnnotations);
   $('#penUndo').addEventListener('click', undoAnno);

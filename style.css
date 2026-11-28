@@ -355,3 +355,11 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .tool-toggle button.on { background: var(--accent); color: #fff; }
 .stage.pencil.eraser { cursor: cell; }
 .pencil-tools .btn:disabled { opacity: .4; }
+
+/* 動画ビューの状態表示（読み込み中・キャッシュ中）：録画には入らない */
+.stage-status {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; pointer-events: none;
+  background: #000c; color: #fff; font-size: 13px; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 2px 8px #0008;
+}
+#pipScaleBar { padding: 1px 4px; font-size: 12px; }
