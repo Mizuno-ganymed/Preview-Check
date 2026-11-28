@@ -440,8 +440,16 @@
     for (const c of clips) if (c.video !== v && !c.video.paused) c.video.pause();
   }
 
+  // 「実時間で録画」中か（録画中は再生・スクラブの操作がそのまま録画される）
+  function liveRec() { return !!(state.exporting && !state.exporting.offline); }
+  function blockedWhileRec() {
+    if (!liveRec()) return false;
+    toast('録画中は、再生・停止・スクラブだけ操作できます');
+    return true;
+  }
   function setMode(mode) {
     if (state.mode === mode) return;
+    if (mode !== 'program' && blockedWhileRec()) return;
     stop();
     state.mode = mode;
     $('#modeSource').classList.toggle('active', mode === 'source');
@@ -482,7 +490,7 @@
     for (const c of clips) if (!c.video.paused) c.video.pause();
     $('#playBtn').textContent = '▶';
   }
-  function togglePlay() { if (state.exporting) return; state.playing ? stop() : play(); }
+  function togglePlay() { if (state.exporting && state.exporting.offline) return; state.playing ? stop() : play(); }
 
   function enterPiece(i, t, forceSeek) {
     const p = pieces[i];
@@ -535,7 +543,7 @@
       } else {
         state.progT = totalDur;
         stop();
-        if (state.exporting) finishExport();
+        if (liveRec() && $('#recAutoStop').checked) finishExport();
       }
     }
   }
@@ -567,7 +575,7 @@
   }
 
   function step(dt) {
-    if (state.exporting) return;
+    if (state.exporting && state.exporting.offline) return;
     stop();
     if (state.mode === 'source') {
       const c = selectedClip();
@@ -639,6 +647,7 @@
   // ファイル読み込み
   // ====================================================================
   function addFiles(files) {
+    if (blockedWhileRec()) return;
     const vids = Array.from(files).filter((f) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|ogv|avi)$/i.test(f.name));
     if (!vids.length) { toast('動画ファイルが見つかりません'); return; }
     commit();
@@ -1259,6 +1268,7 @@
   }
 
   function startHandleDrag(e, which) {
+    if (blockedWhileRec()) return;
     const c = selectedClip();
     if (!c || !c.ready) return;
     stop();
@@ -1276,6 +1286,7 @@
   $('#handleOut').addEventListener('pointerdown', (e) => startHandleDrag(e, 'out'));
 
   function startKeyDrag(e, c, k) {
+    if (blockedWhileRec()) { e.stopPropagation(); return; }
     e.stopPropagation();
     stop();
     if (state.mode !== 'source') setMode('source');
@@ -1304,6 +1315,7 @@
 
   // ストリップのクリック/ドラッグでシーク
   strip.addEventListener('pointerdown', (e) => {
+    if (blockedWhileRec()) return;
     const c = selectedClip();
     if (!c || !c.ready) return;
     stop();
@@ -1365,6 +1377,7 @@
 
   // 区間の右端ドラッグで長さ（速度）を変える
   function startPieceDrag(e, p, grip) {
+    if (blockedWhileRec()) { e.stopPropagation(); return; }
     e.stopPropagation();
     stop();
     const c = p.clip;
@@ -1421,7 +1434,7 @@
   const STAGE_SCRUB_STEP = 0.5;
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || state.exporting) return;
+    if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
     let base;
     if (state.mode === 'source') {
       const c = selectedClip();
@@ -1578,7 +1591,7 @@
     const offline = exportMethod() === 'offline';
     $('#exportNoteOffline').hidden = !offline;
     $('#exportNoteRealtime').hidden = offline;
-    $('#exportMonitorRow').hidden = offline;
+    $('#realtimeOptions').hidden = offline;
   }
   // コマ落ちしない書き出し（webcodecs-export.js）
   async function startOfflineExport() {
@@ -1669,6 +1682,8 @@
     rec.start(500);
     state.exporting.running = true;
     state.exporting.startWall = performance.now();
+    document.body.classList.add('live-recording');
+    $('#exportFinish').hidden = false;
     play();
   }
   function waitSeeked(v) {
@@ -1683,12 +1698,15 @@
   function updateExportProgress() {
     const r = totalDur > 0 ? state.progT / totalDur : 0;
     $('#exportBar').style.width = (r * 100).toFixed(1) + '%';
-    $('#exportStatus').textContent = `書き出し中… ${fmt(state.progT)} / ${fmt(totalDur)}`;
+    const rec = (performance.now() - state.exporting.startWall) / 1000;
+    $('#exportStatus').textContent = `● 録画中 ${fmt(rec)} ｜ 表示位置 ${fmt(state.progT)} / ${fmt(totalDur)}`;
   }
   function finishExport() {
     const ex = state.exporting;
     if (!ex || !ex.running) return;
     ex.running = false;
+    stop();
+    $('#exportStatus').textContent = '録画を仕上げています…';
     // 最後のフレームを確実に入れる
     setTimeout(() => { if (ex.rec.state !== 'inactive') ex.rec.stop(); }, 300);
   }
@@ -1704,6 +1722,8 @@
   function onRecorderStop() {
     const ex = state.exporting;
     state.exporting = null;
+    document.body.classList.remove('live-recording');
+    $('#exportFinish').hidden = true;
     if (monitorGain) monitorGain.gain.value = 1;
     $('#exportBtn').disabled = false;
     $('#exportProgress').classList.add('hidden');
@@ -1939,6 +1959,7 @@
   }
   syncExportMethodUI();
   $('#exportCancel').addEventListener('click', cancelExport);
+  $('#exportFinish').addEventListener('click', finishExport);
   let lastFf = { sh: '', bat: '' };
   $('#ffmpegBtn').addEventListener('click', () => {
     const sh = buildFfmpeg(false);
@@ -2259,10 +2280,15 @@
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     const k = CODE_KEYS[e.code] || e.key;
+    if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
+    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g'].includes(k)) {
+      if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
+      return;
+    }
     switch (k) {
       case ' ': e.preventDefault(); togglePlay(); break;
       case 'ArrowLeft': e.preventDefault(); step(e.shiftKey ? -1 : -1 / fps); break;

@@ -329,3 +329,11 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 #ffLog { height: 140px; white-space: pre-wrap; overflow: auto; }
 #ffResult .row { margin-top: 8px; }
 #ffResult .done { color: #5fd18a; overflow-wrap: anywhere; }
+
+/* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
+.live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts,
+.live-recording .clips-panel .panel-title label, .live-recording [data-tab-body="clip"],
+.live-recording #modeSource, .live-recording .tp-right, .live-recording #undoBtn, .live-recording #redoBtn,
+.live-recording .top-actions label, .live-recording #saveProjectBtn { pointer-events: none; opacity: .45; }
+.live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
+#exportStatus { font-variant-numeric: tabular-nums; }
