@@ -138,15 +138,18 @@
     video.playsInline = true;
     video.crossOrigin = 'anonymous';
     installSeekChain(video);
+    video.addEventListener('seeked', () => { video._shownTime = video.currentTime; });
     const clip = {
       id: uid(), file, name: file.name, size: file.size, url, video,
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
       thumbs: [], thumb: '',
+      scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
       hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
       audio: null,
     };
+    video._clip = clip;
     clipById.set(clip.id, clip);
     detectAudio(file).then((v) => {
       if (v != null) { clip.hasAudio = v; refreshAll(); }
@@ -314,18 +317,31 @@
     octx.restore();
   }
 
-  function drawFrame(video) {
+  function drawImageFit(img, vw, vh) {
     const W = screen.width, H = screen.height;
-    if (!video || video.readyState < 2 || !video.videoWidth) {
-      if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); }
-      return;
-    }
-    const vw = video.videoWidth, vh = video.videoHeight;
     const scale = settings.fit === 'cover' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
     const dw = vw * scale, dh = vh * scale;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
-    sctx.drawImage(video, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    sctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+  function drawFrame(video) {
+    if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height); return; }
+    const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
+    if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
+    // シークが追いついていない間（スクラブ中など）は、作り置きの画像を表示する。
+    // 1フレーム送り程度のずれなら、作り置き（低解像度）には切り替えない。
+    const c = video._clip;
+    if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
+      const target = vTime(video);
+      const shown = video._shownTime != null ? video._shownTime : -1;
+      if (Math.abs(target - shown) > c.scrub.interval / 2) {
+        const bmp = scrubBitmap(c, target);
+        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height); return; }
+      }
+    }
+    if (!ready) return;
+    drawImageFit(video, video.videoWidth, video.videoHeight);
   }
 
   // ====================================================================
@@ -672,8 +688,136 @@
       try { await genThumbs(c); } catch (e) { console.warn(e); }
       renderClipList();
       if (c.id === state.selectedId) renderSourceTimeline();
+      if (!c.scrub) { scrubQueue.push(c); runScrub(); }
     }
     thumbBusy = false;
+  }
+
+  // ====================================================================
+  // スクラブ用の作り置き画像
+  // ====================================================================
+  // 読み込み後、裏で動画を高速再生しながら小さな JPEG を一定間隔で作り置きする。
+  // 圧縮動画の任意位置へのシークは重いので、ドラッグ中はこの画像を表示し、
+  // 正確なフレームが届いたら差し替える。取りこぼした区間だけシークで補う。
+  const SCRUB_W = 384;          // 作り置き画像の幅（px）
+  const SCRUB_MAX_FRAMES = 1200;
+  const SCRUB_LRU = 90;         // デコード済み画像を保持する枚数
+  const scrubQueue = [];
+  let scrubBusy = false;
+  async function runScrub() {
+    if (scrubBusy) return;
+    scrubBusy = true;
+    while (scrubQueue.length) {
+      const c = scrubQueue.shift();
+      if (c.scrub || !c.ready) continue;
+      try { await buildScrubCache(c); } catch (e) { console.warn('scrub cache', e); }
+    }
+    scrubBusy = false;
+  }
+  function updateScrubProgress(c) {
+    const bar = document.querySelector(`.clip-item[data-id="${c.id}"] .scrub-bar`);
+    if (!bar) return;
+    const p = c.scrub ? c.scrub.progress : 0;
+    bar.hidden = !c.scrub || c.scrub.done;
+    bar.firstChild.style.width = (p * 100).toFixed(0) + '%';
+  }
+  async function buildScrubCache(c) {
+    const interval = Math.max(0.1, c.duration / SCRUB_MAX_FRAMES);
+    const n = Math.floor(c.duration / interval) + 1;
+    const sc = { interval, n, frames: new Array(n), bitmaps: new Map(), decoding: new Set(), progress: 0, done: false, count: 0 };
+    c.scrub = sc;
+    updateScrubProgress(c);
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.src = c.url;
+    await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
+    const cw = SCRUB_W, ch = Math.max(2, Math.round(SCRUB_W * (v.videoHeight || 9) / (v.videoWidth || 16)));
+    const cv = document.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    const cx = cv.getContext('2d');
+    const capture = (t) => {
+      const i = clamp(Math.round(t / interval), 0, n - 1);
+      if (sc.frames[i]) return;
+      sc.frames[i] = 'pending';
+      cx.drawImage(v, 0, 0, cw, ch);
+      cv.toBlob((b) => {
+        if (!b) { sc.frames[i] = null; return; }
+        sc.frames[i] = b;
+        sc.count++;
+        sc.progress = Math.min(1, sc.count / n);
+        updateScrubProgress(c);
+      }, 'image/jpeg', 0.7);
+    };
+    // 1) 高速再生しながら、表示されたフレームを取り込む
+    if ('requestVideoFrameCallback' in v) {
+      v.playbackRate = clamp(Math.round(interval * 30), 1, 16);
+      await new Promise((resolve) => {
+        const limit = setTimeout(finish, (c.duration / v.playbackRate) * 3000 + 10000);
+        function finish() { clearTimeout(limit); v.pause(); resolve(); }
+        const onFrame = (now, meta) => {
+          capture(meta.mediaTime);
+          if (!v.ended && !v.paused) v.requestVideoFrameCallback(onFrame);
+        };
+        v.requestVideoFrameCallback(onFrame);
+        v.addEventListener('ended', finish, { once: true });
+        v.play().catch(finish);
+      });
+    }
+    // 2) 取りこぼし（前後どちらにも画像がない位置）だけシークで補う
+    const seekTo = (t) => new Promise((res) => {
+      const done = () => { clearTimeout(to); res(); };
+      const to = setTimeout(done, 3000);
+      v.addEventListener('seeked', done, { once: true });
+      v.currentTime = t;
+    });
+    for (let i = 0; i < n; i++) {
+      if (sc.frames[i] || sc.frames[i - 1] || sc.frames[i + 1]) continue;
+      await seekTo(Math.min(i * interval, Math.max(0, c.duration - 0.03)));
+      capture(i * interval);
+    }
+    await new Promise((r) => setTimeout(r, 50)); // toBlob の完了待ち
+    sc.done = true;
+    sc.progress = 1;
+    updateScrubProgress(c);
+    v.removeAttribute('src');
+    v.load();
+  }
+  // 時刻 t に最も近い作り置き画像（デコード済み）を返す。未デコードなら裏でデコードを始め、近いものを返す
+  function scrubBitmap(c, t) {
+    const sc = c.scrub;
+    const i = clamp(Math.round(t / sc.interval), 0, sc.n - 1);
+    requestScrubDecode(sc, i);
+    const exact = sc.bitmaps.get(i);
+    if (exact) {
+      sc.bitmaps.delete(i); sc.bitmaps.set(i, exact); // LRU 更新
+      sc.last = exact;
+      return exact;
+    }
+    // ちょうどの画像がまだない（取りこぼし・デコード中）ときは ±3 枚以内の近いものを使う
+    for (let d = 1; d <= 3; d++) {
+      for (const j of [i - d, i + d]) {
+        if (j < 0 || j >= sc.n) continue;
+        const b = sc.bitmaps.get(j);
+        if (b) { sc.last = b; return b; }
+        if (!(sc.frames[i] instanceof Blob)) requestScrubDecode(sc, j);
+      }
+    }
+    return sc.last || null;
+  }
+  function requestScrubDecode(sc, j) {
+    const b = sc.frames[j];
+    if (!(b instanceof Blob) || sc.bitmaps.has(j) || sc.decoding.has(j)) return;
+    sc.decoding.add(j);
+    createImageBitmap(b).then((bmp) => {
+      sc.bitmaps.set(j, bmp);
+      while (sc.bitmaps.size > SCRUB_LRU) {
+        const [k, old] = sc.bitmaps.entries().next().value;
+        sc.bitmaps.delete(k);
+        if (old !== sc.last) old.close();
+      }
+    }).catch(() => {}).finally(() => sc.decoding.delete(j));
   }
   function genThumbs(c) {
     return new Promise((resolve) => {
@@ -791,7 +935,7 @@
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, keys: src.keys.map((k) => ({ ...k, id: uid() })),
-      thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio,
+      thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
       c.duration = c.video.duration; c.width = c.video.videoWidth; c.height = c.video.videoHeight; c.ready = true;
@@ -818,7 +962,9 @@
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
       const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : ''), draggable: 'true', 'data-id': c.id },
         el('div', { class: 'idx', title: 'ドラッグで並べ替え' }, String(i + 1)),
-        el('div', { class: 'thumb', style: c.thumb ? `background-image:url(${c.thumb})` : '' }),
+        el('div', { class: 'thumb', style: c.thumb ? `background-image:url(${c.thumb})` : '' },
+          el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
+            el('i', { style: `width:${c.scrub ? (c.scrub.progress * 100).toFixed(0) : 0}%` }))),
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
@@ -1771,7 +1917,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
 
   // 起動
   syncSettingsUI();

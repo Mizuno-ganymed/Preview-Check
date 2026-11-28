@@ -85,7 +85,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item.drop-before { box-shadow: 0 -3px 0 var(--accent); }
 .clip-item.drop-after { box-shadow: 0 3px 0 var(--accent); }
 .clip-item .idx { color: var(--muted); font-size: 12px; text-align: center; cursor: grab; }
-.clip-item .thumb { width: 64px; height: 36px; border-radius: 4px; background: #000 center/cover no-repeat; }
+.clip-item .thumb { width: 64px; height: 36px; border-radius: 4px; position: relative; overflow: hidden; background: #000 center/cover no-repeat; }
+.clip-item .scrub-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #000a; }
+.clip-item .scrub-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
 .clip-item .meta { min-width: 0; }
 .clip-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .clip-item .dur { color: var(--muted); font-size: 11px; }
