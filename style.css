@@ -230,7 +230,7 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .playhead::before { content: ""; position: absolute; top: -1px; left: -5px; border: 6px solid transparent; border-top-color: #fff; }
 
 .prog-tl { position: relative; height: 62px; user-select: none; touch-action: none; }
-.ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; font-size: 10px; color: var(--muted); cursor: pointer; }
+.ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
 .prog-track { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; background: #0d0f13; border-radius: 6px; cursor: text; }
 .pclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; overflow: hidden; border: 1px solid #000; }
@@ -261,19 +261,24 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
 .howto li { margin-bottom: 4px; }
 
 .toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #000e; color: #fff; padding: 8px 14px;
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: #000e; color: #fff; padding: 8px 14px;
   border-radius: 8px; z-index: 200; font-size: 13px; pointer-events: none; transition: opacity .3s;
 }
 
 @media (max-width: 1000px) {
   body { overflow: auto; }
   .layout {
-    grid-template-columns: 1fr;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 60vh auto auto;
     grid-template-areas: "clips" "center" "tl" "inspector";
   }
   .clips-panel { max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
   .inspector { border-left: 0; }
+  .topbar, .mode-bar, .transport, .timelines, .tab-body, .panel-title { padding-left: 16px; padding-right: 16px; }
+  .clip-list { padding-left: 16px; padding-right: 16px; }
+  .stage { margin: 0 16px; }
+  .tl-legend { margin-left: 0; }
 }
 [hidden] { display: none !important; }
 #exportResult a.btn { white-space: normal; word-break: break-all; text-align: center; }

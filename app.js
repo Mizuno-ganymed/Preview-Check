@@ -54,12 +54,40 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 1800);
   }
-  function download(blob, name) {
+  // claude.ai で公開したページでは、保存はページの downloads 機能を通す。
+  // ローカルで開いた場合（window.claude なし）は通常のダウンロードにする。
+  const hosted = !!(window.claude && window.claude.use);
+  const downloadsP = hosted ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+  async function download(blob, name) {
+    if (hosted) {
+      const dl = await downloadsP;
+      if (!dl) { showMessage('この表示ではファイルを保存できません。'); return false; }
+      try { await dl.save({ filename: name, data: blob }); return true; }
+      catch (e) {
+        if (e && e.code === 'declined') return false;
+        if (e && e.code === 'rate_limited') { toast('少し待ってからもう一度お試しください'); return false; }
+        showMessage('保存できませんでした' + (e && e.message ? `：${e.message}` : ''));
+        return false;
+      }
+    }
     const a = el('a', { href: URL.createObjectURL(blob), download: name });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
+  }
+  // alert() の代わり（公開ページでは alert が表示されないため）
+  function showMessage(msg) {
+    let d = $('#msgDialog');
+    if (!d) {
+      d = el('dialog', { id: 'msgDialog' },
+        el('p', { class: 'msg', style: 'white-space:pre-wrap;margin:0 0 14px' }),
+        el('form', { method: 'dialog' }, el('button', { class: 'btn primary' }, 'OK')));
+      document.body.append(d);
+    }
+    d.querySelector('.msg').textContent = msg;
+    if (!d.open) d.showModal();
   }
 
   // ====================================================================
@@ -1246,7 +1274,7 @@
   async function startExport() {
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
-    if (!window.MediaRecorder || !screen.captureStream) { alert('このブラウザは録画書き出しに対応していません。ffmpeg コマンドをご利用ください。'); return; }
+    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。ffmpeg コマンドをご利用ください。'); return; }
     stop();
     ensureAudio();
     setMode('program');
@@ -1328,11 +1356,11 @@
     const box = $('#exportResult');
     box.innerHTML = '';
     box.append(
-      el('a', { href: url, download: name, class: 'btn primary block' }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
+      el('button', { class: 'btn primary block', onclick: () => download(blob, name) }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
       el('video', { src: url, controls: true }),
     );
-    download(blob, name);
-    toast('書き出しが完了しました');
+    if (!hosted) download(blob, name);
+    toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
   }
 
   // ====================================================================
@@ -1435,7 +1463,7 @@
     clips = [...withOrder.sort((a, b) => a._projOrder - b._projOrder), ...others];
   }
   function loadProject(obj) {
-    if (!obj || obj.app !== 'clip-joiner') { alert('Clip Joiner のプロジェクトファイルではありません。'); return; }
+    if (!obj || obj.app !== 'clip-joiner') { showMessage('Clip Joiner のプロジェクトファイルではありません。'); return; }
     commit();
     Object.assign(settings, obj.settings || {});
     Object.assign(guides, obj.guides || {});
@@ -1447,7 +1475,7 @@
     applyOutputSize();
     refreshAll();
     if (missing.length) {
-      alert(`プロジェクトを読み込みました。\n次の動画を「＋ 動画を追加」で追加すると、編集内容が自動で適用されます:\n\n・${missing.join('\n・')}`);
+      showMessage(`プロジェクトを読み込みました。\n次の動画を「＋ 動画を追加」で追加すると、編集内容が自動で適用されます:\n\n・${missing.join('\n・')}`);
     } else toast('プロジェクトを読み込みました');
   }
 
@@ -1465,7 +1493,7 @@
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    try { loadProject(JSON.parse(await f.text())); } catch (err) { alert('読み込みに失敗しました: ' + err.message); }
+    try { loadProject(JSON.parse(await f.text())); } catch (err) { showMessage('読み込みに失敗しました: ' + err.message); }
   });
   $('#saveProjectBtn').addEventListener('click', () => {
     download(new Blob([JSON.stringify(projectJSON(), null, 2)], { type: 'application/json' }), 'clip-joiner-project.json');
@@ -1539,8 +1567,8 @@
     try { await navigator.clipboard.writeText($('#ffmpegOut').value); toast('コピーしました'); }
     catch { $('#ffmpegOut').select(); document.execCommand('copy'); toast('コピーしました'); }
   });
-  $('#ffSaveSh').addEventListener('click', () => download(new Blob([`#!/bin/sh\ncd "$(dirname "$0")"\n${lastFf.sh}\n`], { type: 'text/x-sh' }), 'join.sh'));
-  $('#ffSaveBat').addEventListener('click', () => download(new Blob([`@echo off\r\ncd /d "%~dp0"\r\n${lastFf.bat.replace(/%/g, '%%')}\r\npause\r\n`], { type: 'application/x-bat' }), 'join.bat'));
+  $('#ffSaveSh').addEventListener('click', () => download(new Blob([`#!/bin/sh\ncd "$(dirname "$0")"\n${lastFf.sh}\n`], { type: 'text/x-sh' }), hosted ? 'join.sh.txt' : 'join.sh'));
+  $('#ffSaveBat').addEventListener('click', () => download(new Blob([`@echo off\r\ncd /d "%~dp0"\r\n${lastFf.bat.replace(/%/g, '%%')}\r\npause\r\n`], { type: 'application/x-bat' }), hosted ? 'join.bat.txt' : 'join.bat'));
 
   // ドラッグ＆ドロップでファイル追加
   let dragDepth = 0;
