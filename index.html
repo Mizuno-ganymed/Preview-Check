@@ -296,7 +296,7 @@
         <span class="tl-legend">
           <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
           <span class="lg kf"></span>キー（ドラッグで移動）
-          <span class="lg seg"></span>区間（クリックで速度を編集）
+          <span class="lg seg"></span>区間（クリックで伸縮率を編集）
         </span>
       </div>
       <div class="src-tl" id="srcTl">
@@ -317,8 +317,8 @@
         <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
         <span class="tl-legend">
-          区間の右端をドラッグすると、その区間の長さ（＝速度）を伸び縮みできます
-          <span class="lg slow"></span>スロー <span class="lg fast"></span>早送り <span class="lg hold"></span>静止
+          区間の右端をドラッグすると、その区間の長さ（＝伸縮率）を伸び縮みできます
+          <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止
         </span>
       </div>
       <div class="prog-tl" id="progTl">
@@ -342,7 +342,7 @@
     <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
     <tr><td><kbd>k</kbd></td><td>現在位置にキーを打つ</td></tr>
     <tr><td><kbd>Delete</kbd></td><td>選択中のキーを削除</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 遅く / 速く</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 縮める / 伸ばす（伸縮率）</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
     <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
     <tr><td><kbd>p</kbd> / <kbd>c</kbd></td><td>鉛筆のオン・オフ / 書き込みを全部消す</td></tr>
@@ -354,7 +354,7 @@
   <ol class="howto">
     <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
     <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
-    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
+    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに伸縮率（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
     <li>全体表示で完成形を確認し、「書き出し」タブから出力します。</li>
   </ol>
   <form method="dialog"><button class="btn primary">閉じる</button></form>

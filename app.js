@@ -24,8 +24,11 @@
     const s = t - m * 60;
     return (neg ? '-' : '') + String(m).padStart(2, '0') + ':' + s.toFixed(2).padStart(5, '0');
   }
-  function fmtSpeed(s) {
-    return (s >= 10 ? s.toFixed(1) : s.toFixed(2)).replace(/\.?0+$/, '') + 'x';
+  // 伸縮率（After Effects のタイムストレッチと同じ考え方）：2倍 = 2倍の長さ（半分の速さ）。
+  // 内部では再生速度 speed（= 1 / 伸縮率）で持つ。
+  function fmtStretch(speed) {
+    const st = 1 / speed;
+    return st.toFixed(2).replace(/\.?0+$/, '') + '倍';
   }
   function parseTime(str) {
     str = String(str).trim();
@@ -1171,8 +1174,9 @@
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     return inp;
   }
-  const speedToSlider = (s) => Math.log2(s);
-  const sliderToSpeed = (v) => Math.pow(2, v);
+  // スライダーは伸縮率の対数（中央付近が 1倍）
+  const speedToSlider = (s) => Math.log2(1 / s);
+  const sliderToSpeed = (v) => 1 / Math.pow(2, v);
 
   function renderInspector() {
     const box = $('#clipInspector');
@@ -1215,15 +1219,15 @@
     // 区間（速度）
     const segGroup = el('div', { class: 'group' },
       el('div', { class: 'group-title' }, 'キー区間のタイミング',
-        el('button', { class: 'btn small', title: '全区間を等速に戻す', onclick: () => {
+        el('button', { class: 'btn small', title: '全区間を伸縮率1倍に戻す（静止も解除）', onclick: () => {
           commit(); c.startSpeed = 1; c.keys.forEach((k) => { k.speed = 1; k.hold = 0; }); c.holdStart = c.holdEnd = 0; refreshAll();
-        } }, '全部等速に')),
+        } }, '全部1倍に')),
     );
-    if (segs.length === 1) segGroup.append(el('p', { class: 'note' }, 'K キーでキーを打つと、キーとキーの間の区間ごとに長さ（速度）を変えられます。キーがなくてもクリップ全体の速度は変えられます。'));
+    if (segs.length === 1) segGroup.append(el('p', { class: 'note' }, 'k キーでキーを打つと、キーとキーの間の区間ごとに伸縮率（長さ）を変えられます。キーがなくてもクリップ全体の伸縮率は変えられます。'));
     // 区間セレクタ
     if (segs.length > 1) {
       const sel = el('select', { onchange: (e) => { state.selectedSeg = +e.target.value; state.selectedKeyId = segs[state.selectedSeg].startKey?.id ?? null; refreshAll(); } },
-        segs.map((s, i) => el('option', { value: i, selected: i === state.selectedSeg }, `区間 ${i + 1}: ${fmt(s.a)} – ${fmt(s.b)}  (${fmtSpeed(s.speed)})`)));
+        segs.map((s, i) => el('option', { value: i, selected: i === state.selectedSeg }, `区間 ${i + 1}: ${fmt(s.a)} – ${fmt(s.b)}  (${fmtStretch(s.speed)})`)));
       sel.style.width = '100%';
       segGroup.append(sel);
     }
@@ -1231,27 +1235,27 @@
       const srcLen = seg.b - seg.a;
       const outLen = srcLen / seg.speed;
       const cls = Math.abs(seg.speed - 1) < 0.005 ? 'same' : seg.speed < 1 ? '' : 'fast';
-      const slider = el('input', { type: 'range', min: speedToSlider(MIN_SPEED), max: speedToSlider(MAX_SPEED), step: 0.01, value: speedToSlider(seg.speed) });
-      const speedLabel = el('span', { style: 'min-width:48px;text-align:right;font-variant-numeric:tabular-nums' }, fmtSpeed(seg.speed));
+      const slider = el('input', { type: 'range', min: speedToSlider(MAX_SPEED), max: speedToSlider(MIN_SPEED), step: 0.01, value: speedToSlider(seg.speed) });
+      const speedLabel = el('span', { style: 'min-width:48px;text-align:right;font-variant-numeric:tabular-nums' }, fmtStretch(seg.speed));
       let sliderCommitted = false;
       slider.addEventListener('input', () => {
         if (!sliderCommitted) { commit(); sliderCommitted = true; }
         let s = sliderToSpeed(+slider.value);
-        if (Math.abs(s - 1) < 0.04) s = 1; // 1x にスナップ
-        setSegSpeed(c, seg, round3(s));
-        speedLabel.textContent = fmtSpeed(clamp(s, MIN_SPEED, MAX_SPEED));
+        if (Math.abs(1 / s - 1) < 0.04) s = 1; // 1倍にスナップ
+        setSegSpeed(c, seg, s);
+        speedLabel.textContent = fmtStretch(clamp(s, MIN_SPEED, MAX_SPEED));
         refreshAll({ skipInspector: true });
       });
       slider.addEventListener('change', () => { sliderCommitted = false; refreshAll(); });
       segGroup.append(el('div', { class: 'seg-card ' + cls },
         el('div', { class: 'row' }, el('span', { class: 'lbl' }, '範囲'), `${fmt(seg.a)} – ${fmt(seg.b)}（${srcLen.toFixed(2)} 秒）`),
-        el('div', { class: 'row' }, el('span', { class: 'lbl' }, '速度'), slider, speedLabel),
+        el('div', { class: 'row' }, el('span', { class: 'lbl', title: '2倍 = 2倍の長さ（半分の速さ）。After Effects のタイムストレッチと同じ考え方です' }, '伸縮率'), slider, speedLabel),
         el('div', { class: 'speed-presets' },
-          [0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8].map((s) => el('button', { class: 'btn' + (Math.abs(seg.speed - s) < 0.001 ? ' on' : ''), onclick: () => { commit(); setSegSpeed(c, seg, s); refreshAll(); } }, fmtSpeed(s)))),
+          [0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8].map((st) => el('button', { class: 'btn' + (Math.abs(1 / seg.speed - st) < 0.001 ? ' on' : ''), onclick: () => { commit(); setSegSpeed(c, seg, 1 / st); refreshAll(); } }, fmtStretch(1 / st)))),
         el('div', { class: 'row' }, el('span', { class: 'lbl' }, '完成時の長さ'),
           numInput(outLen, { step: 0.1, min: 0.01, width: 80, onchange: (v) => { commit(); setSegSpeed(c, seg, srcLen / Math.max(0.01, v)); refreshAll(); } }), '秒',
           el('span', { class: 'muted' }, outLen > srcLen + 0.005 ? `（${(outLen - srcLen).toFixed(2)} 秒延長）` : outLen < srcLen - 0.005 ? `（${(srcLen - outLen).toFixed(2)} 秒短縮）` : '')),
-        el('p', { class: 'note' }, '長さを延ばすとスロー、短くすると早送りになります。全体タイムラインで区間の右端をドラッグしても変更できます。'),
+        el('p', { class: 'note' }, '伸縮率 2倍で区間が2倍の長さ（スロー）、0.5倍で半分の長さ（早送り）になります。After Effects のタイムストレッチと同じ考え方です。全体タイムラインで区間の右端をドラッグしても変更できます。'),
       ));
     }
     box.append(segGroup);
@@ -1298,7 +1302,7 @@
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
       settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '「書き出し」タブで完成動画の音声offが設定されています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
-      el('p', { class: 'note' }, '速度を変えた区間の音声はピッチを保ったまま伸縮されます。静止中は無音です。'),
+      el('p', { class: 'note' }, '伸縮率を変えた区間の音声は、ピッチを保ったまま伸び縮みします。静止中は無音です。'),
     ));
   }
 
@@ -1359,8 +1363,8 @@
       const g = el('div', {
         class: 'sg' + cls + (i === state.selectedSeg ? ' sel' : ''),
         style: `left:${pct(s.a, d)};width:${pct(s.b - s.a, d)}`,
-        title: `区間 ${i + 1}: ${fmt(s.a)} – ${fmt(s.b)} / 速度 ${fmtSpeed(s.speed)} / 完成 ${((s.b - s.a) / s.speed).toFixed(2)}秒`,
-      }, fmtSpeed(s.speed));
+        title: `区間 ${i + 1}: ${fmt(s.a)} – ${fmt(s.b)} / 伸縮率 ${fmtStretch(s.speed)} / 完成 ${((s.b - s.a) / s.speed).toFixed(2)}秒`,
+      }, fmtStretch(s.speed));
       g.addEventListener('pointerdown', (e) => { e.stopPropagation(); state.selectedSeg = i; state.selectedKeyId = s.startKey ? s.startKey.id : null; setTab('clip'); refreshAll(); });
       speedLane.append(g);
     });
@@ -1491,8 +1495,8 @@
       for (const p of ps) {
         const cls = p.type === 'hold' ? ' hold' : Math.abs(p.speed - 1) < 0.005 ? '' : p.speed < 1 ? ' slow' : ' fast';
         const pe = el('div', { class: 'piece' + cls, style: `left:${pct(p.outStart - start, end - start)};width:${pct(p.outDur, end - start)}` },
-          el('span', { class: 'sp' }, p.type === 'hold' ? `静止 ${p.outDur.toFixed(1)}s` : (Math.abs(p.speed - 1) < 0.005 ? '' : fmtSpeed(p.speed))));
-        pe.title = p.type === 'hold' ? `静止 ${p.outDur.toFixed(2)}秒（右端ドラッグで伸縮）` : `${fmt(p.srcStart)}–${fmt(p.srcEnd)} ${fmtSpeed(p.speed)} → ${p.outDur.toFixed(2)}秒（右端ドラッグで伸縮）`;
+          el('span', { class: 'sp' }, p.type === 'hold' ? `静止 ${p.outDur.toFixed(1)}s` : (Math.abs(p.speed - 1) < 0.005 ? '' : fmtStretch(p.speed))));
+        pe.title = p.type === 'hold' ? `静止 ${p.outDur.toFixed(2)}秒（右端ドラッグで伸縮）` : `${fmt(p.srcStart)}–${fmt(p.srcEnd)} ${fmtStretch(p.speed)} → ${p.outDur.toFixed(2)}秒（右端ドラッグで伸縮）`;
         const grip = el('div', { class: 'grip' });
         grip.addEventListener('pointerdown', (e) => startPieceDrag(e, p, grip));
         pe.append(grip);
@@ -1533,7 +1537,7 @@
         let sp = clamp(srcLen / nd, MIN_SPEED, MAX_SPEED);
         if (Math.abs(sp - 1) < 0.03) sp = 1;
         setSegSpeed(c, segRef, round3(sp));
-        label = `${(srcLen / sp).toFixed(2)}秒 ／ ${fmtSpeed(sp)}`;
+        label = `${(srcLen / sp).toFixed(2)}秒 ／ ${fmtStretch(sp)}`;
       } else {
         const v = round3(Math.max(0, nd));
         if (p.key) p.key.hold = v; else if (p.holdKind === 'start') c.holdStart = v; else c.holdEnd = v;
@@ -1685,19 +1689,21 @@
     const k = addKey(pos.clip, pos.t);
     if (k) toast(`キー ${fmt(k.t)}`);
   }
-  function cmdNudgeSpeed(dir) {
+  // 選択区間の伸縮率を段階的に変える（dir: +1 で伸ばす、-1 で縮める）
+  function cmdNudgeStretch(dir) {
     const c = selectedClip();
     if (!c) return;
     const seg = clipSegments(c)[state.selectedSeg];
     if (!seg) return;
-    const ladder = [0.1, 0.125, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16];
-    let i = ladder.findIndex((s) => s >= seg.speed - 0.001);
+    const ladder = [1 / 16, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 10];
+    const cur = 1 / seg.speed;
+    let i = ladder.findIndex((st) => st >= cur - 0.001);
     if (i < 0) i = ladder.length - 1;
-    if (dir > 0 && Math.abs(ladder[i] - seg.speed) < 0.001) i++;
+    if (dir > 0 && Math.abs(ladder[i] - cur) < 0.001) i++;
     else if (dir < 0) i--;
     commit();
-    setSegSpeed(c, seg, ladder[clamp(i, 0, ladder.length - 1)]);
-    toast(`区間 ${state.selectedSeg + 1}: ${fmtSpeed(clipSegments(c)[state.selectedSeg].speed)}`);
+    setSegSpeed(c, seg, 1 / ladder[clamp(i, 0, ladder.length - 1)]);
+    toast(`区間 ${state.selectedSeg + 1}: ${fmtStretch(clipSegments(c)[state.selectedSeg].speed)}`);
     refreshAll();
   }
 
@@ -2526,8 +2532,8 @@
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
-      case '[': cmdNudgeSpeed(-1); break;
-      case ']': cmdNudgeSpeed(1); break;
+      case '[': cmdNudgeStretch(-1); break;
+      case ']': cmdNudgeStretch(1); break;
       case 'Delete': case 'Backspace': {
         const c = selectedClip();
         if (c && state.selectedKeyId != null) { e.preventDefault(); deleteKey(c, state.selectedKeyId); }
