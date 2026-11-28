@@ -50,11 +50,45 @@
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
+      <div class="overlay-toggles">
+        <label class="chk" title="右上に、いまの区間の伸縮率（0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> 倍率表示</label>
+        <label class="chk" title="左上に、元のソース動画を元の速さで小さく重ねます（全体表示のとき）"><input type="checkbox" id="ovPip"> 元動画</label>
+        <select id="pipScaleBar" title="元動画の大きさ" hidden>
+          <option value="0.5">1/4</option>
+          <option value="0.3333" selected>1/9</option>
+          <option value="0.25">1/16</option>
+        </select>
+      </div>
+      <div class="pencil-bar" id="pencilBar">
+        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
+        <div class="pencil-tools" id="pencilTools" hidden>
+          <div class="seg-toggle tool-toggle">
+            <button id="toolPen" class="on" title="ペン">✎</button>
+            <button id="toolEraser" title="消しゴム（e）：なぞった部分の書き込みを消す">消しゴム</button>
+          </div>
+          <div class="swatches" id="penColors" role="radiogroup" aria-label="線の色">
+            <button class="swatch on" data-color="#ff3b30" title="赤" style="--c:#ff3b30"></button>
+            <button class="swatch" data-color="#ffd60a" title="黄" style="--c:#ffd60a"></button>
+            <button class="swatch" data-color="#34c759" title="緑" style="--c:#34c759"></button>
+            <button class="swatch" data-color="#0a84ff" title="青" style="--c:#0a84ff"></button>
+            <button class="swatch" data-color="#ffffff" title="白" style="--c:#ffffff"></button>
+          </div>
+          <select id="penWidth" title="線の太さ">
+            <option value="3">細</option>
+            <option value="6" selected>中</option>
+            <option value="12">太</option>
+          </select>
+          <button class="btn small" id="penUndo" title="1つ前に戻す（鉛筆がオンのとき Ctrl+Z）">↶</button>
+          <button class="btn small" id="penRedo" title="やり直す（鉛筆がオンのとき Ctrl+Shift+Z）">↷</button>
+          <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button>
+        </div>
+      </div>
     </div>
     <div class="stage" id="stage">
       <canvas id="screen"></canvas>
       <canvas id="overlay"></canvas>
       <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
+      <div class="stage-status" id="stageStatus" hidden></div>
     </div>
     <div class="transport">
       <div class="tp-left">
@@ -113,6 +147,20 @@
           <input type="number" id="gridRows" min="2" max="24" value="4" class="num">
         </div>
         <label class="chk"><input type="checkbox" data-guide="safe"> セーフエリア（90% / 80%）</label>
+      </div>
+      <div class="group">
+        <div class="group-title">重ねて表示</div>
+        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
+        <div class="row indent">
+          <span class="lbl">大きさ</span>
+          <select id="pipScale">
+            <option value="0.5">画面の 1/4（縦横 1/2）</option>
+            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
+            <option value="0.25">画面の 1/16（縦横 1/4）</option>
+          </select>
+        </div>
+        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
       </div>
       <div class="group">
         <div class="group-title">アスペクト比マスク</div>
@@ -183,7 +231,7 @@
           <span class="lbl">方法</span>
           <select id="exportMethod">
             <option value="offline">コマ落ちなし（1コマずつ変換）</option>
-            <option value="realtime">実時間で録画</option>
+            <option value="realtime">実時間で録画（操作どおりに録画）</option>
           </select>
         </div>
         <div class="row">
@@ -194,15 +242,26 @@
             <option value="16000000">最高 (16 Mbps)</option>
           </select>
         </div>
-        <label class="chk" id="exportMonitorRow"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
+        <div id="realtimeOptions">
+          <label class="chk"><input type="checkbox" id="recAutoStop" checked> 最後まで再生したら自動で終了</label>
+          <label class="chk"><input type="checkbox" id="recMic"> マイクの音声を録音する</label>
+          <div id="micOptions" hidden>
+            <div class="row"><span class="lbl">マイク音量</span><input type="range" id="micVol" min="0" max="3" step="0.05" value="1"></div>
+            <div class="row"><span class="lbl">動画の音量</span><input type="range" id="srcVol" min="0" max="1" step="0.05" value="1"></div>
+            <div class="row"><span class="lbl">入力レベル</span><div class="meter"><div id="micMeter"></div></div><button class="btn small" id="micTest">マイクを試す</button></div>
+            <p class="note">マイクの音は録画にだけ入り、スピーカーには流れません。動画の音をスピーカーで鳴らすとマイクが拾うので、ヘッドホンがおすすめです。</p>
+          </div>
+          <label class="chk" id="exportMonitorRow"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
+        </div>
         <button class="btn primary block" id="exportBtn">書き出し開始</button>
         <div class="progress hidden" id="exportProgress">
           <div class="bar"><div id="exportBar"></div></div>
-          <div class="row"><span id="exportStatus" class="muted"></span><button class="btn small" id="exportCancel">中止</button></div>
+          <div class="row"><span id="exportStatus" class="muted"></span></div>
+          <div class="row"><button class="btn small primary" id="exportFinish" hidden>録画を終了して保存</button><button class="btn small" id="exportCancel">中止</button></div>
         </div>
         <div id="exportResult"></div>
         <p class="note" id="exportNoteOffline">元動画のフレームを1枚ずつ変換して MP4 を作ります。コマ落ちや尺のずれは起きません。かかる時間はパソコンの速さ次第です（多くは実時間より速く終わります）。Chrome / Edge 向けです。</p>
-        <p class="note" id="exportNoteRealtime" hidden>再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。重い動画やクリップの切り替わりで、コマ落ちや尺のずれが起きることがあります。形式はブラウザにより MP4 または WebM になります。</p>
+        <p class="note" id="exportNoteRealtime" hidden>画面に映っているとおりに実時間で録画します。録画中も再生・停止（Space）、全体タイムラインやプレビューでのスクラブ、コマ送りができ、その操作がそのまま録画されます（編集はできません）。「録画を終了して保存」でいつでも終えられます。書き出し中はこのタブを前面に表示したままにしてください。コマ落ちが起きることがあります。形式はブラウザにより MP4 または WebM になります。</p>
       </div>
 
       <div class="group" id="directGroup">
@@ -247,7 +306,9 @@
           <button class="btn small" id="ffCopy">コピー</button>
           <button class="btn small" id="ffSaveSh">.sh で保存</button>
           <button class="btn small" id="ffSaveBat">.bat で保存</button>
+          <button class="btn small" id="ffSavePngs" hidden>重ね表示の画像を保存</button>
         </div>
+        <p class="note" id="ffOverlayNote" hidden>倍率表示・元動画の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
       </div>
     </div>
   </aside>
@@ -261,7 +322,7 @@
         <span class="tl-legend">
           <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
           <span class="lg kf"></span>キー（ドラッグで移動）
-          <span class="lg seg"></span>区間（クリックで速度を編集）
+          <span class="lg seg"></span>区間（クリックで伸縮率を編集）
         </span>
       </div>
       <div class="src-tl" id="srcTl">
@@ -282,8 +343,8 @@
         <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
         <span class="tl-legend">
-          区間の右端をドラッグすると、その区間の長さ（＝速度）を伸び縮みできます
-          <span class="lg slow"></span>スロー <span class="lg fast"></span>早送り <span class="lg hold"></span>静止
+          区間の右端をドラッグすると、その区間の長さ（＝伸縮率）を伸び縮みできます
+          <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止
         </span>
       </div>
       <div class="prog-tl" id="progTl">
@@ -307,16 +368,19 @@
     <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
     <tr><td><kbd>k</kbd></td><td>現在位置にキーを打つ</td></tr>
     <tr><td><kbd>Delete</kbd></td><td>選択中のキーを削除</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 遅く / 速く</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 縮める / 伸ばす（伸縮率）</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
     <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
+    <tr><td><kbd>p</kbd> / <kbd>c</kbd></td><td>鉛筆のオン・オフ / 書き込みを全部消す</td></tr>
+    <tr><td><kbd>e</kbd></td><td>鉛筆：ペン / 消しゴムの切り替え</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd>（鉛筆オン）</td><td>書き込みを1つ戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
   </table>
   <h3>使い方</h3>
   <ol class="howto">
     <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
     <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
-    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
+    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに伸縮率（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
     <li>全体表示で完成形を確認し、「書き出し」タブから出力します。</li>
   </ol>
   <form method="dialog"><button class="btn primary">閉じる</button></form>

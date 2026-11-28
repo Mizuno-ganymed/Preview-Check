@@ -114,6 +114,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- center ---------- */
 .mode-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; flex-wrap: wrap; }
 .mode-info { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 鉛筆ツール */
+.pencil-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.overlay-toggles { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.pencil-tools { display: flex; align-items: center; gap: 8px; }
+.pencil-tools[hidden] { display: none; }
+.swatches { display: flex; gap: 4px; }
+.swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #0000; background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 0 0 1px #0008 inset; }
+.swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.stage.pencil { cursor: crosshair; }
+.meter { flex: 1; min-width: 80px; height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.meter div { height: 100%; width: 0; background: #5fd18a; transition: width .08s; }
+.rec-meter { display: inline-block; width: 60px; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+.rec-meter i { display: block; height: 100%; width: 0; background: #5fd18a; }
 .seg-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .seg-toggle button { border: 0; background: var(--panel-2); padding: 4px 14px; cursor: pointer; }
 .seg-toggle button.active { background: var(--accent); color: #fff; }
@@ -329,3 +342,24 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 #ffLog { height: 140px; white-space: pre-wrap; overflow: auto; }
 #ffResult .row { margin-top: 8px; }
 #ffResult .done { color: #5fd18a; overflow-wrap: anywhere; }
+
+/* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
+.live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts,
+.live-recording .clips-panel .panel-title label, .live-recording [data-tab-body="clip"],
+.live-recording #modeSource, .live-recording .tp-right, .live-recording #undoBtn, .live-recording #redoBtn,
+.live-recording .top-actions label, .live-recording #saveProjectBtn { pointer-events: none; opacity: .45; }
+.live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
+#exportStatus { font-variant-numeric: tabular-nums; }
+
+.tool-toggle button { padding: 2px 10px; font-size: 12px; }
+.tool-toggle button.on { background: var(--accent); color: #fff; }
+.stage.pencil.eraser { cursor: cell; }
+.pencil-tools .btn:disabled { opacity: .4; }
+
+/* 動画ビューの状態表示（読み込み中・キャッシュ中）：録画には入らない */
+.stage-status {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; pointer-events: none;
+  background: #000c; color: #fff; font-size: 13px; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 2px 8px #0008;
+}
+#pipScaleBar { padding: 1px 4px; font-size: 12px; }
