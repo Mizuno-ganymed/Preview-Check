@@ -349,61 +349,127 @@
   // ====================================================================
   // 鉛筆ツール：書き込みは別のキャンバスに描き、表示する画面（＝録画される画面）に重ねる
   // ====================================================================
-  const anno = { canvas: document.createElement('canvas'), on: false, color: '#ff3b30', width: 6, drawing: null, dirty: false, hasInk: false };
+  // 書き込みは「操作の記録」として持つ（元に戻す / やり直しのため）。
+  //   stroke: { tool: 'pen' | 'eraser', color, width（1080p 換算の px）, pts: [[x, y], ...]（0〜1 の相対座標） }
+  //   clear : { clear: true }（全部消す。これも元に戻せる）
+  const anno = {
+    canvas: document.createElement('canvas'), on: false, tool: 'pen', color: '#ff3b30', width: 6,
+    actions: [], redo: [], dirty: false, hasInk: false,
+  };
   anno.ctx = anno.canvas.getContext('2d');
+  const ERASER_SCALE = 4; // 消しゴムはペンより太く
   function syncAnnoSize() {
     if (anno.canvas.width !== screen.width || anno.canvas.height !== screen.height) {
-      // 出力サイズが変わったら、書き込みを新しいサイズに引き伸ばして持ち越す
-      const old = anno.hasInk ? anno.canvas : null;
-      let copy = null;
-      if (old) { copy = document.createElement('canvas'); copy.width = old.width; copy.height = old.height; copy.getContext('2d').drawImage(old, 0, 0); }
       anno.canvas.width = screen.width;
       anno.canvas.height = screen.height;
-      if (copy) anno.ctx.drawImage(copy, 0, 0, screen.width, screen.height);
+      redrawAnno(); // 相対座標で持っているので、新しいサイズで描き直す
     }
+  }
+  function strokeStyle(g, st) {
+    const W = anno.canvas.width, H = anno.canvas.height;
+    g.globalCompositeOperation = st.tool === 'eraser' ? 'destination-out' : 'source-over';
+    g.strokeStyle = g.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
+    g.lineWidth = Math.max(1, st.width * (st.tool === 'eraser' ? ERASER_SCALE : 1) * (H / 1080));
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    return [W, H];
+  }
+  function drawStroke(g, st, from = 0) {
+    const [W, H] = strokeStyle(g, st);
+    const p = st.pts;
+    if (from === 0) { g.beginPath(); g.arc(p[0][0] * W, p[0][1] * H, g.lineWidth / 2, 0, Math.PI * 2); g.fill(); }
+    if (p.length > 1) {
+      g.beginPath();
+      const s0 = Math.max(0, from - 1);
+      g.moveTo(p[s0][0] * W, p[s0][1] * H);
+      for (let i = s0 + 1; i < p.length; i++) g.lineTo(p[i][0] * W, p[i][1] * H);
+      g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+  function redrawAnno() {
+    const g = anno.ctx;
+    g.clearRect(0, 0, anno.canvas.width, anno.canvas.height);
+    let start = 0;
+    for (let i = anno.actions.length - 1; i >= 0; i--) if (anno.actions[i].clear) { start = i + 1; break; }
+    let ink = false;
+    for (let i = start; i < anno.actions.length; i++) { drawStroke(g, anno.actions[i]); if (anno.actions[i].tool === 'pen') ink = true; }
+    anno.hasInk = ink;
+    anno.dirty = true;
+  }
+  function refreshScreen() {
+    if (activeVideo) drawFrame(activeVideo); else drawFrame(null);
+    updatePencilButtons();
   }
   function drawAnnotations() {
     anno.dirty = false;
     if (anno.hasInk) sctx.drawImage(anno.canvas, 0, 0);
+  }
+  function updatePencilButtons() {
+    $('#penUndo').disabled = !anno.actions.length;
+    $('#penRedo').disabled = !anno.redo.length;
+    $('#penClear').disabled = !anno.hasInk;
+    $('#toolPen').classList.toggle('on', anno.tool === 'pen');
+    $('#toolEraser').classList.toggle('on', anno.tool === 'eraser');
+    stage.classList.toggle('eraser', anno.on && anno.tool === 'eraser');
   }
   function setPencil(on) {
     anno.on = on;
     $('#pencilBtn').classList.toggle('on', on);
     $('#pencilTools').hidden = !on;
     stage.classList.toggle('pencil', on);
+    updatePencilButtons();
     toast(on ? '鉛筆：プレビューをドラッグして書き込めます（p で終了）' : '鉛筆を終了しました');
   }
+  function setTool(tool) {
+    anno.tool = tool;
+    if (!anno.on) setPencil(true);
+    updatePencilButtons();
+  }
+  function pushAction(a) {
+    anno.actions.push(a);
+    anno.redo.length = 0;
+    if (anno.actions.length > 500) anno.actions.shift();
+  }
   function clearAnnotations() {
-    anno.ctx.clearRect(0, 0, anno.canvas.width, anno.canvas.height);
-    anno.hasInk = false;
-    anno.dirty = true;
-    // 止まっているときも、すぐ画面に反映する
-    if (activeVideo) drawFrame(activeVideo); else drawFrame(null);
+    if (!anno.hasInk) return;
+    pushAction({ clear: true });
+    redrawAnno();
+    refreshScreen();
+  }
+  function undoAnno() {
+    if (!anno.actions.length) return;
+    anno.redo.push(anno.actions.pop());
+    redrawAnno();
+    refreshScreen();
+  }
+  function redoAnno() {
+    if (!anno.redo.length) return;
+    anno.actions.push(anno.redo.pop());
+    redrawAnno();
+    refreshScreen();
   }
   function screenPoint(e) {
     const r = screen.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * screen.width, ((e.clientY - r.top) / r.height) * screen.height];
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
   }
   function startStroke(e) {
     syncAnnoSize();
+    const st = { tool: anno.tool, color: anno.color, width: anno.width, pts: [screenPoint(e)] };
     const g = anno.ctx;
-    const scale = screen.height / 1080;
-    g.strokeStyle = anno.color;
-    g.fillStyle = anno.color;
-    g.lineWidth = Math.max(1, anno.width * scale);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    let [x, y] = screenPoint(e);
-    g.beginPath(); g.arc(x, y, g.lineWidth / 2, 0, Math.PI * 2); g.fill();
-    anno.hasInk = true;
+    drawStroke(g, st);
+    if (st.tool === 'pen') anno.hasInk = true;
     anno.dirty = true;
     drag(e, (ev) => {
-      const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
-      g.beginPath();
-      g.moveTo(x, y);
-      for (const ce of (evs.length ? evs : [ev])) { [x, y] = screenPoint(ce); g.lineTo(x, y); }
-      g.stroke();
+      const n = st.pts.length;
+      const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
+      for (const ce of (evs.length ? evs : [ev])) st.pts.push(screenPoint(ce));
+      drawStroke(g, st, n);
       anno.dirty = true;
+    }, () => {
+      pushAction(st);
+      if (st.tool === 'eraser') redrawAnno(); // 消し切ったかどうか（hasInk）を正しくする
+      updatePencilButtons();
     });
   }
 
@@ -2088,9 +2154,14 @@
   $('#exportBtn').addEventListener('click', startExport);
   $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
   $('#penClear').addEventListener('click', clearAnnotations);
+  $('#penUndo').addEventListener('click', undoAnno);
+  $('#penRedo').addEventListener('click', redoAnno);
+  $('#toolPen').addEventListener('click', () => setTool('pen'));
+  $('#toolEraser').addEventListener('click', () => setTool('eraser'));
   $('#penWidth').addEventListener('change', (e) => { anno.width = +e.target.value; });
   $$('#penColors .swatch').forEach((b) => b.addEventListener('click', () => {
     anno.color = b.dataset.color;
+    setTool('pen');
     $$('#penColors .swatch').forEach((x) => x.classList.toggle('on', x === b));
   }));
   $('#exportMethod').addEventListener('change', syncExportMethodUI);
@@ -2415,7 +2486,7 @@
   });
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyZ: 'z', KeyY: 'y', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyZ: 'z', KeyY: 'y', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -2423,12 +2494,14 @@
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     const k = CODE_KEYS[e.code] || e.key;
+    // 鉛筆がオンのときの Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y は、書き込みの元に戻す / やり直し
+    if ((e.ctrlKey || e.metaKey) && anno.on && /^[zZyY]$/.test(k)) { e.preventDefault(); (k === 'y' || k === 'Y' || e.shiftKey) ? redoAnno() : undoAnno(); return; }
     if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
-    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c'].includes(k)) {
+    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e'].includes(k)) {
       if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
@@ -2450,6 +2523,7 @@
       case 'k': e.preventDefault(); cmdAddKey(); break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
+      case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeSpeed(-1); break;

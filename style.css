@@ -349,3 +349,8 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .top-actions label, .live-recording #saveProjectBtn { pointer-events: none; opacity: .45; }
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }
+
+.tool-toggle button { padding: 2px 10px; font-size: 12px; }
+.tool-toggle button.on { background: var(--accent); color: #fff; }
+.stage.pencil.eraser { cursor: cell; }
+.pencil-tools .btn:disabled { opacity: .4; }

@@ -53,6 +53,10 @@
       <div class="pencil-bar" id="pencilBar">
         <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
+          <div class="seg-toggle tool-toggle">
+            <button id="toolPen" class="on" title="ペン">✎</button>
+            <button id="toolEraser" title="消しゴム（e）：なぞった部分の書き込みを消す">消しゴム</button>
+          </div>
           <div class="swatches" id="penColors" role="radiogroup" aria-label="線の色">
             <button class="swatch on" data-color="#ff3b30" title="赤" style="--c:#ff3b30"></button>
             <button class="swatch" data-color="#ffd60a" title="黄" style="--c:#ffd60a"></button>
@@ -65,6 +69,8 @@
             <option value="6" selected>中</option>
             <option value="12">太</option>
           </select>
+          <button class="btn small" id="penUndo" title="1つ前に戻す（鉛筆がオンのとき Ctrl+Z）">↶</button>
+          <button class="btn small" id="penRedo" title="やり直す（鉛筆がオンのとき Ctrl+Shift+Z）">↷</button>
           <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button>
         </div>
       </div>
@@ -340,6 +346,8 @@
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
     <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
     <tr><td><kbd>p</kbd> / <kbd>c</kbd></td><td>鉛筆のオン・オフ / 書き込みを全部消す</td></tr>
+    <tr><td><kbd>e</kbd></td><td>鉛筆：ペン / 消しゴムの切り替え</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd>（鉛筆オン）</td><td>書き込みを1つ戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
   </table>
   <h3>使い方</h3>
