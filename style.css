@@ -116,6 +116,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mode-info { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 鉛筆ツール */
 .pencil-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.overlay-toggles { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .pencil-tools { display: flex; align-items: center; gap: 8px; }
 .pencil-tools[hidden] { display: none; }
 .swatches { display: flex; gap: 4px; }

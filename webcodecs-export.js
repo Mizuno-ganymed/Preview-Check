@@ -547,7 +547,10 @@
     g.imageSmoothingQuality = 'high';
     const pieces = job.pieces;
     const lastIndexOf = new Map();
-    pieces.forEach((p, i) => lastIndexOf.set(p.clip, i));
+    const firstOut = new Map(); // クリップが全体の中で始まる時刻（左上の元動画の同期用）
+    pieces.forEach((p, i) => { lastIndexOf.set(p.clip, i); if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart); });
+    const ov = job.overlay || {};
+    let pipSource = null;
     let pi = 0;
     let source = null, sourceClip = null;
     const slowClips = new Set();
@@ -580,12 +583,27 @@
           g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
           g.restore();
         }
+        if (ov.pip) {
+          // 元の速さ（1倍）のまま、クリップの頭でそろえた位置
+          if (!pipSource || pipSource.clip !== clip) {
+            if (pipSource) pipSource.src.close();
+            pipSource = { clip, src: await openSource(clip, clip.in, notes) };
+          }
+          const pt = clamp(clip.in + (t - firstOut.get(clip)), clip.in, clip.out - 0.001); // アウト点の手前で止める
+          const pimg = await pipSource.src.frameAt(pt);
+          const [pw, ph] = pimg ? pipSource.src.size(pimg) : [0, 0];
+          drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption);
+        }
+        if (ov.badge && job.badgeText) drawBadge(g, W, H, job.badgeText(p));
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
         venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
         vf.close();
         while (venc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 1));
         // このクリップを使い終わったら解放
-        if (lastIndexOf.get(clip) === pi && (f + 1) / fps >= p.outStart + p.outDur) { source.close(); source = null; sourceClip = null; }
+        if (lastIndexOf.get(clip) === pi && (f + 1) / fps >= p.outStart + p.outDur) {
+          source.close(); source = null; sourceClip = null;
+          if (pipSource) { pipSource.src.close(); pipSource = null; }
+        }
         if (f % 3 === 0 || f === F - 1) {
           const r = (f + 1) / F;
           const el = (performance.now() - started) / 1000;
@@ -602,6 +620,7 @@
       if (encError) throw encError;
     } finally {
       if (source) source.close();
+      if (pipSource) pipSource.src.close();
       try { if (venc.state !== 'closed') venc.close(); } catch { /* 閉じ済み */ }
     }
     muxer.finalize();
@@ -616,6 +635,103 @@
       notes: [...new Set(notes)],
     };
   }
+
+  // ==================================================================
+  // 画面に重ねる表示（プレビューと書き出しで共通）
+  // ==================================================================
+  const FONT = 'system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif';
+  function pathRoundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    if (g.roundRect) { g.roundRect(x, y, w, h, r); return; }
+    g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+  }
+  // 右上：伸縮率（"0.5倍" など）
+  function badgeGeom(g, W, H, text) {
+    const fs = Math.max(12, Math.round(H * 0.055));
+    const m = Math.round(Math.min(W, H) * 0.03);
+    g.save();
+    g.font = `700 ${fs}px ${FONT}`;
+    const pad = fs * 0.45;
+    const bw = Math.ceil(g.measureText(text).width + pad * 2), bh = Math.ceil(fs + pad * 1.2);
+    g.restore();
+    return { x: W - m - bw, y: m, bw, bh, fs };
+  }
+  function drawBadgeAt(g, x, y, gm, text) {
+    g.save();
+    g.font = `700 ${gm.fs}px ${FONT}`;
+    g.fillStyle = 'rgba(0,0,0,0.62)';
+    pathRoundRect(g, x, y, gm.bw, gm.bh, gm.fs * 0.3);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, x + gm.bw / 2, y + gm.bh / 2 + gm.fs * 0.04);
+    g.restore();
+  }
+  function drawBadge(g, W, H, text) {
+    const gm = badgeGeom(g, W, H, text);
+    drawBadgeAt(g, gm.x, gm.y, gm, text);
+  }
+  // 左上：元のソース動画（ピクチャー・イン・ピクチャー）。scale は縦横の倍率（0.5 で画面の1/4）
+  function pipGeom(W, H, scale) {
+    const m = Math.round(Math.min(W, H) * 0.03);
+    // ffmpeg の scale / pad に合わせて偶数にそろえる
+    return { x: m, y: m, bw: Math.round((W * scale) / 2) * 2, bh: Math.round((H * scale) / 2) * 2 };
+  }
+  // 枠と「元の速さ」の文字（中は透明）
+  function drawPipChrome(g, x, y, bw, bh, H, caption) {
+    g.save();
+    const lw = Math.max(1, Math.round(H * 0.003));
+    g.strokeStyle = 'rgba(255,255,255,0.85)';
+    g.lineWidth = lw;
+    g.strokeRect(x + lw / 2, y + lw / 2, bw - lw, bh - lw);
+    if (caption) {
+      const fs = Math.max(10, Math.round(H * 0.028));
+      g.font = `700 ${fs}px ${FONT}`;
+      const pad = fs * 0.35;
+      const tw = g.measureText(caption).width;
+      g.fillStyle = 'rgba(0,0,0,0.62)';
+      g.fillRect(x + lw, y + bh - fs - pad * 2 - lw, tw + pad * 2, fs + pad * 2);
+      g.fillStyle = '#fff';
+      g.textBaseline = 'middle';
+      g.fillText(caption, x + lw + pad, y + bh - lw - pad - fs / 2);
+    }
+    g.restore();
+  }
+  function drawPip(g, W, H, img, iw, ih, rot, scale, caption) {
+    const { x, y, bw, bh } = pipGeom(W, H, scale);
+    g.save();
+    g.fillStyle = '#000';
+    g.fillRect(x, y, bw, bh);
+    if (img && iw && ih) {
+      g.beginPath(); g.rect(x, y, bw, bh); g.clip();
+      const rw = rot % 180 ? ih : iw, rh = rot % 180 ? iw : ih;
+      const sc = Math.min(bw / rw, bh / rh);
+      g.translate(x + bw / 2, y + bh / 2);
+      if (rot) g.rotate((rot * Math.PI) / 180);
+      g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
+    }
+    g.restore();
+    drawPipChrome(g, x, y, bw, bh, H, caption);
+  }
+  // ffmpeg 用の画像（PNG の data URL と、重ねる位置）
+  function badgePng(W, H, text) {
+    const probe = document.createElement('canvas').getContext('2d');
+    const gm = badgeGeom(probe, W, H, text);
+    const cv = document.createElement('canvas');
+    cv.width = gm.bw; cv.height = gm.bh;
+    drawBadgeAt(cv.getContext('2d'), 0, 0, gm, text);
+    return { dataUrl: cv.toDataURL('image/png'), x: Math.round(gm.x), y: Math.round(gm.y) };
+  }
+  function pipChromePng(W, H, scale, caption) {
+    const gm = pipGeom(W, H, scale);
+    const cv = document.createElement('canvas');
+    cv.width = gm.bw; cv.height = gm.bh;
+    drawPipChrome(cv.getContext('2d'), 0, 0, gm.bw, gm.bh, H, caption);
+    return { dataUrl: cv.toDataURL('image/png'), ...gm };
+  }
+  window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng };
 
   window.ClipJoinerOffline = { supported, render, _internal: { demux, timeStretch } };
 })();

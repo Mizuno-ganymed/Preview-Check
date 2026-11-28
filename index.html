@@ -50,6 +50,10 @@
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
+      <div class="overlay-toggles">
+        <label class="chk" title="右上に、いまの区間の伸縮率（0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> 倍率表示</label>
+        <label class="chk" title="左上に、元のソース動画を元の速さで小さく重ねます（全体表示のとき）"><input type="checkbox" id="ovPip" checked> 元動画</label>
+      </div>
       <div class="pencil-bar" id="pencilBar">
         <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
@@ -137,6 +141,20 @@
           <input type="number" id="gridRows" min="2" max="24" value="4" class="num">
         </div>
         <label class="chk"><input type="checkbox" data-guide="safe"> セーフエリア（90% / 80%）</label>
+      </div>
+      <div class="group">
+        <div class="group-title">重ねて表示</div>
+        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="pip" checked> 左上に元のソース動画</label>
+        <div class="row indent">
+          <span class="lbl">大きさ</span>
+          <select id="pipScale">
+            <option value="0.5">画面の 1/4（縦横 1/2）</option>
+            <option value="0.3333">画面の 1/9（縦横 1/3）</option>
+            <option value="0.25">画面の 1/16（縦横 1/4）</option>
+          </select>
+        </div>
+        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
       </div>
       <div class="group">
         <div class="group-title">アスペクト比マスク</div>
@@ -282,7 +300,9 @@
           <button class="btn small" id="ffCopy">コピー</button>
           <button class="btn small" id="ffSaveSh">.sh で保存</button>
           <button class="btn small" id="ffSaveBat">.bat で保存</button>
+          <button class="btn small" id="ffSavePngs" hidden>重ね表示の画像を保存</button>
         </div>
+        <p class="note" id="ffOverlayNote" hidden>倍率表示・元動画の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
       </div>
     </div>
   </aside>
