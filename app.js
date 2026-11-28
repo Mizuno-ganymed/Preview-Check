@@ -283,6 +283,7 @@
     if (screen.width !== w || screen.height !== h) {
       screen.width = w;
       screen.height = h;
+      syncAnnoSize();
     }
     $('#resLabel').textContent = `${w} × ${h}`;
     layoutStage();
@@ -337,17 +338,79 @@
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
         const bmp = scrubBitmap(c, target);
-        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height); return; }
+        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height); drawAnnotations(); return; }
       }
     }
-    if (!ready) return;
+    if (!ready) { if (anno.dirty) drawAnnotations(); return; }
     drawImageFit(video, video.videoWidth, video.videoHeight);
+    drawAnnotations();
+  }
+
+  // ====================================================================
+  // 鉛筆ツール：書き込みは別のキャンバスに描き、表示する画面（＝録画される画面）に重ねる
+  // ====================================================================
+  const anno = { canvas: document.createElement('canvas'), on: false, color: '#ff3b30', width: 6, drawing: null, dirty: false, hasInk: false };
+  anno.ctx = anno.canvas.getContext('2d');
+  function syncAnnoSize() {
+    if (anno.canvas.width !== screen.width || anno.canvas.height !== screen.height) {
+      // 出力サイズが変わったら、書き込みを新しいサイズに引き伸ばして持ち越す
+      const old = anno.hasInk ? anno.canvas : null;
+      let copy = null;
+      if (old) { copy = document.createElement('canvas'); copy.width = old.width; copy.height = old.height; copy.getContext('2d').drawImage(old, 0, 0); }
+      anno.canvas.width = screen.width;
+      anno.canvas.height = screen.height;
+      if (copy) anno.ctx.drawImage(copy, 0, 0, screen.width, screen.height);
+    }
+  }
+  function drawAnnotations() {
+    anno.dirty = false;
+    if (anno.hasInk) sctx.drawImage(anno.canvas, 0, 0);
+  }
+  function setPencil(on) {
+    anno.on = on;
+    $('#pencilBtn').classList.toggle('on', on);
+    $('#pencilTools').hidden = !on;
+    stage.classList.toggle('pencil', on);
+    toast(on ? '鉛筆：プレビューをドラッグして書き込めます（p で終了）' : '鉛筆を終了しました');
+  }
+  function clearAnnotations() {
+    anno.ctx.clearRect(0, 0, anno.canvas.width, anno.canvas.height);
+    anno.hasInk = false;
+    anno.dirty = true;
+    // 止まっているときも、すぐ画面に反映する
+    if (activeVideo) drawFrame(activeVideo); else drawFrame(null);
+  }
+  function screenPoint(e) {
+    const r = screen.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * screen.width, ((e.clientY - r.top) / r.height) * screen.height];
+  }
+  function startStroke(e) {
+    syncAnnoSize();
+    const g = anno.ctx;
+    const scale = screen.height / 1080;
+    g.strokeStyle = anno.color;
+    g.fillStyle = anno.color;
+    g.lineWidth = Math.max(1, anno.width * scale);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    let [x, y] = screenPoint(e);
+    g.beginPath(); g.arc(x, y, g.lineWidth / 2, 0, Math.PI * 2); g.fill();
+    anno.hasInk = true;
+    anno.dirty = true;
+    drag(e, (ev) => {
+      const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+      g.beginPath();
+      g.moveTo(x, y);
+      for (const ce of (evs.length ? evs : [ev])) { [x, y] = screenPoint(ce); g.lineTo(x, y); }
+      g.stroke();
+      anno.dirty = true;
+    });
   }
 
   // ====================================================================
   // 音声（Web Audio 経由。書き出し時に録音できるようにする）
   // ====================================================================
-  let audioCtx = null, monitorGain = null, recDest = null;
+  let audioCtx = null, monitorGain = null, recDest = null, recBus = null;
   function ensureAudio() {
     if (!audioCtx) {
       try {
@@ -355,6 +418,8 @@
         monitorGain = audioCtx.createGain();
         monitorGain.connect(audioCtx.destination);
         recDest = audioCtx.createMediaStreamDestination();
+        recBus = audioCtx.createGain(); // 録画に入る元動画の音（音量はここで調整）
+        recBus.connect(recDest);
       } catch (e) { console.warn(e); audioCtx = null; return; }
     }
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -367,7 +432,7 @@
       const gain = audioCtx.createGain();
       src.connect(gain);
       gain.connect(monitorGain);
-      gain.connect(recDest);
+      gain.connect(recBus);
       c.audio = { src, gain };
       c.video.muted = false;
       updateClipGain(c);
@@ -596,6 +661,7 @@
     }
     renderPlayheads();
     if (state.exporting && state.exporting.running) updateExportProgress();
+    if (mic.stream) updateMicMeters();
     requestAnimationFrame(loop);
   }
 
@@ -1434,6 +1500,7 @@
   const STAGE_SCRUB_STEP = 0.5;
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
+    if (e.button === 0 && anno.on) { startStroke(e); return; }
     if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
     let base;
     if (state.mode === 'source') {
@@ -1642,17 +1709,82 @@
     toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
   }
 
+  // ====================================================================
+  // マイク（「実時間で録画」でナレーションを入れる）
+  // ====================================================================
+  const mic = { stream: null, src: null, gain: null, analyser: null, buf: null, level: 0, testing: false };
+  async function openMic() {
+    ensureAudio();
+    if (!audioCtx) throw new Error('音声を扱えません');
+    if (mic.stream) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('このブラウザ（またはこの表示）ではマイクを使えません');
+    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    mic.src = audioCtx.createMediaStreamSource(mic.stream);
+    mic.gain = audioCtx.createGain();
+    mic.gain.gain.value = +$('#micVol').value;
+    mic.analyser = audioCtx.createAnalyser();
+    mic.analyser.fftSize = 1024;
+    mic.buf = new Float32Array(mic.analyser.fftSize);
+    mic.src.connect(mic.gain);
+    mic.gain.connect(mic.analyser);
+    mic.gain.connect(recDest); // スピーカーには流さない（ハウリング防止）
+  }
+  function closeMic() {
+    if (!mic.stream) return;
+    mic.stream.getTracks().forEach((t) => t.stop());
+    try { mic.src.disconnect(); mic.gain.disconnect(); } catch { /* 切断済み */ }
+    mic.stream = mic.src = mic.gain = mic.analyser = null;
+    mic.level = 0;
+    updateMicMeters();
+  }
+  function micLevel() {
+    if (!mic.analyser) return 0;
+    mic.analyser.getFloatTimeDomainData(mic.buf);
+    let peak = 0;
+    for (const v of mic.buf) peak = Math.max(peak, Math.abs(v));
+    mic.level = Math.max(peak, mic.level * 0.85);
+    return mic.level;
+  }
+  function updateMicMeters() {
+    const w = (Math.min(1, micLevel() * 1.4) * 100).toFixed(0) + '%';
+    $('#micMeter').style.width = w;
+    const rm = $('#recMicMeter');
+    if (rm) rm.style.width = w;
+  }
+  function micErrorText(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'マイクの使用が許可されていません。ブラウザのアドレスバーなどからマイクを許可してください（公開ページでは使えない場合があります。そのときは手元の index.html を Chrome で開いてお使いください）。';
+    if (n === 'NotFoundError') return 'マイクが見つかりません。';
+    return 'マイクを使えませんでした: ' + ((e && e.message) || e);
+  }
+  $('#recMic').addEventListener('change', (e) => {
+    $('#micOptions').hidden = !e.target.checked;
+    if (!e.target.checked && !liveRec()) closeMic();
+  });
+  $('#micVol').addEventListener('input', (e) => { if (mic.gain) mic.gain.gain.value = +e.target.value; });
+  $('#srcVol').addEventListener('input', (e) => { if (recBus) recBus.gain.value = +e.target.value; });
+  $('#micTest').addEventListener('click', async () => {
+    if (mic.testing) { mic.testing = false; $('#micTest').textContent = 'マイクを試す'; if (!liveRec()) closeMic(); return; }
+    try { await openMic(); mic.testing = true; $('#micTest').textContent = '試すのをやめる'; toast('話すとメーターが動きます'); }
+    catch (e) { showMessage(micErrorText(e)); }
+  });
+
   async function startExport() {
     if (exportMethod() === 'offline') return startOfflineExport();
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
     if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。ffmpeg コマンドをご利用ください。'); return; }
+    const useMic = $('#recMic').checked;
+    if (useMic) {
+      try { await openMic(); } catch (e) { showMessage(micErrorText(e)); return; }
+    }
     stop();
     ensureAudio();
+    if (recBus) recBus.gain.value = +$('#srcVol').value;
     setMode('program');
     applyOutputSize();
     const fps = settings.fps;
-    const withAudio = outputHasAudio() && recDest;
+    const withAudio = (outputHasAudio() || useMic) && recDest;
     const stream = new MediaStream([
       ...screen.captureStream(fps).getVideoTracks(),
       ...(withAudio ? recDest.stream.getAudioTracks() : []),
@@ -1699,7 +1831,9 @@
     const r = totalDur > 0 ? state.progT / totalDur : 0;
     $('#exportBar').style.width = (r * 100).toFixed(1) + '%';
     const rec = (performance.now() - state.exporting.startWall) / 1000;
-    $('#exportStatus').textContent = `● 録画中 ${fmt(rec)} ｜ 表示位置 ${fmt(state.progT)} / ${fmt(totalDur)}`;
+    const st = $('#exportStatus');
+    if (!st.querySelector('.rec-meter')) { st.textContent = ''; st.append(document.createTextNode(''), el('span', { class: 'rec-meter', hidden: !mic.stream, title: 'マイクの入力レベル' }, el('i', { id: 'recMicMeter' }))); }
+    st.firstChild.nodeValue = `● 録画中 ${fmt(rec)} ｜ 表示位置 ${fmt(state.progT)} / ${fmt(totalDur)}${mic.stream ? ' ｜ マイク' : ''}`;
   }
   function finishExport() {
     const ex = state.exporting;
@@ -1724,6 +1858,8 @@
     state.exporting = null;
     document.body.classList.remove('live-recording');
     $('#exportFinish').hidden = true;
+    if (!mic.testing) closeMic();
+    if (recBus) recBus.gain.value = 1;
     if (monitorGain) monitorGain.gain.value = 1;
     $('#exportBtn').disabled = false;
     $('#exportProgress').classList.add('hidden');
@@ -1950,6 +2086,13 @@
   }
 
   $('#exportBtn').addEventListener('click', startExport);
+  $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
+  $('#penClear').addEventListener('click', clearAnnotations);
+  $('#penWidth').addEventListener('change', (e) => { anno.width = +e.target.value; });
+  $$('#penColors .swatch').forEach((b) => b.addEventListener('click', () => {
+    anno.color = b.dataset.color;
+    $$('#penColors .swatch').forEach((x) => x.classList.toggle('on', x === b));
+  }));
   $('#exportMethod').addEventListener('change', syncExportMethodUI);
   if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) {
     const opt = $('#exportMethod option[value=offline]');
@@ -2272,7 +2415,7 @@
   });
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyZ: 'z', KeyY: 'y', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyZ: 'z', KeyY: 'y', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -2285,7 +2428,7 @@
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
-    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g'].includes(k)) {
+    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c'].includes(k)) {
       if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
@@ -2306,6 +2449,8 @@
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdAddKey(); break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
+      case 'p': e.preventDefault(); setPencil(!anno.on); break;
+      case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeSpeed(-1); break;
       case ']': cmdNudgeSpeed(1); break;

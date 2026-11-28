@@ -50,6 +50,24 @@
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
+      <div class="pencil-bar" id="pencilBar">
+        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
+        <div class="pencil-tools" id="pencilTools" hidden>
+          <div class="swatches" id="penColors" role="radiogroup" aria-label="線の色">
+            <button class="swatch on" data-color="#ff3b30" title="赤" style="--c:#ff3b30"></button>
+            <button class="swatch" data-color="#ffd60a" title="黄" style="--c:#ffd60a"></button>
+            <button class="swatch" data-color="#34c759" title="緑" style="--c:#34c759"></button>
+            <button class="swatch" data-color="#0a84ff" title="青" style="--c:#0a84ff"></button>
+            <button class="swatch" data-color="#ffffff" title="白" style="--c:#ffffff"></button>
+          </div>
+          <select id="penWidth" title="線の太さ">
+            <option value="3">細</option>
+            <option value="6" selected>中</option>
+            <option value="12">太</option>
+          </select>
+          <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button>
+        </div>
+      </div>
     </div>
     <div class="stage" id="stage">
       <canvas id="screen"></canvas>
@@ -196,6 +214,13 @@
         </div>
         <div id="realtimeOptions">
           <label class="chk"><input type="checkbox" id="recAutoStop" checked> 最後まで再生したら自動で終了</label>
+          <label class="chk"><input type="checkbox" id="recMic"> マイクの音声を録音する</label>
+          <div id="micOptions" hidden>
+            <div class="row"><span class="lbl">マイク音量</span><input type="range" id="micVol" min="0" max="3" step="0.05" value="1"></div>
+            <div class="row"><span class="lbl">動画の音量</span><input type="range" id="srcVol" min="0" max="1" step="0.05" value="1"></div>
+            <div class="row"><span class="lbl">入力レベル</span><div class="meter"><div id="micMeter"></div></div><button class="btn small" id="micTest">マイクを試す</button></div>
+            <p class="note">マイクの音は録画にだけ入り、スピーカーには流れません。動画の音をスピーカーで鳴らすとマイクが拾うので、ヘッドホンがおすすめです。</p>
+          </div>
           <label class="chk" id="exportMonitorRow"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
         </div>
         <button class="btn primary block" id="exportBtn">書き出し開始</button>
@@ -314,6 +339,7 @@
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 遅く / 速く</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
     <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
+    <tr><td><kbd>p</kbd> / <kbd>c</kbd></td><td>鉛筆のオン・オフ / 書き込みを全部消す</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
   </table>
   <h3>使い方</h3>
