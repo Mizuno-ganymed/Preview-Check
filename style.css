@@ -91,11 +91,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item .meta { min-width: 0; }
 .clip-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .clip-item .dur { color: var(--muted); font-size: 11px; }
-.clip-item .acts { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; z-index: 2; }
+.clip-item .acts { position: absolute; right: 4px; top: 3px; display: none; gap: 3px; z-index: 2; }
 .clip-item:hover .acts { display: flex; }
 .clip-item .acts button {
-  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 8px; padding: 0 10px; min-width: 36px;
-  cursor: pointer; font-size: 22px; line-height: 34px; box-shadow: 0 2px 6px #000a;
+  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 6px; padding: 0 4px; min-width: 24px;
+  cursor: pointer; font-size: 14px; line-height: 20px; box-shadow: 0 1px 4px #000a;
 }
 .clip-item .acts button:hover { background: #3d4454; border-color: #6b7488; }
 .clip-item .acts button.audio-off { text-decoration: line-through; color: var(--danger); }
@@ -103,7 +103,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item .badge-audio.on { color: #5fd18a; }
 .clip-item .badge-audio.off { color: var(--danger); }
 .clip-item .badge-audio.none { color: var(--muted); }
-.clip-item .acts button:disabled { opacity: .5; cursor: default; }
+.clip-item .acts button:disabled, .clip-item .acts button:disabled:hover { color: #5c6373; background: #2a2f3a; border-color: #3d4352; cursor: default; }
 .empty-hint {
   margin: 20px 12px; padding: 28px 10px; border: 2px dashed var(--line); border-radius: 10px;
   text-align: center; color: var(--muted);
