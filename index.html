@@ -8,12 +8,11 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Clip Joiner <span class="sub">動画連結・タイミング編集</span></div>
+  <div class="brand">
+    <span>Clip Joiner <span class="sub">動画連結・タイミング編集</span></span>
+    <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（ffmpeg で直接書き出せるようになります）">アプリとしてインストール</button>
+  </div>
   <div class="top-actions">
-    <label class="btn primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
-      ＋ 動画を追加
-      <input type="file" id="fileInput" accept="video/*" multiple hidden>
-    </label>
     <button class="btn" id="undoBtn" title="元に戻す (Ctrl+z)">↶</button>
     <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+z)">↷</button>
     <span class="sep"></span>
@@ -30,7 +29,13 @@
 <main class="layout">
   <!-- 左: クリップ一覧 -->
   <aside class="panel clips-panel">
-    <div class="panel-title">クリップ <span id="clipCount" class="muted"></span></div>
+    <div class="panel-title">
+      <span>クリップ <span id="clipCount" class="muted"></span></span>
+      <label class="btn small primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
+        ＋ 動画を追加
+        <input type="file" id="fileInput" accept="video/*" multiple hidden>
+      </label>
+    </div>
     <ol id="clipList" class="clip-list"></ol>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
@@ -45,7 +50,6 @@
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">プログラム</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
-      <label class="chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
     </div>
     <div class="stage" id="stage">
       <canvas id="screen"></canvas>
@@ -53,16 +57,22 @@
       <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
     </div>
     <div class="transport">
-      <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
-      <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)">◀|</button>
-      <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
-      <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)">|▶</button>
-      <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
-      <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
-      <div class="spacer"></div>
-      <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
-      <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
-      <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
+      <div class="tp-left">
+        <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
+        <label class="chk guides-chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
+      </div>
+      <div class="tp-center">
+        <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
+        <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)">◀|</button>
+        <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
+        <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)">|▶</button>
+        <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
+      </div>
+      <div class="tp-right">
+        <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
+        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
+        <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
+      </div>
     </div>
   </section>
 
@@ -191,7 +201,6 @@
         <div class="group-title">ffmpeg で直接書き出し（高画質）</div>
         <div id="directUnavailable">
           <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
-          <button class="btn block" id="installAppBtn" hidden>アプリとしてインストール</button>
         </div>
         <div id="directForm" hidden>
           <label class="field-label" for="ffPath">ffmpeg の場所</label>

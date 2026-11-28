@@ -2157,6 +2157,7 @@
     const btn = $('#installAppBtn');
     if (st === 'available') {
       btn.hidden = false;
+      $('#directUnavailableMsg').textContent = '画面左上の「アプリとしてインストール」でこのツールをインストールし、インストールしたアプリから開くと、ffmpeg で直接書き出せます。';
       btn.onclick = () => desktop.install.request().then((r) => {
         if (r === 'installed') toast('インストールしました。アプリとして開いてください');
       }).catch(() => toast('インストールできませんでした'));
