@@ -93,6 +93,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item:hover .acts { display: flex; }
 .clip-item .acts button { border: 0; background: #0008; border-radius: 4px; padding: 0 5px; cursor: pointer; font-size: 11px; line-height: 18px; }
 .clip-item .acts button:hover { background: #000; }
+.clip-item .acts button.audio-off { text-decoration: line-through; color: var(--danger); }
 .clip-item .badge-mute { color: var(--danger); font-size: 10px; margin-left: 4px; }
 .empty-hint {
   margin: 20px 12px; padding: 28px 10px; border: 2px dashed var(--line); border-radius: 10px;

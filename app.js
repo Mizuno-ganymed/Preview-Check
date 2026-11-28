@@ -113,6 +113,7 @@
   const settings = {
     res: 'auto', customW: 1920, customH: 1080,
     fit: 'contain', fps: 30,
+    noAudio: false,            // 完成動画から音声をすべて削除
   };
 
   const guides = {
@@ -309,8 +310,20 @@
     } catch (e) { console.warn('audio attach failed', e); }
   }
   function updateClipGain(c) {
-    if (c.audio) c.audio.gain.gain.value = c.muted ? 0 : c.volume;
-    else { c.video.muted = c.muted; c.video.volume = clamp(c.volume, 0, 1); }
+    const off = c.muted || settings.noAudio;
+    if (c.audio) c.audio.gain.gain.value = off ? 0 : c.volume;
+    else { c.video.muted = off; c.video.volume = clamp(c.volume, 0, 1); }
+  }
+  // 書き出しに音声トラックを入れるか（全削除の設定、または全クリップの音声を削除済みなら入れない）
+  function outputHasAudio() {
+    return !settings.noAudio && clips.some((c) => c.ready && !c.muted);
+  }
+  function toggleClipAudio(c) {
+    commit();
+    c.muted = !c.muted;
+    updateClipGain(c);
+    toast(c.muted ? `${c.name} の音声を削除しました` : `${c.name} の音声を戻しました`);
+    refreshAll();
   }
 
   // ====================================================================
@@ -718,11 +731,12 @@
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : '読み込み中…',
-            c.muted ? el('span', { class: 'badge-mute' }, '消音') : null),
+            c.muted || settings.noAudio ? el('span', { class: 'badge-mute' }, '音声なし') : null),
         ),
         el('div', { class: 'acts' },
           el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
           el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
+          el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声を戻す' : '音声を削除', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
           el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
           el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕'),
         ),
@@ -896,7 +910,11 @@
     vol.addEventListener('change', () => { refreshAll(); });
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '音声'),
-      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップを消音'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声を削除'),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップの音声を削除しました'); refreshAll(); } }, '全クリップの音声を削除'),
+        el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップの音声を戻しました'); refreshAll(); } }, 'すべて戻す')),
+      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '「書き出し」タブで音声をすべて削除する設定になっています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
       el('p', { class: 'note' }, '速度を変えた区間の音声はピッチを保ったまま伸縮されます。静止中は無音です。'),
     ));
@@ -1064,7 +1082,7 @@
     progTrack.innerHTML = '';
     const ruler = $('#ruler');
     ruler.innerHTML = '';
-    $('#progTlInfo').textContent = clips.length ? `${clips.filter((c) => c.ready).length} クリップ ｜ 合計 ${fmt(totalDur)}` : '';
+    $('#progTlInfo').textContent = clips.length ? `${clips.filter((c) => c.ready).length} クリップ ｜ 合計 ${fmt(totalDur)}${outputHasAudio() ? '' : ' ｜ 音声なし'}` : '';
     if (totalDur <= 0) return;
 
     // 目盛り
@@ -1280,7 +1298,7 @@
     setMode('program');
     applyOutputSize();
     const fps = settings.fps;
-    const withAudio = $('#exportAudio').checked && recDest;
+    const withAudio = outputHasAudio() && recDest;
     const stream = new MediaStream([
       ...screen.captureStream(fps).getVideoTracks(),
       ...(withAudio ? recDest.stream.getAudioTracks() : []),
@@ -1383,7 +1401,7 @@
     if (!pieces.length) return '';
     const [W, H] = outputSize();
     const fps = settings.fps;
-    const withAudio = $('#ffAudio').checked;
+    const withAudio = outputHasAudio();
     const fit = settings.fit === 'cover'
       ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
       : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black`;
@@ -1529,6 +1547,12 @@
   $('#resPreset').addEventListener('change', (e) => { settings.res = e.target.value; $('#customRes').hidden = settings.res !== 'custom'; applyOutputSize(); refreshAll(); });
   $('#customW').addEventListener('change', (e) => { settings.customW = parseInt(e.target.value) || 1920; applyOutputSize(); });
   $('#customH').addEventListener('change', (e) => { settings.customH = parseInt(e.target.value) || 1080; applyOutputSize(); });
+  $('#removeAllAudio').addEventListener('change', (e) => {
+    settings.noAudio = e.target.checked;
+    clips.forEach(updateClipGain);
+    toast(settings.noAudio ? '完成動画の音声をすべて削除します' : '音声を戻しました');
+    refreshAll();
+  });
   $('#fitMode').addEventListener('change', (e) => { settings.fit = e.target.value; });
   $('#fps').addEventListener('change', (e) => { settings.fps = +e.target.value; });
 
@@ -1539,6 +1563,8 @@
     $('#customH').value = settings.customH;
     $('#fitMode').value = settings.fit;
     $('#fps').value = String(settings.fps);
+    $('#removeAllAudio').checked = !!settings.noAudio;
+    clips.forEach(updateClipGain);
     $('#guidesToggle').checked = guides.enabled;
     $$('[data-guide]').forEach((cb) => { cb.checked = !!guides[cb.dataset.guide]; });
     $('#spiralOrient').value = String(guides.spiralOrient);

@@ -129,6 +129,11 @@
 
     <div class="tab-body hidden" data-tab-body="output">
       <div class="group">
+        <div class="group-title">音声</div>
+        <label class="chk"><input type="checkbox" id="removeAllAudio"> 完成動画から音声をすべて削除する</label>
+        <p class="note">オンにすると、プレビューも無音になり、ブラウザ書き出しでも ffmpeg でも音声トラックのない動画になります。特定のクリップだけ削除するときは「クリップ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
+      </div>
+      <div class="group">
         <div class="group-title">出力サイズ</div>
         <select id="resPreset">
           <option value="auto">1本目の動画に合わせる</option>
@@ -172,7 +177,6 @@
             <option value="16000000">最高 (16 Mbps)</option>
           </select>
         </div>
-        <label class="chk"><input type="checkbox" id="exportAudio" checked> 音声を含める</label>
         <label class="chk"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
         <button class="btn primary block" id="exportBtn">書き出し開始</button>
         <div class="progress hidden" id="exportProgress">
@@ -185,8 +189,7 @@
 
       <div class="group">
         <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
-        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。音声トラックのない動画は、そのクリップの「消音」をオンにしてから生成してください。</p>
-        <label class="chk"><input type="checkbox" id="ffAudio" checked> 音声を含める</label>
+        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。音声トラックのない動画は、そのクリップの音声を削除してから生成してください。</p>
         <button class="btn block" id="ffmpegBtn">コマンドを生成</button>
         <textarea id="ffmpegOut" class="code hidden" readonly spellcheck="false"></textarea>
         <div class="row hidden" id="ffmpegActions">
