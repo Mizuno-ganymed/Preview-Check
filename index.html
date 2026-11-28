@@ -187,6 +187,40 @@
         <p class="note">再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。形式はブラウザにより MP4 または WebM になります。</p>
       </div>
 
+      <div class="group" id="directGroup">
+        <div class="group-title">ffmpeg で直接書き出し（高画質）</div>
+        <div id="directUnavailable">
+          <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
+          <button class="btn block" id="installAppBtn" hidden>アプリとしてインストール</button>
+        </div>
+        <div id="directForm" hidden>
+          <label class="field-label" for="ffPath">ffmpeg の場所</label>
+          <input type="text" id="ffPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: /opt/homebrew/bin/ffmpeg　C:\ffmpeg\bin\ffmpeg.exe">
+          <div class="row">
+            <button class="btn small" id="ffDetect">自動で探す</button>
+            <button class="btn small" id="ffCheck">確認</button>
+            <span id="ffVersion" class="muted path-status"></span>
+          </div>
+          <label class="field-label" for="srcDir">元動画のあるフォルダ</label>
+          <input type="text" id="srcDir" class="path" spellcheck="false" autocomplete="off" placeholder="例: ~/Movies/素材　D:\素材">
+          <div id="srcCheck" class="note"></div>
+          <label class="field-label" for="outPath">出力ファイル（空欄なら元動画のフォルダに作成）</label>
+          <input type="text" id="outPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: ~/Movies/完成.mp4">
+          <button class="btn primary block" id="ffRun">ffmpeg で書き出す</button>
+          <div class="confirm-box" id="ffConfirm" hidden>
+            <p id="ffConfirmMsg"></p>
+            <div class="row"><button class="btn small danger" id="ffConfirmYes">上書きして書き出す</button><button class="btn small" id="ffConfirmNo">やめる</button></div>
+          </div>
+          <div class="progress hidden" id="ffProgress">
+            <div class="bar"><div id="ffBar"></div></div>
+            <div class="row"><span id="ffStatus" class="muted"></span><button class="btn small" id="ffCancel">中止</button></div>
+          </div>
+          <div id="ffResult"></div>
+          <pre id="ffLog" class="code hidden"></pre>
+          <p class="note">指定した ffmpeg を、このパソコン上で直接実行します（最初の1回は、プログラムの実行とファイルの読み書きの許可を求められます）。元動画は、追加したときと同じファイル名でフォルダから読み込みます。</p>
+        </div>
+      </div>
+
       <div class="group">
         <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
         <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。「音声none」のクリップは自動で無音として扱います。音声の有無が判定できない形式で音声のない動画を使う場合は、そのクリップを音声offにしてから生成してください。</p>
@@ -270,6 +304,7 @@
   <form method="dialog"><button class="btn primary">閉じる</button></form>
 </dialog>
 
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <script src="guides.js"></script>
 <script src="app.js"></script>
 </body>

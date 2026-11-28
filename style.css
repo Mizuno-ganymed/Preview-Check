@@ -292,3 +292,15 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
 }
 [hidden] { display: none !important; }
 #exportResult a.btn { white-space: normal; word-break: break-all; text-align: center; }
+
+/* ffmpeg 直接書き出し */
+.field-label { display: block; color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
+input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.path-status { font-size: 11.5px; overflow-wrap: anywhere; }
+.path-status.ok, .note.ok { color: #5fd18a; }
+.path-status.ng, .note.ng { color: var(--danger); }
+.confirm-box { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 8px; background: #3a1f24; }
+.confirm-box p { margin: 0 0 6px; overflow-wrap: anywhere; }
+#ffLog { height: 140px; white-space: pre-wrap; overflow: auto; }
+#ffResult .row { margin-top: 8px; }
+#ffResult .done { color: #5fd18a; overflow-wrap: anywhere; }

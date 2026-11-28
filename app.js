@@ -1637,9 +1637,15 @@
   function quoteArg(s, win) {
     return win ? `"${s.replace(/"/g, '""')}"` : `'${s.replace(/'/g, `'\\''`)}'`;
   }
-  function buildFfmpeg(win) {
+  /*
+   * ffmpeg の引数（配列）を組み立てる。コマンド文字列の生成と、直接書き出しの両方で使う。
+   *   resolve(clip) : 入力ファイルのパス（コマンド生成ではファイル名だけ）
+   *   output        : 出力ファイルのパス
+   *   progress      : true なら進み具合を標準出力に出す（-progress pipe:1）
+   */
+  function ffmpegArgs({ resolve = (c) => c.name, output = 'output.mp4', progress = false } = {}) {
     buildPieces();
-    if (!pieces.length) return '';
+    if (!pieces.length) return null;
     const [W, H] = outputSize();
     const fps = settings.fps;
     const withAudio = outputHasAudio();
@@ -1648,17 +1654,18 @@
       : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black`;
     const post = `${fit},setsar=1,fps=${fps},format=yuv420p`;
     const aFmt = 'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
-    const inputs = [];
+    const args = ['-y'];
+    if (progress) args.push('-hide_banner', '-nostats', '-progress', 'pipe:1');
     const filters = [];
     const labels = [];
     // 区間ごとに -ss/-t で入力を開く（入力側シークなので長い動画でも速く、メモリも使わない）
     pieces.forEach((p, k) => {
       const c = p.clip;
-      const file = quoteArg(c.name, win);
+      const file = resolve(c);
       const useAudio = withAudio && clipAudible(c);
       const silence = `aevalsrc=0:c=stereo:s=48000:d=${ffNum(p.outDur)},${aFmt}[a${k}]`;
       if (p.type === 'play') {
-        inputs.push(`-ss ${ffNum(p.srcStart)} -t ${ffNum(p.srcEnd - p.srcStart)} -i ${file}`);
+        args.push('-ss', ffNum(p.srcStart), '-t', ffNum(p.srcEnd - p.srcStart), '-i', file);
         filters.push(`[${k}:v]setpts=(PTS-STARTPTS)/${ffNum(p.speed)},${post},trim=duration=${ffNum(p.outDur)}[v${k}]`);
         if (useAudio) {
           const at = atempoChain(p.speed);
@@ -1667,17 +1674,28 @@
       } else {
         // 静止：指定位置の直前0.5秒を読み、最後の1フレームを複製して伸ばす
         const t0 = Math.max(0, p.src - 0.5);
-        inputs.push(`-ss ${ffNum(t0)} -t ${ffNum(p.src - t0 + 0.04)} -i ${file}`);
+        args.push('-ss', ffNum(t0), '-t', ffNum(p.src - t0 + 0.04), '-i', file);
         filters.push(`[${k}:v]reverse,trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${ffNum(p.outDur)},${post},trim=duration=${ffNum(p.outDur)}[v${k}]`);
         if (withAudio) filters.push(silence);
       }
       labels.push(`[v${k}]` + (withAudio ? `[a${k}]` : ''));
     });
     filters.push(`${labels.join('')}concat=n=${pieces.length}:v=1:a=${withAudio ? 1 : 0}[outv]${withAudio ? '[outa]' : ''}`);
-    const graph = filters.join(';');
-    const maps = `-map "[outv]"${withAudio ? ' -map "[outa]"' : ''}`;
-    const enc = `-c:v libx264 -preset medium -crf 18 -r ${fps}${withAudio ? ' -c:a aac -b:a 192k' : ' -an'} -movflags +faststart`;
-    return `ffmpeg -y ${inputs.join(' ')} -filter_complex "${graph}" ${maps} ${enc} output.mp4`;
+    args.push('-filter_complex', filters.join(';'), '-map', '[outv]');
+    if (withAudio) args.push('-map', '[outa]');
+    args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-r', String(fps));
+    if (withAudio) args.push('-c:a', 'aac', '-b:a', '192k'); else args.push('-an');
+    args.push('-movflags', '+faststart', output);
+    return args;
+  }
+  function buildFfmpeg(win) {
+    const args = ffmpegArgs();
+    if (!args) return '';
+    const parts = args.map((a, i) => {
+      if (args[i - 1] === '-i') return quoteArg(a, win);
+      return /^[\w.:+\-\/=]+$/.test(a) ? a : `"${a}"`;
+    });
+    return `ffmpeg ${parts.join(' ')}`;
   }
 
   // ====================================================================
@@ -1836,6 +1854,285 @@
   });
   $('#ffSaveSh').addEventListener('click', () => download(new Blob([`#!/bin/sh\ncd "$(dirname "$0")"\n${lastFf.sh}\n`], { type: 'text/x-sh' }), hosted ? 'join.sh.txt' : 'join.sh'));
   $('#ffSaveBat').addEventListener('click', () => download(new Blob([`@echo off\r\ncd /d "%~dp0"\r\n${lastFf.bat.replace(/%/g, '%%')}\r\npause\r\n`], { type: 'application/x-bat' }), hosted ? 'join.bat.txt' : 'join.bat'));
+
+  // ====================================================================
+  // ffmpeg で直接書き出し（Claude デスクトップアプリでインストールしたときだけ）
+  // ====================================================================
+  let desktop = null;
+  const direct = { running: null, confirmed: false, platform: '' };
+  const DIRECT_KEY = 'clipjoiner.direct';
+  function loadDirectPrefs() {
+    try { return JSON.parse(localStorage.getItem(DIRECT_KEY) || '{}'); } catch { return {}; }
+  }
+  function saveDirectPrefs() {
+    try {
+      localStorage.setItem(DIRECT_KEY, JSON.stringify({ ffPath: $('#ffPath').value.trim(), srcDir: $('#srcDir').value.trim() }));
+    } catch { /* 保存できない環境では毎回入力 */ }
+  }
+  function errCode(e) { return String((e && e.message) || e).split(':')[0]; }
+  function explainDesktopError(e) {
+    const code = errCode(e);
+    if (code === 'EPERM') return 'このパソコンでプログラムを実行する許可がありません。下の「許可の設定」から許可してください。';
+    if (code === 'ENOENT') return 'ファイルが見つかりません。パスを確認してください。';
+    if (code === 'EAGAIN') return '同時に実行できる数の上限です。少し待ってからもう一度お試しください。';
+    if (code === 'ENOSYS') return 'このパソコンではプログラムの実行が無効になっています。';
+    return String((e && e.message) || e);
+  }
+  // 先頭の ~ をホームフォルダに展開する（ffmpeg 自身は ~ を解釈しないため）
+  async function expandHome(p) {
+    if (!/^~(?=$|[\\/])/.test(p)) return p;
+    try { return (await desktop.os.homedir()) + p.slice(1); } catch { return p; }
+  }
+  function joinPath(dir, name) {
+    const sep = direct.platform === 'win32' || /\\/.test(dir) ? '\\' : '/';
+    return dir.replace(/[\\/]+$/, '') + sep + name;
+  }
+  // 子プロセスを実行し、終わるまで待って出力を返す
+  function runCapture(cmd, args, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      let out = '', err = '', settled = false;
+      const p = desktop.childProcess.spawn(cmd, args);
+      const timer = setTimeout(() => { if (!settled) { settled = true; p.kill().catch(() => {}); reject(new Error('ETIMEDOUT: 応答がありません')); } }, timeoutMs);
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', (d) => { err += d; });
+      p.on('error', (e) => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } });
+      p.on('close', (code) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ code, out, err }); } });
+    });
+  }
+  function setVersion(text, ok) {
+    const v = $('#ffVersion');
+    v.textContent = text;
+    v.className = 'muted path-status' + (ok === true ? ' ok' : ok === false ? ' ng' : '');
+  }
+  async function checkFfmpeg() {
+    const path = await expandHome($('#ffPath').value.trim());
+    if (!path) { setVersion('ffmpeg の場所を入力してください', false); return false; }
+    setVersion('確認中…');
+    try {
+      const r = await runCapture(path, ['-hide_banner', '-version']);
+      const line = (r.out || r.err).split(/\r?\n/)[0] || '';
+      if (r.code === 0 && /ffmpeg version/i.test(line)) {
+        setVersion(line.replace(/ Copyright.*$/, ''), true);
+        saveDirectPrefs();
+        return true;
+      }
+      setVersion('ffmpeg ではないようです: ' + line.slice(0, 80), false);
+    } catch (e) {
+      setVersion(errCode(e) === 'ENOENT' ? 'この場所に ffmpeg が見つかりません' : explainDesktopError(e), false);
+      showPermissionHelp(e);
+    }
+    return false;
+  }
+  async function detectFfmpeg() {
+    setVersion('探しています…');
+    const win = direct.platform === 'win32';
+    const found = [];
+    try {
+      const r = await desktop.childProcess.exec(win ? 'where ffmpeg' : 'command -v ffmpeg', { timeout: 8000 });
+      const line = r.stdout.split(/\r?\n/).map((x) => x.trim()).find(Boolean);
+      if (r.code === 0 && line) found.push(line);
+    } catch (e) { showPermissionHelp(e); if (errCode(e) === 'EPERM') { setVersion(explainDesktopError(e), false); return; } }
+    if (!found.length && !win) {
+      // デスクトップアプリからは PATH に Homebrew などが入っていないことがあるので、ログインシェルでも探す
+      try {
+        const r = await desktop.childProcess.exec('/bin/zsh -lc "command -v ffmpeg" || /bin/bash -lc "command -v ffmpeg"', { timeout: 8000 });
+        const line = r.stdout.split(/\r?\n/).map((x) => x.trim()).find(Boolean);
+        if (r.code === 0 && line) found.push(line);
+      } catch { /* 次の候補へ */ }
+    }
+    if (!found.length) {
+      const cands = win
+        ? ['C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe', '~/AppData/Local/Microsoft/WinGet/Links/ffmpeg.exe', '~/scoop/shims/ffmpeg.exe', 'C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe']
+        : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', '/opt/local/bin/ffmpeg', '/snap/bin/ffmpeg'];
+      for (const c of cands) {
+        try { if (await desktop.fs.exists(c)) { found.push(await desktop.fs.realpath(c)); break; } } catch { /* 次へ */ }
+      }
+    }
+    if (!found.length) { setVersion('見つかりませんでした。ffmpeg の場所を入力してください', false); return; }
+    $('#ffPath').value = found[0];
+    await checkFfmpeg();
+  }
+  function showPermissionHelp(e) {
+    if (errCode(e) !== 'EPERM' || $('#permBtn')) return;
+    const b = el('button', { class: 'btn small', id: 'permBtn', onclick: () => desktop.permissions.manage().catch(() => toast('Claude デスクトップアプリのメニューから、このアプリの許可を設定してください')) }, '許可の設定');
+    $('#ffVersion').after(b);
+  }
+  // 元動画がフォルダにそろっているか
+  async function checkSources() {
+    const dir = await expandHome($('#srcDir').value.trim());
+    const box = $('#srcCheck');
+    buildPieces();
+    const used = [...new Set(pieces.map((p) => p.clip))];
+    if (!dir) { box.textContent = ''; box.className = 'note'; return null; }
+    if (!used.length) { box.textContent = 'クリップがありません'; box.className = 'note ng'; return null; }
+    const missing = [], differ = [];
+    for (const c of used) {
+      const p = joinPath(dir, c.name);
+      try {
+        const st = await desktop.fs.stat(p);
+        if (!st.isFile) missing.push(c.name); else if (st.size !== c.size) differ.push(c.name);
+      } catch (e) {
+        if (errCode(e) === 'EPERM') { box.textContent = explainDesktopError(e); box.className = 'note ng'; showPermissionHelp(e); return null; }
+        missing.push(c.name);
+      }
+    }
+    if (missing.length) {
+      box.textContent = `このフォルダに見つからない動画: ${missing.join('、')}`;
+      box.className = 'note ng';
+      return null;
+    }
+    box.textContent = `${used.length} 本の元動画がそろっています` + (differ.length ? `（${differ.join('、')} は追加したファイルとサイズが違います）` : '');
+    box.className = 'note ' + (differ.length ? 'ng' : 'ok');
+    saveDirectPrefs();
+    return { dir, used };
+  }
+  function defaultOutName() {
+    return `clipjoiner_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.mp4`;
+  }
+  async function runDirect() {
+    if (direct.running) return;
+    $('#ffResult').innerHTML = '';
+    $('#ffConfirm').hidden = true;
+    if (!pieces.length) buildPieces();
+    if (!pieces.length) { toast('クリップがありません'); return; }
+    const ffPath = await expandHome($('#ffPath').value.trim());
+    if (!ffPath || !(await checkFfmpeg())) { toast('ffmpeg の場所を確認してください'); return; }
+    const src = await checkSources();
+    if (!src) { if (!$('#srcDir').value.trim()) toast('元動画のあるフォルダを入力してください'); return; }
+    let out = (await expandHome($('#outPath').value.trim())) || joinPath(src.dir, defaultOutName());
+    if (!/\.[a-z0-9]{2,4}$/i.test(out)) out += '.mp4';
+    // 元動画を上書きしない
+    if (src.used.some((c) => joinPath(src.dir, c.name).toLowerCase() === out.toLowerCase())) { showMessage('出力ファイルが元動画と同じです。別の名前にしてください。'); return; }
+    // 既にあるファイルは、確認してから上書き
+    let exists = false;
+    try { exists = await desktop.fs.exists(out); } catch { /* 確認できなければ進む */ }
+    if (exists && !direct.confirmed) {
+      $('#ffConfirmMsg').textContent = `${out} は既にあります。上書きしますか？`;
+      $('#ffConfirm').hidden = false;
+      direct.pendingOut = out;
+      return;
+    }
+    direct.confirmed = false;
+    startDirect(ffPath, src.dir, out);
+  }
+  function startDirect(ffPath, dir, out) {
+    const args = ffmpegArgs({ resolve: (c) => joinPath(dir, c.name), output: out, progress: true });
+    const total = totalDur;
+    const log = $('#ffLog');
+    log.textContent = '';
+    log.classList.add('hidden');
+    $('#ffProgress').classList.remove('hidden');
+    $('#ffBar').style.width = '0%';
+    $('#ffStatus').textContent = '開始中…';
+    $('#ffRun').disabled = true;
+    const tail = [];
+    let buf = '';
+    const started = performance.now();
+    const proc = desktop.childProcess.spawn(ffPath, args, { cwd: dir });
+    direct.running = { proc, cancelled: false, out };
+    proc.stdout.on('data', (d) => {
+      buf += d;
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop();
+      for (const line of lines) {
+        const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
+        if (m && total > 0) {
+          const t = Number(m[1]) / 1e6;
+          const r = clamp(t / total, 0, 1);
+          $('#ffBar').style.width = (r * 100).toFixed(1) + '%';
+          const el2 = (performance.now() - started) / 1000;
+          const eta = r > 0.02 ? el2 / r - el2 : NaN;
+          $('#ffStatus').textContent = `書き出し中… ${fmt(t)} / ${fmt(total)}` + (isFinite(eta) ? `（残り約 ${Math.ceil(eta)} 秒）` : '');
+        }
+      }
+    });
+    proc.stderr.on('data', (d) => {
+      for (const line of String(d).split(/\r?\n/)) if (line.trim()) tail.push(line);
+      if (tail.length > 80) tail.splice(0, tail.length - 80);
+    });
+    const finish = (ok, msg) => {
+      const run = direct.running;
+      direct.running = null;
+      $('#ffRun').disabled = false;
+      $('#ffProgress').classList.add('hidden');
+      const box = $('#ffResult');
+      box.innerHTML = '';
+      if (ok) {
+        box.append(
+          el('p', { class: 'done' }, `書き出しました: ${out}`),
+          el('div', { class: 'row' },
+            el('button', { class: 'btn small', onclick: () => desktop.shell.showItemInFolder(out).catch((e) => toast(explainDesktopError(e))) }, 'フォルダで表示'),
+            el('button', { class: 'btn small', onclick: () => desktop.shell.openPath(out).catch((e) => toast(explainDesktopError(e))) }, '開く')),
+        );
+        toast('ffmpeg での書き出しが完了しました');
+      } else {
+        box.append(el('p', { class: 'note ng' }, run && run.cancelled ? '書き出しを中止しました（途中までのファイルが残っている場合があります）。' : msg));
+        if (tail.length) { log.textContent = tail.join('\n'); log.classList.remove('hidden'); log.scrollTop = log.scrollHeight; }
+      }
+    };
+    proc.on('error', (e) => { showPermissionHelp(e); finish(false, 'ffmpeg を起動できませんでした: ' + explainDesktopError(e)); });
+    proc.on('close', (code) => {
+      if (!direct.running) return;
+      if (code === 0 && !direct.running.cancelled) finish(true);
+      else finish(false, `ffmpeg がエラーで終了しました（終了コード ${code}）。下のログを確認してください。`);
+    });
+  }
+  function cancelDirect() {
+    const run = direct.running;
+    if (!run) return;
+    run.cancelled = true;
+    run.proc.kill().catch(() => {});
+  }
+  function drawAppIcon() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#15171c'; g.fillRect(0, 0, 256, 256);
+    // 3本のクリップが1本につながる絵
+    const cols = ['#4f8cff', '#ff9a3c', '#9b7bff'];
+    cols.forEach((col, i) => { g.fillStyle = col; g.beginPath(); g.roundRect(28 + i * 70, 70, 60, 70, 10); g.fill(); });
+    g.fillStyle = '#e6e8ee'; g.beginPath(); g.roundRect(28, 160, 200, 30, 8); g.fill();
+    g.fillStyle = '#15171c';
+    for (let x = 40; x < 220; x += 22) g.fillRect(x, 168, 10, 14);
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(112, 88); g.lineTo(112, 122); g.lineTo(140, 105); g.closePath(); g.fill();
+    return cv.toDataURL('image/png');
+  }
+  async function setupDirect() {
+    if (hosted) {
+      try { desktop = await window.claude.use('desktop'); } catch { desktop = null; }
+    }
+    if (desktop && desktop.childProcess && desktop.fs) {
+      $('#directUnavailable').hidden = true;
+      $('#directForm').hidden = false;
+      try { direct.platform = await desktop.os.platform(); } catch { /* 不明 */ }
+      const prefs = loadDirectPrefs();
+      if (prefs.ffPath) $('#ffPath').value = prefs.ffPath;
+      if (prefs.srcDir) $('#srcDir').value = prefs.srcDir;
+      if (desktop.app && desktop.app.dock) desktop.app.dock.setIcon(drawAppIcon()).catch(() => {});
+      return;
+    }
+    // ブラウザなど：インストールできるならボタンを出す
+    let st = 'unavailable';
+    try { st = desktop && desktop.install ? await desktop.install.state() : 'unavailable'; } catch { /* 出さない */ }
+    const btn = $('#installAppBtn');
+    if (st === 'available') {
+      btn.hidden = false;
+      btn.onclick = () => desktop.install.request().then((r) => {
+        if (r === 'installed') toast('インストールしました。アプリとして開いてください');
+      }).catch(() => toast('インストールできませんでした'));
+    } else if (st === 'installed') {
+      $('#directUnavailableMsg').textContent = 'このツールはアプリとしてインストール済みです。インストールしたアプリから開くと、ffmpeg で直接書き出せます。';
+    }
+  }
+  $('#ffDetect').addEventListener('click', detectFfmpeg);
+  $('#ffCheck').addEventListener('click', checkFfmpeg);
+  $('#ffPath').addEventListener('change', () => { setVersion(''); saveDirectPrefs(); });
+  $('#srcDir').addEventListener('change', () => { if (desktop && desktop.fs) checkSources(); });
+  $('#ffRun').addEventListener('click', runDirect);
+  $('#ffCancel').addEventListener('click', cancelDirect);
+  $('#ffConfirmYes').addEventListener('click', () => { $('#ffConfirm').hidden = true; direct.confirmed = true; runDirect(); });
+  $('#ffConfirmNo').addEventListener('click', () => { $('#ffConfirm').hidden = true; direct.confirmed = false; });
+  setupDirect();
 
   // ドラッグ＆ドロップでファイル追加
   let dragDepth = 0;
