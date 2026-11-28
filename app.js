@@ -104,7 +104,7 @@
     selectedKeyId: null,       // 選択キー
     selectedSeg: 0,            // 選択区間 index（クリップ内）
     playing: false,
-    progT: 0,                  // プログラム上の現在時刻
+    progT: 0,                  // 全体（連結後）の現在時刻
     pieceIdx: -1,
     holdWallStart: 0,
     exporting: null,
@@ -227,7 +227,7 @@
   }
 
   // ====================================================================
-  // プログラム（連結後のタイムライン）の構築
+  // 全体（連結後のタイムライン）の構築
   // ====================================================================
   let pieces = [];
   let totalDur = 0;
@@ -984,7 +984,7 @@
       li.addEventListener('click', () => {
         selectClip(c.id);
         if (state.mode === 'program') {
-          // プログラム上でそのクリップの先頭へ
+          // 全体の上でそのクリップの先頭へ
           buildPieces();
           const p = pieces.find((q) => q.clip === c);
           if (p) { stop(); seekProgram(p.outStart); }
@@ -1110,7 +1110,7 @@
         el('div', { class: 'row' }, el('span', { class: 'lbl' }, '完成時の長さ'),
           numInput(outLen, { step: 0.1, min: 0.01, width: 80, onchange: (v) => { commit(); setSegSpeed(c, seg, srcLen / Math.max(0.01, v)); refreshAll(); } }), '秒',
           el('span', { class: 'muted' }, outLen > srcLen + 0.005 ? `（${(outLen - srcLen).toFixed(2)} 秒延長）` : outLen < srcLen - 0.005 ? `（${(srcLen - outLen).toFixed(2)} 秒短縮）` : '')),
-        el('p', { class: 'note' }, '長さを延ばすとスロー、短くすると早送りになります。プログラムタイムラインで区間の右端をドラッグしても変更できます。'),
+        el('p', { class: 'note' }, '長さを延ばすとスロー、短くすると早送りになります。全体タイムラインで区間の右端をドラッグしても変更できます。'),
       ));
     }
     box.append(segGroup);
@@ -1313,7 +1313,7 @@
   });
 
   // ====================================================================
-  // 描画: プログラムタイムライン
+  // 描画: 全体タイムライン
   // ====================================================================
   const progTl = $('#progTl');
   const progTrack = $('#progTrack');
@@ -1477,7 +1477,7 @@
     pp.style.display = totalDur > 0 ? '' : 'none';
     let progT = state.progT;
     if (state.mode === 'source' && c && srcT != null) {
-      // ソース位置に対応するプログラム位置（範囲内のみ）
+      // ソース位置に対応する全体の位置（範囲内のみ）
       const p = pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT <= q.srcEnd + EPS);
       if (p) progT = p.outStart + (srcT - p.srcStart) / p.speed;
       else pp.style.display = 'none';
@@ -1497,7 +1497,7 @@
     const c = selectedClip();
     $('#modeInfo').textContent = state.mode === 'source'
       ? (c ? `ソース: ${c.name}（トリム前の元動画）` : 'クリップを追加してください')
-      : `プログラム: 完成プレビュー（${clips.length} クリップ）`;
+      : `全体: 完成プレビュー（${clips.length} クリップ）`;
   }
 
   function refreshAll(opts = {}) {

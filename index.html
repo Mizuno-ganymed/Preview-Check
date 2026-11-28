@@ -47,7 +47,7 @@
     <div class="mode-bar">
       <div class="seg-toggle" role="tablist">
         <button id="modeSource" class="active" title="選択中クリップの元動画を表示 (m で切替)">ソース</button>
-        <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">プログラム</button>
+        <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
     </div>
@@ -271,7 +271,7 @@
     </div>
     <div class="tl-block">
       <div class="tl-head">
-        <span class="tl-title">プログラム</span>
+        <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
         <span class="tl-legend">
           区間の右端をドラッグすると、その区間の長さ（＝速度）を伸び縮みできます
@@ -291,7 +291,7 @@
   <h3>キーボードショートカット</h3>
   <table class="keys">
     <tr><td><kbd>Space</kbd></td><td>再生 / 停止</td></tr>
-    <tr><td><kbd>m</kbd></td><td>ソース / プログラム 表示切替</td></tr>
+    <tr><td><kbd>m</kbd></td><td>ソース / 全体 表示切替</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1フレーム移動（<kbd>Shift</kbd> で1秒）</td></tr>
     <tr><td>プレビュー画面を左右にドラッグ</td><td>0.5秒単位でスクラブ（右へ進む / 左へ戻る）</td></tr>
     <tr><td>マウスホイール</td><td>プレビュー画面やタイムラインの上で回すと 1フレーム進む（下）/ 戻る（上）（<kbd>Shift</kbd> で1秒）</td></tr>
@@ -309,7 +309,7 @@
     <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
     <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
     <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
-    <li>プログラム表示で完成形を確認し、「書き出し」タブから出力します。</li>
+    <li>全体表示で完成形を確認し、「書き出し」タブから出力します。</li>
   </ol>
   <form method="dialog"><button class="btn primary">閉じる</button></form>
 </dialog>
