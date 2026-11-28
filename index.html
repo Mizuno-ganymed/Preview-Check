@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip Joiner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Clip Joiner <span class="sub">動画連結・タイミング編集</span></div>
+  <div class="top-actions">
+    <label class="btn primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
+      ＋ 動画を追加
+      <input type="file" id="fileInput" accept="video/*" multiple hidden>
+    </label>
+    <button class="btn" id="undoBtn" title="元に戻す (Ctrl+Z)">↶</button>
+    <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+Z)">↷</button>
+    <span class="sep"></span>
+    <button class="btn" id="saveProjectBtn" title="編集内容をJSONで保存">プロジェクト保存</button>
+    <label class="btn" title="保存したJSONを読み込み（同じ名前の動画に適用）">
+      プロジェクト読込
+      <input type="file" id="projectInput" accept="application/json,.json" hidden>
+    </label>
+    <span class="sep"></span>
+    <button class="btn" id="helpBtn">ショートカット</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- 左: クリップ一覧 -->
+  <aside class="panel clips-panel">
+    <div class="panel-title">クリップ <span id="clipCount" class="muted"></span></div>
+    <ol id="clipList" class="clip-list"></ol>
+    <div id="emptyHint" class="empty-hint">
+      動画ファイルをここにドロップ<br>または「＋ 動画を追加」
+    </div>
+  </aside>
+
+  <!-- 中央: プレビュー -->
+  <section class="center">
+    <div class="mode-bar">
+      <div class="seg-toggle" role="tablist">
+        <button id="modeSource" class="active" title="選択中クリップの元動画を表示 (M で切替)">ソース</button>
+        <button id="modeProgram" title="連結後の完成プレビュー (M で切替)">プログラム</button>
+      </div>
+      <div class="mode-info" id="modeInfo"></div>
+      <label class="chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (G)</label>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="screen"></canvas>
+      <canvas id="overlay"></canvas>
+      <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
+    </div>
+    <div class="transport">
+      <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
+      <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)">◀|</button>
+      <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
+      <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)">|▶</button>
+      <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
+      <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
+      <div class="spacer"></div>
+      <button class="btn" id="setInBtn" title="現在位置をイン点に (I)">In [I]</button>
+      <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (K)">◆ キー [K]</button>
+      <button class="btn" id="setOutBtn" title="現在位置をアウト点に (O)">Out [O]</button>
+    </div>
+  </section>
+
+  <!-- 右: インスペクタ -->
+  <aside class="panel inspector">
+    <div class="tabs">
+      <button data-tab="clip" class="active">クリップ</button>
+      <button data-tab="guides">構図ガイド</button>
+      <button data-tab="output">書き出し</button>
+    </div>
+
+    <div class="tab-body" data-tab-body="clip">
+      <div id="clipInspector"><p class="muted">クリップを選択してください。</p></div>
+    </div>
+
+    <div class="tab-body hidden" data-tab-body="guides">
+      <div class="group">
+        <div class="group-title">ガイド</div>
+        <label class="chk"><input type="checkbox" data-guide="thirds" checked> 三分割</label>
+        <label class="chk"><input type="checkbox" data-guide="phi"> ファイグリッド（黄金比 1:0.618:1）</label>
+        <label class="chk"><input type="checkbox" data-guide="diagonals"> 対角線</label>
+        <label class="chk"><input type="checkbox" data-guide="center"> 中心十字</label>
+        <label class="chk"><input type="checkbox" data-guide="triangles"> 黄金三角形</label>
+        <label class="chk"><input type="checkbox" data-guide="spiral"> 黄金螺旋</label>
+        <div class="row indent">
+          <span class="lbl">螺旋の向き</span>
+          <select id="spiralOrient">
+            <option value="0">渦の中心：右下</option>
+            <option value="1">渦の中心：左下</option>
+            <option value="2">渦の中心：右上</option>
+            <option value="3">渦の中心：左上</option>
+          </select>
+        </div>
+        <label class="chk"><input type="checkbox" data-guide="grid"> 均等グリッド</label>
+        <div class="row indent">
+          <span class="lbl">分割</span>
+          <input type="number" id="gridCols" min="2" max="24" value="4" class="num"> ×
+          <input type="number" id="gridRows" min="2" max="24" value="4" class="num">
+        </div>
+        <label class="chk"><input type="checkbox" data-guide="safe"> セーフエリア（90% / 80%）</label>
+      </div>
+      <div class="group">
+        <div class="group-title">アスペクト比マスク</div>
+        <select id="maskRatio">
+          <option value="0">なし</option>
+          <option value="2.39">2.39:1 シネスコ</option>
+          <option value="1.85">1.85:1 ビスタ</option>
+          <option value="1.7778">16:9</option>
+          <option value="1.3333">4:3</option>
+          <option value="1">1:1 スクエア</option>
+          <option value="0.8">4:5 縦</option>
+          <option value="0.5625">9:16 縦（ショート動画）</option>
+        </select>
+        <p class="note">マスクを使うと、ガイドはマスク内の枠に合わせて表示されます（切り抜き後の構図確認用）。</p>
+      </div>
+      <div class="group">
+        <div class="group-title">表示</div>
+        <div class="row"><span class="lbl">色</span><input type="color" id="guideColor" value="#ffffff"></div>
+        <div class="row"><span class="lbl">不透明度</span><input type="range" id="guideOpacity" min="0.1" max="1" step="0.05" value="0.7"></div>
+        <div class="row"><span class="lbl">線の太さ</span><input type="range" id="guideWidth" min="0.5" max="4" step="0.5" value="1"></div>
+        <p class="note">ガイドはプレビュー上だけに表示され、書き出す動画には入りません。</p>
+      </div>
+    </div>
+
+    <div class="tab-body hidden" data-tab-body="output">
+      <div class="group">
+        <div class="group-title">出力サイズ</div>
+        <select id="resPreset">
+          <option value="auto">1本目の動画に合わせる</option>
+          <option value="1920x1080">1920×1080 (16:9 FHD)</option>
+          <option value="1280x720">1280×720 (16:9 HD)</option>
+          <option value="3840x2160">3840×2160 (16:9 4K)</option>
+          <option value="1080x1920">1080×1920 (9:16 縦)</option>
+          <option value="1080x1080">1080×1080 (1:1)</option>
+          <option value="1080x1350">1080×1350 (4:5)</option>
+          <option value="custom">カスタム…</option>
+        </select>
+        <div class="row" id="customRes" hidden>
+          <input type="number" id="customW" class="num wide" value="1920" min="16" step="2"> ×
+          <input type="number" id="customH" class="num wide" value="1080" min="16" step="2">
+        </div>
+        <div class="row"><span class="lbl">現在</span><span id="resLabel" class="muted"></span></div>
+        <div class="row">
+          <span class="lbl">はめ込み</span>
+          <select id="fitMode">
+            <option value="contain">全体を表示（余白は黒）</option>
+            <option value="cover">画面を埋める（はみ出しは切り抜き）</option>
+          </select>
+        </div>
+        <div class="row">
+          <span class="lbl">フレームレート</span>
+          <select id="fps">
+            <option value="24">24</option>
+            <option value="30" selected>30</option>
+            <option value="60">60</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">ブラウザで書き出し</div>
+        <div class="row">
+          <span class="lbl">画質</span>
+          <select id="bitrate">
+            <option value="4000000">標準 (4 Mbps)</option>
+            <option value="8000000" selected>高 (8 Mbps)</option>
+            <option value="16000000">最高 (16 Mbps)</option>
+          </select>
+        </div>
+        <label class="chk"><input type="checkbox" id="exportAudio" checked> 音声を含める</label>
+        <label class="chk"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
+        <button class="btn primary block" id="exportBtn">書き出し開始</button>
+        <div class="progress hidden" id="exportProgress">
+          <div class="bar"><div id="exportBar"></div></div>
+          <div class="row"><span id="exportStatus" class="muted"></span><button class="btn small" id="exportCancel">中止</button></div>
+        </div>
+        <div id="exportResult"></div>
+        <p class="note">再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。形式はブラウザにより MP4 または WebM になります。</p>
+      </div>
+
+      <div class="group">
+        <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
+        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。音声トラックのない動画は、そのクリップの「消音」をオンにしてから生成してください。</p>
+        <label class="chk"><input type="checkbox" id="ffAudio" checked> 音声を含める</label>
+        <button class="btn block" id="ffmpegBtn">コマンドを生成</button>
+        <textarea id="ffmpegOut" class="code hidden" readonly spellcheck="false"></textarea>
+        <div class="row hidden" id="ffmpegActions">
+          <button class="btn small" id="ffCopy">コピー</button>
+          <button class="btn small" id="ffSaveSh">.sh で保存</button>
+          <button class="btn small" id="ffSaveBat">.bat で保存</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 下: タイムライン -->
+  <section class="timelines">
+    <div class="tl-block">
+      <div class="tl-head">
+        <span class="tl-title">ソース</span>
+        <span class="muted" id="srcTlInfo">クリップ未選択</span>
+        <span class="tl-legend">
+          <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
+          <span class="lg kf"></span>キー（ドラッグで移動）
+          <span class="lg seg"></span>区間（クリックで速度を編集）
+        </span>
+      </div>
+      <div class="src-tl" id="srcTl">
+        <div class="speed-lane" id="speedLane"></div>
+        <div class="strip" id="strip">
+          <div class="filmstrip" id="filmstrip"></div>
+          <div class="shade left" id="shadeL"></div>
+          <div class="shade right" id="shadeR"></div>
+        </div>
+        <div class="handle in" id="handleIn" title="イン点（ドラッグ）"></div>
+        <div class="handle out" id="handleOut" title="アウト点（ドラッグ）"></div>
+        <div id="keyLayer"></div>
+        <div class="playhead" id="srcPlayhead"></div>
+      </div>
+    </div>
+    <div class="tl-block">
+      <div class="tl-head">
+        <span class="tl-title">プログラム</span>
+        <span class="muted" id="progTlInfo"></span>
+        <span class="tl-legend">
+          区間の右端をドラッグすると、その区間の長さ（＝速度）を伸び縮みできます
+          <span class="lg slow"></span>スロー <span class="lg fast"></span>早送り <span class="lg hold"></span>静止
+        </span>
+      </div>
+      <div class="prog-tl" id="progTl">
+        <div class="ruler" id="ruler"></div>
+        <div class="prog-track" id="progTrack"></div>
+        <div class="playhead" id="progPlayhead"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="helpDialog">
+  <h3>キーボードショートカット</h3>
+  <table class="keys">
+    <tr><td><kbd>Space</kbd></td><td>再生 / 停止</td></tr>
+    <tr><td><kbd>M</kbd></td><td>ソース / プログラム 表示切替</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1フレーム移動（<kbd>Shift</kbd> で1秒）</td></tr>
+    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭 / 末尾へ</td></tr>
+    <tr><td><kbd>I</kbd> <kbd>O</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
+    <tr><td><kbd>K</kbd></td><td>現在位置にキーを打つ</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>選択中のキーを削除</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 遅く / 速く</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
+    <tr><td><kbd>G</kbd></td><td>構図ガイドの表示切替</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
+  </table>
+  <h3>使い方</h3>
+  <ol class="howto">
+    <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
+    <li>ソース表示で <kbd>I</kbd> / <kbd>O</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
+    <li>タイミングを変えたい箇所で <kbd>K</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
+    <li>プログラム表示で完成形を確認し、「書き出し」タブから出力します。</li>
+  </ol>
+  <form method="dialog"><button class="btn primary">閉じる</button></form>
+</dialog>
+
+<script src="guides.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
