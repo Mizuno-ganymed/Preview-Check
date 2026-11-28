@@ -419,6 +419,11 @@
     const first = pieces.find((q) => q.clip === c);
     return clamp(c.in + (state.progT - (first ? first.outStart : 0)), c.in, c.out - 0.001); // アウト点の手前で止める
   }
+  // 元動画を表示するときは、全クリップの小窓用の動画を先に読み込んでおく（切り替わった瞬間に黒くならないように）
+  function preloadPips() {
+    if (!settings.pip) return;
+    for (const c of clips) if (c.ready) pipVideoFor(c);
+  }
   // 再生・停止・スクラブに合わせて、元動画を元の速さで追従させる
   function updatePip() {
     const p = state.mode === 'program' && settings.pip ? pieces[state.pieceIdx] : null;
@@ -430,21 +435,49 @@
     const target = pipTarget(c);
     const atEnd = target >= c.out - 0.02;
     if (state.playing && !atEnd) {
-      if (v.paused) { requestSeek(v, target); v.playbackRate = 1; v.play().catch(() => {}); }
-      else if (!v.seeking && Math.abs(v.currentTime - target) > 0.25) requestSeek(v, target);
+      if (v.paused) { requestSeek(v, target); v.playbackRate = 1; v.play().catch(() => {}); return; }
+      if (v.seeking) return;
+      // 小さなずれはシークせずに再生速度を少し変えて追いつく（シーク中は映像が止まるため）
+      const drift = target - v.currentTime;
+      if (Math.abs(drift) > 0.6) requestSeek(v, target);
+      else v.playbackRate = Math.abs(drift) < 0.04 ? 1 : clamp(1 + drift * 0.5, 0.85, 1.15);
     } else {
       if (!v.paused) v.pause();
+      if (v.playbackRate !== 1) v.playbackRate = 1;
       if (Math.abs(vTime(v) - target) > 0.02) requestSeek(v, target);
     }
+  }
+  // 小窓に出す画像を選ぶ。シーク中や読み込み中は、真っ黒にせず
+  //   1) 目的の位置に近いスクラブ用の作り置き画像、2) 直前に映っていた画像 の順に使う
+  function pipImage(c) {
+    const v = c.pipVideo;
+    const target = pipTarget(c);
+    const fresh = v && v.readyState >= 2 && v.videoWidth && !v.seeking && v._seekTarget == null;
+    if (fresh) {
+      // 直前の画像として小さく写しておく
+      const sw = Math.min(v.videoWidth, 640), sh = Math.round(sw * v.videoHeight / v.videoWidth);
+      let snap = c.pipSnap;
+      if (!snap || snap.width !== sw || snap.height !== sh) { snap = c.pipSnap = document.createElement('canvas'); snap.width = sw; snap.height = sh; }
+      if (c.pipSnapTime !== v.currentTime) { snap.getContext('2d').drawImage(v, 0, 0, sw, sh); c.pipSnapTime = v.currentTime; }
+      return [v, v.videoWidth, v.videoHeight];
+    }
+    if (c.scrub) {
+      const far = c.pipSnapTime == null || Math.abs(target - c.pipSnapTime) > c.scrub.interval / 2;
+      if (far) {
+        const bmp = scrubBitmap(c, target);
+        if (bmp) return [bmp, bmp.width, bmp.height];
+      }
+    }
+    if (c.pipSnap) return [c.pipSnap, c.pipSnap.width, c.pipSnap.height];
+    return [null, 0, 0];
   }
   function drawOverlays() {
     const W = screen.width, H = screen.height;
     const O = window.ClipJoinerOverlay;
     if (!O) return;
     if (settings.pip && state.mode === 'program' && pipClip) {
-      const v = pipClip.pipVideo;
-      const ok = v && v.readyState >= 2 && v.videoWidth;
-      O.drawPip(sctx, W, H, ok ? v : null, ok ? v.videoWidth : 0, ok ? v.videoHeight : 0, 0, settings.pipScale, '元の速さ');
+      const [img, iw, ih] = pipImage(pipClip);
+      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ');
     }
     if (settings.badge) {
       const t = currentBadgeText();
@@ -928,6 +961,7 @@
         applyOutputSize();
         refreshAll();
         makeThumbs(c);
+        preloadPips();
         if (wantPlay && c.ready && (state.mode === 'program' || c.id === state.selectedId)) { state.pendingPlay = false; play(); }
         else if (wantPlay) state.pendingPlay = true;
       }, { once: true });
@@ -2381,7 +2415,7 @@
     const mirror = document.querySelector(`[data-ov="${key}"]`);
     if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
-    if (key === 'pip') syncPipScaleUI();
+    if (key === 'pip') { syncPipScaleUI(); preloadPips(); }
     if (activeVideo) drawFrame(activeVideo);
   }
   $('#ovBadge').addEventListener('change', (e) => setOverlay('badge', e.target.checked));
