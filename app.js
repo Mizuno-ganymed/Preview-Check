@@ -1747,18 +1747,26 @@
     }
   });
 
-  // マウスのサイドボタン：進む = 1フレーム進む、戻る = 1フレーム戻る（Shift で1秒）
-  // ブラウザの「戻る / 進む」ページ移動はさせない
-  const isSideButton = (e) => e.button === 3 || e.button === 4;
-  window.addEventListener('mousedown', (e) => { if (isSideButton(e)) e.preventDefault(); });
-  window.addEventListener('auxclick', (e) => { if (isSideButton(e)) e.preventDefault(); });
-  window.addEventListener('mouseup', (e) => {
-    if (!isSideButton(e)) return;
+  // マウスホイール：プレビュー画面とタイムラインの上で回すとコマ送り
+  //   下に回す = 次のフレーム、上に回す = 前のフレーム（Shift で1秒）
+  //   マウスのホイールは1目盛り = 1フレーム。トラックパッドは移動量をためて1フレームずつ。
+  //   Ctrl + ホイール（ブラウザの拡大縮小）はそのまま。
+  const WHEEL_STEP = 50;
+  let wheelAcc = 0;
+  function onWheelStep(e) {
+    if (e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     if (document.querySelector('dialog[open]')) return;
-    const dir = e.button === 4 ? 1 : -1;
-    step(dir * (e.shiftKey ? 1 : 1 / settings.fps));
-  });
+    let d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX; // Shift+ホイールは横方向になるブラウザがある
+    if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 800;
+    if (!d) return;
+    const amount = e.shiftKey ? 1 : 1 / settings.fps;
+    if (Math.abs(d) >= WHEEL_STEP) { wheelAcc = 0; step(Math.sign(d) * amount); return; }
+    if (Math.sign(d) !== Math.sign(wheelAcc)) wheelAcc = 0;
+    wheelAcc += d;
+    if (Math.abs(wheelAcc) >= WHEEL_STEP) { step(Math.sign(wheelAcc) * amount); wheelAcc = 0; }
+  }
+  for (const target of [stage, srcTl, progTl]) target.addEventListener('wheel', onWheelStep, { passive: false });
 
   window.addEventListener('resize', () => renderProgramTimeline());
 
