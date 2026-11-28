@@ -356,16 +356,23 @@
   // ====================================================================
   // 動画ビューの状態表示（読み込み中・キャッシュ中）。画面の上に重ねるだけで、録画や書き出しには入らない
   // ====================================================================
-  let stallSince = 0, lastStatus = '';
+  let stallSince = 0, lastStatus = '', lastRecover = 0;
   function updateStageStatus(now) {
     const msgs = [];
     const c = state.mode === 'source' ? selectedClip() : (pieces[state.pieceIdx] || {}).clip;
     const v = state.mode === 'source' ? (c && c.video) : activeVideo;
     let loading = false;
-    if (state.pendingPlay || (c && !c.ready)) loading = true;
-    else if (state.playing && v && (v.seeking || v.readyState < 3)) {
+    if (c && c.failed) msgs.push('この動画は読み込めません');
+    else if (state.pendingPlay || (c && !c.ready)) loading = true;
+    else if (state.playing && v && (v.seeking || v.readyState < 3 || v.paused) && !(state.mode === 'program' && (pieces[state.pieceIdx] || {}).type === 'hold')) {
       if (!stallSince) stallSince = now;
       if (now - stallSince > 400) loading = true; // 一瞬の待ちは出さない
+      // 2秒たっても進まなければ、再生をかけ直す
+      if (now - stallSince > 2000 && now - lastRecover > 2000) {
+        lastRecover = now;
+        v.play().catch(() => {});
+        if (!v.seeking && v.readyState < 2) requestSeek(v, v.currentTime);
+      }
     } else stallSince = 0;
     if (loading) msgs.push('読み込み中…');
     const building = clips.filter((x) => x.scrub && !x.scrub.done);
@@ -940,7 +947,9 @@
       if (first && !selectedClip()) state.selectedId = c.id;
       first = false;
       if (audioCtx) attachAudio(c);
-      c.video.addEventListener('loadedmetadata', () => {
+      c.video.addEventListener('loadedmetadata', async () => {
+        // 画面録画などの WebM は長さの情報がない（Infinity）ことがある。最後までシークさせて長さを確定させる
+        if (!isFinite(c.video.duration)) await probeDuration(c.video);
         c.duration = c.video.duration;
         c.width = c.video.videoWidth;
         c.height = c.video.videoHeight;
@@ -948,7 +957,7 @@
         c.in = 0;
         c.out = c.duration;
         c.ready = c.duration > 0;
-        if (!c.ready) toast(`${c.name}: 読み込めませんでした`);
+        if (!c.ready) { c.failed = true; toast(`${c.name}: 読み込めませんでした`); }
         if (c.hasAudio == null) {
           const v = c.video;
           if ('mozHasAudio' in v) c.hasAudio = !!v.mozHasAudio;
@@ -963,12 +972,38 @@
         makeThumbs(c);
         preloadPips();
         if (wantPlay && c.ready && (state.mode === 'program' || c.id === state.selectedId)) { state.pendingPlay = false; play(); }
-        else if (wantPlay) state.pendingPlay = true;
+        else if (wantPlay && !(c.failed && c.id === state.selectedId)) state.pendingPlay = true;
       }, { once: true });
-      c.video.addEventListener('error', () => toast(`${c.name}: このブラウザでは再生できない形式です`), { once: true });
+      c.video.addEventListener('error', () => {
+        c.failed = true;
+        if (state.pendingPlay && (state.selectedId === c.id || !clips.some((x) => x.ready))) state.pendingPlay = false;
+        toast(`${c.name}: このブラウザでは再生できない形式です`);
+        refreshAll();
+      }, { once: true });
       updateClipGain(c);
     }
     refreshAll();
+  }
+
+  // 長さが分からない動画の長さを確定させる（いったん最後へシークすると durationchange で長さが入る）
+  function probeDuration(v) {
+    return new Promise((res) => {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(to);
+        v.removeEventListener('durationchange', onChange);
+        v.removeEventListener('timeupdate', onChange);
+        v.currentTime = 0;
+        res();
+      };
+      const onChange = () => { if (isFinite(v.duration)) done(); };
+      const to = setTimeout(done, 10000);
+      v.addEventListener('durationchange', onChange);
+      v.addEventListener('timeupdate', onChange);
+      v.currentTime = 1e101;
+    });
   }
 
   // サムネイル/フィルムストリップ生成
@@ -1018,27 +1053,20 @@
     bar.hidden = !c.scrub || c.scrub.done;
     bar.firstChild.style.width = (p * 100).toFixed(0) + '%';
   }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function buildScrubCache(c) {
     const interval = Math.max(0.1, c.duration / SCRUB_MAX_FRAMES);
     const n = Math.floor(c.duration / interval) + 1;
     const sc = { interval, n, frames: new Array(n), bitmaps: new Map(), decoding: new Set(), progress: 0, done: false, count: 0 };
     c.scrub = sc;
     updateScrubProgress(c);
-    const v = document.createElement('video');
-    v.muted = true;
-    v.playsInline = true;
-    v.preload = 'auto';
-    v.src = c.url;
-    await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
-    const cw = SCRUB_W, ch = Math.max(2, Math.round(SCRUB_W * (v.videoHeight || 9) / (v.videoWidth || 16)));
+    const cw = SCRUB_W, ch = Math.max(2, Math.round(SCRUB_W * (c.height || 9) / (c.width || 16)));
     const cv = document.createElement('canvas');
     cv.width = cw; cv.height = ch;
     const cx = cv.getContext('2d');
-    const capture = (t) => {
-      const i = clamp(Math.round(t / interval), 0, n - 1);
-      if (sc.frames[i]) return;
+    // いまキャンバスに描いてある画像を i 番目として保存する
+    const store = (i) => {
       sc.frames[i] = 'pending';
-      cx.drawImage(v, 0, 0, cw, ch);
       cv.toBlob((b) => {
         if (!b) { sc.frames[i] = null; return; }
         sc.frames[i] = b;
@@ -1047,55 +1075,75 @@
         updateScrubProgress(c);
       }, 'image/jpeg', 0.7);
     };
-    // 1) 高速再生しながら、表示されたフレームを取り込む。
-    //    ユーザーが再生している間は、動画の処理を取り合わないように一時停止して、再生を優先する。
-    if ('requestVideoFrameCallback' in v) {
-      v.playbackRate = clamp(Math.round(interval * 30), 1, 16);
-      await new Promise((resolve) => {
-        let budget = (c.duration / v.playbackRate) * 3000 + 10000; // 一時停止中は減らさない
-        let done = false;
-        let tick = 0;
-        const finish = () => { if (done) return; done = true; clearInterval(tick); v.pause(); sc.yielding = false; resolve(); };
-        const onFrame = (now, meta) => {
-          capture(meta.mediaTime);
-          if (!v.ended) v.requestVideoFrameCallback(onFrame);
-        };
-        tick = setInterval(() => {
-          if (playbackBusy()) {
-            sc.yielding = true;
-            if (!v.paused) v.pause();
-            return;
-          }
-          sc.yielding = false;
-          budget -= 200;
-          if (budget <= 0) { finish(); return; }
-          if (v.paused && !v.ended) v.play().catch(() => {});
-        }, 200);
-        v.requestVideoFrameCallback(onFrame);
-        v.addEventListener('ended', finish, { once: true });
-        if (!playbackBusy()) v.play().catch(finish);
-      });
-    }
-    // 2) 取りこぼし（前後どちらにも画像がない位置）だけシークで補う
-    const seekTo = (t) => new Promise((res) => {
-      const done = () => { clearTimeout(to); res(); };
-      const to = setTimeout(done, 3000);
-      v.addEventListener('seeked', done, { once: true });
-      v.currentTime = t;
-    });
-    for (let i = 0; i < n; i++) {
-      if (sc.frames[i] || sc.frames[i - 1] || sc.frames[i + 1]) continue;
-      while (playbackBusy()) { sc.yielding = true; await new Promise((r) => setTimeout(r, 200)); }
+    const waitForTurn = async () => {
+      // 再生中・書き出し中は動画の処理を譲る
+      while (playbackBusy()) { sc.yielding = true; await sleep(200); }
       sc.yielding = false;
-      await seekTo(Math.min(i * interval, Math.max(0, c.duration - 0.03)));
-      capture(i * interval);
+    };
+
+    // 1) ファイルから直接、順番にデコードして作る（再生や画面の状態に左右されないので途中で止まらない）
+    const O = window.ClipJoinerOffline;
+    let src = null;
+    if (O && O.supported() && O.openFrameSource) {
+      try { src = await O.openFrameSource(c.file, 0); } catch (e) { src = null; }
     }
-    await new Promise((r) => setTimeout(r, 50)); // toBlob の完了待ち
+    if (src) {
+      try {
+        for (let i = 0; i < n; i++) {
+          await waitForTurn();
+          const img = await src.frameAt(Math.min(i * interval, Math.max(0, c.duration - 0.001)));
+          if (!img) continue;
+          cx.fillStyle = '#000';
+          cx.fillRect(0, 0, cw, ch);
+          O.drawSourceFrame(cx, img, src, cw, ch);
+          store(i);
+          if (i % 6 === 5) await sleep(0); // 画面を固めない
+        }
+      } catch (e) {
+        console.warn('scrub cache (decode)', e); // 残りは下の方法で補う
+      } finally {
+        src.close();
+      }
+    }
+
+    // 2) 直接デコードできない形式、または取りこぼしがあるとき：video 要素で補う
+    if (sc.frames.some((f, i) => !f && !sc.frames[i - 1] && !sc.frames[i + 1])) {
+      await fillWithVideoElement(c, sc, cx, cw, ch, store, waitForTurn);
+    }
+    await sleep(80); // toBlob の完了待ち
     sc.done = true;
     sc.progress = 1;
     updateScrubProgress(c);
-    v.removeAttribute('src');
-    v.load();
+  }
+  // video 要素で、足りない位置だけシークして取り込む（遅いが確実）
+  async function fillWithVideoElement(c, sc, cx, cw, ch, store, waitForTurn) {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.src = c.url;
+    try {
+      await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); setTimeout(res, 10000); });
+      const seekTo = (t) => new Promise((res) => {
+        const done = () => { clearTimeout(to); res(); };
+        const to = setTimeout(done, 3000);
+        v.addEventListener('seeked', done, { once: true });
+        v.currentTime = t;
+      });
+      for (let i = 0; i < sc.n; i++) {
+        if (sc.frames[i] || sc.frames[i - 1] || sc.frames[i + 1]) continue;
+        await waitForTurn();
+        await seekTo(Math.min(i * sc.interval, Math.max(0, c.duration - 0.03)));
+        if (v.readyState < 2) continue;
+        cx.drawImage(v, 0, 0, cw, ch);
+        store(i);
+      }
+    } catch (e) {
+      console.warn('scrub cache (video)', e);
+    } finally {
+      v.removeAttribute('src');
+      v.load();
+    }
   }
   // 時刻 t に最も近い作り置き画像（デコード済み）を返す。未デコードなら裏でデコードを始め、近いものを返す
   function scrubBitmap(c, t) {
@@ -1281,7 +1329,7 @@
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
-            c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : '読み込み中…',
+            c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : c.failed ? '読み込めません' : '読み込み中…',
             audioBadge(c)),
         ),
         el('div', { class: 'acts' },

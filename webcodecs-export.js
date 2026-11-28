@@ -733,5 +733,25 @@
   }
   window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng };
 
-  window.ClipJoinerOffline = { supported, render, _internal: { demux, timeStretch } };
+  // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
+  async function openFrameSource(file, startTime) {
+    const d = await demux(file);
+    const s = new DecodedSource(d);
+    await s.init(startTime);
+    return s;
+  }
+  // 取り出したフレームを W×H に収めて描く（回転情報も反映）
+  function drawSourceFrame(g, img, src, W, H) {
+    const [iw, ih] = src.size(img);
+    const rot = src.rotation || 0;
+    const rw = rot % 180 ? ih : iw, rh = rot % 180 ? iw : ih;
+    const sc = Math.min(W / rw, H / rh);
+    g.save();
+    g.translate(W / 2, H / 2);
+    if (rot) g.rotate((rot * Math.PI) / 180);
+    g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
+    g.restore();
+  }
+
+  window.ClipJoinerOffline = { supported, render, openFrameSource, drawSourceFrame, _internal: { demux, timeStretch } };
 })();
