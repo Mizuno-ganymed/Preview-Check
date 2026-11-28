@@ -1416,6 +1416,46 @@
     drag(e, (ev) => seekAt(ev.clientX));
   });
 
+  // プレビュー画面を左ボタンで左右にドラッグ：0.5秒単位でスクラブ
+  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 0.5 秒進む（右）/ 戻る（左）
+  const STAGE_SCRUB_STEP = 0.5;
+  const STAGE_SCRUB_PX = 20;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || state.exporting) return;
+    let base;
+    if (state.mode === 'source') {
+      const c = selectedClip();
+      if (!c || !c.ready) return;
+      base = vTime(c.video);
+    } else {
+      buildPieces();
+      if (!totalDur) return;
+      base = state.progT;
+    }
+    stop();
+    const x0 = e.clientX;
+    let last = 0;
+    stage.classList.add('scrubbing');
+    drag(e, (ev) => {
+      const steps = Math.trunc((ev.clientX - x0) / STAGE_SCRUB_PX);
+      if (steps === last) return;
+      last = steps;
+      let t;
+      if (state.mode === 'source') {
+        const c = selectedClip();
+        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, c.duration);
+        seekSource(t);
+      } else {
+        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, totalDur);
+        seekProgram(t);
+        const p = pieces[state.pieceIdx];
+        if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+      }
+      const d = steps * STAGE_SCRUB_STEP;
+      showTip(ev.clientX, ev.clientY, `${fmt(t)}（${d > 0 ? '+' : ''}${d.toFixed(1)}秒）`);
+    }, () => stage.classList.remove('scrubbing'));
+  });
+
   // ====================================================================
   // 再生ヘッド・タイムコード
   // ====================================================================
