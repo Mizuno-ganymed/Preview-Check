@@ -14,8 +14,8 @@
       ＋ 動画を追加
       <input type="file" id="fileInput" accept="video/*" multiple hidden>
     </label>
-    <button class="btn" id="undoBtn" title="元に戻す (Ctrl+Z)">↶</button>
-    <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+Z)">↷</button>
+    <button class="btn" id="undoBtn" title="元に戻す (Ctrl+z)">↶</button>
+    <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+z)">↷</button>
     <span class="sep"></span>
     <button class="btn" id="saveProjectBtn" title="編集内容をJSONで保存">プロジェクト保存</button>
     <label class="btn" title="保存したJSONを読み込み（同じ名前の動画に適用）">
@@ -41,11 +41,11 @@
   <section class="center">
     <div class="mode-bar">
       <div class="seg-toggle" role="tablist">
-        <button id="modeSource" class="active" title="選択中クリップの元動画を表示 (M で切替)">ソース</button>
-        <button id="modeProgram" title="連結後の完成プレビュー (M で切替)">プログラム</button>
+        <button id="modeSource" class="active" title="選択中クリップの元動画を表示 (m で切替)">ソース</button>
+        <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">プログラム</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
-      <label class="chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (G)</label>
+      <label class="chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
     </div>
     <div class="stage" id="stage">
       <canvas id="screen"></canvas>
@@ -60,9 +60,9 @@
       <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
       <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
       <div class="spacer"></div>
-      <button class="btn" id="setInBtn" title="現在位置をイン点に (I)">In [I]</button>
-      <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (K)">◆ キー [K]</button>
-      <button class="btn" id="setOutBtn" title="現在位置をアウト点に (O)">Out [O]</button>
+      <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
+      <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
+      <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
     </div>
   </section>
 
@@ -189,7 +189,7 @@
 
       <div class="group">
         <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
-        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。音声トラックのない動画は、そのクリップを音声offにしてから生成してください。</p>
+        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。「音声none」のクリップは自動で無音として扱います。音声の有無が判定できない形式で音声のない動画を使う場合は、そのクリップを音声offにしてから生成してください。</p>
         <button class="btn block" id="ffmpegBtn">コマンドを生成</button>
         <textarea id="ffmpegOut" class="code hidden" readonly spellcheck="false"></textarea>
         <div class="row hidden" id="ffmpegActions">
@@ -248,23 +248,23 @@
   <h3>キーボードショートカット</h3>
   <table class="keys">
     <tr><td><kbd>Space</kbd></td><td>再生 / 停止</td></tr>
-    <tr><td><kbd>M</kbd></td><td>ソース / プログラム 表示切替</td></tr>
+    <tr><td><kbd>m</kbd></td><td>ソース / プログラム 表示切替</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1フレーム移動（<kbd>Shift</kbd> で1秒）</td></tr>
     <tr><td>マウスの 戻る / 進む</td><td>1フレーム戻る / 進む（<kbd>Shift</kbd> で1秒）</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭 / 末尾へ</td></tr>
-    <tr><td><kbd>I</kbd> <kbd>O</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
-    <tr><td><kbd>K</kbd></td><td>現在位置にキーを打つ</td></tr>
+    <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
+    <tr><td><kbd>k</kbd></td><td>現在位置にキーを打つ</td></tr>
     <tr><td><kbd>Delete</kbd></td><td>選択中のキーを削除</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 遅く / 速く</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
-    <tr><td><kbd>G</kbd></td><td>構図ガイドの表示切替</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
+    <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
   </table>
   <h3>使い方</h3>
   <ol class="howto">
     <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
-    <li>ソース表示で <kbd>I</kbd> / <kbd>O</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
-    <li>タイミングを変えたい箇所で <kbd>K</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
+    <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
+    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
     <li>プログラム表示で完成形を確認し、「書き出し」タブから出力します。</li>
   </ol>
   <form method="dialog"><button class="btn primary">閉じる</button></form>

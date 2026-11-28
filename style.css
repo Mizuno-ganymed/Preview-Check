@@ -97,7 +97,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .clip-item .acts button:hover { background: #3d4454; border-color: #6b7488; }
 .clip-item .acts button.audio-off { text-decoration: line-through; color: var(--danger); }
-.clip-item .badge-mute { color: var(--danger); font-size: 10px; margin-left: 4px; }
+.clip-item .badge-audio { display: inline-block; font-size: 10px; line-height: 14px; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid currentColor; vertical-align: 1px; }
+.clip-item .badge-audio.on { color: #5fd18a; }
+.clip-item .badge-audio.off { color: var(--danger); }
+.clip-item .badge-audio.none { color: var(--muted); }
+.clip-item .acts button:disabled { opacity: .5; cursor: default; }
 .empty-hint {
   margin: 20px 12px; padding: 28px 10px; border: 2px dashed var(--line); border-radius: 10px;
   text-align: center; color: var(--muted);

@@ -137,16 +137,64 @@
     video.preload = 'auto';
     video.playsInline = true;
     video.crossOrigin = 'anonymous';
+    installSeekChain(video);
     const clip = {
       id: uid(), file, name: file.name, size: file.size, url, video,
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
       thumbs: [], thumb: '',
+      hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
       audio: null,
     };
     clipById.set(clip.id, clip);
+    detectAudio(file).then((v) => {
+      if (v != null) { clip.hasAudio = v; refreshAll(); }
+    }).catch(() => {});
     return clip;
+  }
+
+  /*
+   * 動画ファイルに音声トラックが入っているかを、コンテナの情報から調べる。
+   *  MP4 / MOV : hdlr ボックスのハンドラ種別が 'soun' のトラックがあるか
+   *  WebM / MKV: 最初の Cluster より前の CodecID が 'A_' で始まるトラックがあるか
+   * 判定できない形式・構造のときは null（不明）を返す。
+   */
+  async function detectAudio(file) {
+    const CH = 8 * 1024 * 1024;
+    const read = async (a, b) => new Uint8Array(await file.slice(a, b).arrayBuffer());
+    const head = await read(0, Math.min(file.size, CH));
+    if (head.length < 16) return null;
+    const isMp4 = head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70; // 'ftyp'
+    const isMkv = head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+    if (isMp4 || /\.(mov|qt)$/i.test(file.name)) {
+      const parts = [head];
+      if (file.size > CH) parts.push(await read(Math.max(CH, file.size - CH), file.size)); // moov が末尾にある場合
+      let sawHandler = false;
+      for (const b of parts) {
+        for (let i = 0; i + 16 <= b.length; i++) {
+          if (b[i] !== 0x68 || b[i + 1] !== 0x64 || b[i + 2] !== 0x6c || b[i + 3] !== 0x72) continue; // 'hdlr'
+          const t = String.fromCharCode(b[i + 12], b[i + 13], b[i + 14], b[i + 15]);
+          if (t === 'soun') return true;
+          if (t === 'vide') sawHandler = true;
+        }
+      }
+      return sawHandler ? false : null;
+    }
+    if (isMkv) {
+      let end = head.length;
+      for (let i = 0; i + 4 <= head.length; i++) {
+        if (head[i] === 0x1f && head[i + 1] === 0x43 && head[i + 2] === 0xb6 && head[i + 3] === 0x75) { end = i; break; } // Cluster
+      }
+      let sawVideo = false;
+      for (let i = 0; i + 4 <= end; i++) {
+        if (head[i] !== 0x86 || (head[i + 1] & 0x80) === 0 || head[i + 3] !== 0x5f) continue; // CodecID
+        if (head[i + 2] === 0x41) return true;   // 'A_'
+        if (head[i + 2] === 0x56) sawVideo = true; // 'V_'
+      }
+      return sawVideo && end < head.length ? false : null;
+    }
+    return null;
   }
 
   // クリップ内の区間（キーで区切られた範囲）
@@ -315,8 +363,19 @@
     else { c.video.muted = off; c.video.volume = clamp(c.volume, 0, 1); }
   }
   // 書き出しに音声トラックを入れるか（全削除の設定、または全クリップの音声を削除済みなら入れない）
+  function clipAudible(c) {
+    return !c.muted && c.hasAudio !== false;
+  }
   function outputHasAudio() {
-    return !settings.noAudio && clips.some((c) => c.ready && !c.muted);
+    return !settings.noAudio && clips.some((c) => c.ready && clipAudible(c));
+  }
+  // クリップ一覧の音声表示：音声on / 音声off / 音声none（音声トラックなし）
+  function audioBadge(c) {
+    const st = c.hasAudio === false ? 'none' : (c.muted || settings.noAudio) ? 'off' : 'on';
+    const title = st === 'none' ? 'この動画には音声が入っていません'
+      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '「書き出し」タブで完成動画の音声offが設定されています')
+      : '音声が入ります';
+    return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
   }
   function toggleClipAudio(c) {
     commit();
@@ -324,6 +383,34 @@
     updateClipGain(c);
     toast(`${c.name}：${c.muted ? '音声off' : '音声on'}`);
     refreshAll();
+  }
+
+  // ====================================================================
+  // シーク（ドラッグ中も画面を更新するため、前のシークが終わってから次を出す）
+  // ====================================================================
+  // 連続して currentTime を書き換えると、ブラウザは前のシークを中断し続けるため
+  // マウスを離すまで映像が変わらない。シーク中に来た位置は保留し、
+  // シークが完了（seeked）した時点で最新の位置へ次のシークを出す。
+  function requestSeek(v, t) {
+    v._seekTarget = t;
+    if (!v.seeking) { v._seekIssued = t; v.currentTime = t; }
+  }
+  // 表示・編集用の現在位置（保留中のシーク先があればそれ）
+  function vTime(v) {
+    return v._seekTarget != null ? v._seekTarget : v.currentTime;
+  }
+  function installSeekChain(v) {
+    v.addEventListener('seeked', () => {
+      // すぐ次のシークを出すと、届いたフレームが描画される前に消えてしまうので、
+      // 描画ループ（先に登録済みの rAF）で1回描いてから次へ進む
+      requestAnimationFrame(() => {
+        if (v.seeking) return;
+        const t = v._seekTarget;
+        // シーク中に新しい位置が来ていたら、そこへ進む（再生中に巻き戻さないよう、出した位置と比べる）
+        if (t != null && t !== v._seekIssued) { v._seekIssued = t; v.currentTime = t; }
+        else v._seekTarget = null;
+      });
+    });
   }
 
   // ====================================================================
@@ -359,7 +446,7 @@
       const c = selectedClip();
       if (!c || !c.ready) return;
       const v = c.video;
-      if (v.currentTime >= c.duration - 0.05) v.currentTime = 0;
+      if (vTime(v) >= c.duration - 0.05) requestSeek(v, 0);
       v.playbackRate = 1;
       activeVideo = v;
       pauseAllExcept(v);
@@ -394,12 +481,12 @@
     if (p.type === 'play') {
       const contiguous = prev && !forceSeek && prev.clip === p.clip && prev.type === 'play' &&
         Math.abs(prev.srcEnd - p.srcStart) < EPS && v.currentTime >= p.srcStart - 0.05 && v.currentTime < p.srcStart + 0.35;
-      if (!contiguous && Math.abs(v.currentTime - src) > 0.02) v.currentTime = src;
+      if (!contiguous && Math.abs(vTime(v) - src) > 0.02) requestSeek(v, src);
       v.playbackRate = clamp(p.speed, 0.0625, 16);
       if (state.playing && v.paused) v.play().catch(() => {});
     } else {
       if (!v.paused) v.pause();
-      if (Math.abs(v.currentTime - src) > 0.001) v.currentTime = src;
+      if (Math.abs(vTime(v) - src) > 0.001) requestSeek(v, src);
       state.holdWallStart = performance.now() - (t - p.outStart) * 1000;
     }
     state.progT = t;
@@ -407,7 +494,7 @@
     const next = pieces.slice(i + 1).find((q) => q.clip !== p.clip);
     if (next && next.clip.video.paused) {
       const ns = next.type === 'play' ? next.srcStart : next.src;
-      if (Math.abs(next.clip.video.currentTime - ns) > 0.02) next.clip.video.currentTime = ns;
+      if (Math.abs(vTime(next.clip.video) - ns) > 0.02) requestSeek(next.clip.video, ns);
     }
   }
 
@@ -448,7 +535,7 @@
   function seekSource(t) {
     const c = selectedClip();
     if (!c || !c.ready) return;
-    c.video.currentTime = clamp(t, 0, c.duration);
+    requestSeek(c.video, clamp(t, 0, c.duration));
     activeVideo = c.video;
   }
 
@@ -456,7 +543,7 @@
   function currentSourcePos() {
     if (state.mode === 'source') {
       const c = selectedClip();
-      return c ? { clip: c, t: c.video.currentTime } : null;
+      return c ? { clip: c, t: vTime(c.video) } : null;
     }
     const p = pieces[state.pieceIdx];
     if (!p) return null;
@@ -468,7 +555,7 @@
     stop();
     if (state.mode === 'source') {
       const c = selectedClip();
-      if (c) seekSource(c.video.currentTime + dt);
+      if (c) seekSource(vTime(c.video) + dt);
     } else seekProgram(state.progT + dt);
   }
 
@@ -555,6 +642,11 @@
         c.out = c.duration;
         c.ready = c.duration > 0;
         if (!c.ready) toast(`${c.name}: 読み込めませんでした`);
+        if (c.hasAudio == null) {
+          const v = c.video;
+          if ('mozHasAudio' in v) c.hasAudio = !!v.mozHasAudio;
+          else if (v.audioTracks && 'length' in v.audioTracks) c.hasAudio = v.audioTracks.length > 0;
+        }
         if (pendingProject) applyProjectTo(c);
         if (!selectedClip()) selectClip(c.id);
         else if (c.id === state.selectedId) selectClip(c.id);
@@ -630,7 +722,7 @@
       stop();
       activeVideo = c.video;
       pauseAllExcept(c.video);
-      if (!keepTime && c.ready && (c.video.currentTime < c.in || c.video.currentTime > c.out)) c.video.currentTime = c.in;
+      if (!keepTime && c.ready && (vTime(c.video) < c.in || vTime(c.video) > c.out)) requestSeek(c.video, c.in);
     }
     refreshAll();
   }
@@ -699,7 +791,7 @@
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, keys: src.keys.map((k) => ({ ...k, id: uid() })),
-      thumbs: src.thumbs, thumb: src.thumb,
+      thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio,
     });
     c.video.addEventListener('loadedmetadata', () => {
       c.duration = c.video.duration; c.width = c.video.videoWidth; c.height = c.video.videoHeight; c.ready = true;
@@ -731,12 +823,14 @@
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : '読み込み中…',
-            c.muted || settings.noAudio ? el('span', { class: 'badge-mute' }, '音声off') : null),
+            audioBadge(c)),
         ),
         el('div', { class: 'acts' },
           el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
           el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
-          el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
+          c.hasAudio === false
+            ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
+            : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
           el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
           el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕'),
         ),
@@ -822,11 +916,11 @@
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'イン点'),
         el('div', { class: 'time-field' },
           timeInput(c.in, (v) => { commit(); setIn(c, v); refreshAll(); }),
-          el('button', { class: 'btn small', title: '現在位置をイン点に (I)', onclick: () => cmdSetIn() }, '現在位置'))),
+          el('button', { class: 'btn small', title: '現在位置をイン点に (i)', onclick: () => cmdSetIn() }, '現在位置'))),
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'アウト点'),
         el('div', { class: 'time-field' },
           timeInput(c.out, (v) => { commit(); setOut(c, v); refreshAll(); }),
-          el('button', { class: 'btn small', title: '現在位置をアウト点に (O)', onclick: () => cmdSetOut() }, '現在位置'))),
+          el('button', { class: 'btn small', title: '現在位置をアウト点に (o)', onclick: () => cmdSetOut() }, '現在位置'))),
       el('p', { class: 'note' }, `頭 ${fmt(c.in)} / お尻 ${fmt(c.duration - c.out)} をカット中`),
     );
     box.append(trim);
@@ -878,7 +972,7 @@
     // キー一覧
     const keyGroup = el('div', { class: 'group' },
       el('div', { class: 'group-title' }, `キー (${c.keys.length})`,
-        el('button', { class: 'btn small', onclick: () => cmdAddKey() }, '◆ 現在位置に追加 [K]')));
+        el('button', { class: 'btn small', onclick: () => cmdAddKey() }, '◆ 現在位置に追加 [k]')));
     const ul = el('ul', { class: 'key-list' });
     const holdRow = (label, value, set) => el('li', {},
       el('span', { class: 'dia', style: 'color:var(--in)' }, '■'), el('span', { class: 'grow' }, label),
@@ -910,7 +1004,8 @@
     vol.addEventListener('change', () => { refreshAll(); });
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '音声'),
-      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声off'),
+      c.hasAudio === false ? el('p', { class: 'note' }, 'この動画には音声が入っていません（音声none）。完成動画のこの部分は無音になります。') : null,
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, disabled: c.hasAudio === false, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声off'),
       el('div', { class: 'row' },
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップ：音声off'); refreshAll(); } }, '全クリップ音声off'),
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
@@ -1183,7 +1278,7 @@
     const sp = $('#srcPlayhead');
     let srcT = null;
     if (c && c.ready) {
-      if (state.mode === 'source') srcT = c.video.currentTime;
+      if (state.mode === 'source') srcT = vTime(c.video);
       else {
         const p = pieces[state.pieceIdx];
         if (p && p.clip === c) srcT = srcTimeInPiece(p, state.progT);
@@ -1414,7 +1509,7 @@
     pieces.forEach((p, k) => {
       const c = p.clip;
       const file = quoteArg(c.name, win);
-      const useAudio = withAudio && !c.muted;
+      const useAudio = withAudio && clipAudible(c);
       const silence = `aevalsrc=0:c=stereo:s=48000:d=${ffNum(p.outDur)},${aFmt}[a${k}]`;
       if (p.type === 'play') {
         inputs.push(`-ss ${ffNum(p.srcStart)} -t ${ffNum(p.srcEnd - p.srcStart)} -i ${file}`);
@@ -1611,11 +1706,14 @@
   });
 
   // キーボード
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyZ: 'z', KeyY: 'y', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
     if ($('#helpDialog').open) return;
-    const k = e.key;
+    // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
+    // Shift なし（小文字）でそのまま反応するように。
+    const k = CODE_KEYS[e.code] || e.key;
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1633,11 +1731,11 @@
       }
       case 'Home': e.preventDefault(); $('#toStartBtn').click(); break;
       case 'End': e.preventDefault(); $('#toEndBtn').click(); break;
-      case 'i': case 'I': cmdSetIn(); break;
-      case 'o': case 'O': cmdSetOut(); break;
-      case 'k': case 'K': cmdAddKey(); break;
-      case 'm': case 'M': setMode(state.mode === 'source' ? 'program' : 'source'); break;
-      case 'g': case 'G': guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
+      case 'i': e.preventDefault(); cmdSetIn(); break;
+      case 'o': e.preventDefault(); cmdSetOut(); break;
+      case 'k': e.preventDefault(); cmdAddKey(); break;
+      case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
+      case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeSpeed(-1); break;
       case ']': cmdNudgeSpeed(1); break;
       case 'Delete': case 'Backspace': {
@@ -1665,7 +1763,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
+  window.ClipJoiner = { detectAudio, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
 
   // 起動
   syncSettingsUI();
