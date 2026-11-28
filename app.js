@@ -1649,6 +1649,19 @@
     }
   });
 
+  // マウスのサイドボタン：進む = 1フレーム進む、戻る = 1フレーム戻る（Shift で1秒）
+  // ブラウザの「戻る / 進む」ページ移動はさせない
+  const isSideButton = (e) => e.button === 3 || e.button === 4;
+  window.addEventListener('mousedown', (e) => { if (isSideButton(e)) e.preventDefault(); });
+  window.addEventListener('auxclick', (e) => { if (isSideButton(e)) e.preventDefault(); });
+  window.addEventListener('mouseup', (e) => {
+    if (!isSideButton(e)) return;
+    e.preventDefault();
+    if (document.querySelector('dialog[open]')) return;
+    const dir = e.button === 4 ? 1 : -1;
+    step(dir * (e.shiftKey ? 1 : 1 / settings.fps));
+  });
+
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用

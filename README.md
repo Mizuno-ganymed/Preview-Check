@@ -33,6 +33,7 @@
 | <kbd>Space</kbd> | 再生 / 停止 |
 | <kbd>M</kbd> | ソース / プログラム 表示切替 |
 | <kbd>←</kbd> <kbd>→</kbd> | 1フレーム移動（<kbd>Shift</kbd> を押しながらで1秒） |
+| マウスの 戻る / 進む ボタン | 1フレーム戻る / 進む（<kbd>Shift</kbd> を押しながらで1秒）。ブラウザのページ移動は起きません |
 | <kbd>Home</kbd> <kbd>End</kbd> | 先頭 / 末尾へ |
 | <kbd>I</kbd> <kbd>O</kbd> | 現在位置をイン点 / アウト点に |
 | <kbd>K</kbd> | 現在位置にキーを打つ |
