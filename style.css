@@ -94,8 +94,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item .acts { position: absolute; right: 4px; top: 3px; display: none; gap: 3px; z-index: 2; }
 .clip-item:hover .acts { display: flex; }
 .clip-item .acts button {
-  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 6px; padding: 0 4px; min-width: 24px;
-  cursor: pointer; font-size: 14px; line-height: 20px; box-shadow: 0 1px 4px #000a;
+  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 7px; padding: 0 5px; min-width: 30px;
+  cursor: pointer; font-size: 18px; line-height: 27px; box-shadow: 0 1px 4px #000a;
 }
 .clip-item .acts button:hover { background: #3d4454; border-color: #6b7488; }
 .clip-item .acts button.audio-off { text-decoration: line-through; color: var(--danger); }
