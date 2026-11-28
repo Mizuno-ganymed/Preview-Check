@@ -104,7 +104,7 @@
     selectedKeyId: null,       // 選択キー
     selectedSeg: 0,            // 選択区間 index（クリップ内）
     playing: false,
-    progT: 0,                  // プログラム上の現在時刻
+    progT: 0,                  // 全体（連結後）の現在時刻
     pieceIdx: -1,
     holdWallStart: 0,
     exporting: null,
@@ -138,15 +138,18 @@
     video.playsInline = true;
     video.crossOrigin = 'anonymous';
     installSeekChain(video);
+    video.addEventListener('seeked', () => { video._shownTime = video.currentTime; });
     const clip = {
       id: uid(), file, name: file.name, size: file.size, url, video,
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
       thumbs: [], thumb: '',
+      scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
       hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
       audio: null,
     };
+    video._clip = clip;
     clipById.set(clip.id, clip);
     detectAudio(file).then((v) => {
       if (v != null) { clip.hasAudio = v; refreshAll(); }
@@ -224,7 +227,7 @@
   }
 
   // ====================================================================
-  // プログラム（連結後のタイムライン）の構築
+  // 全体（連結後のタイムライン）の構築
   // ====================================================================
   let pieces = [];
   let totalDur = 0;
@@ -314,18 +317,31 @@
     octx.restore();
   }
 
-  function drawFrame(video) {
+  function drawImageFit(img, vw, vh) {
     const W = screen.width, H = screen.height;
-    if (!video || video.readyState < 2 || !video.videoWidth) {
-      if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H); }
-      return;
-    }
-    const vw = video.videoWidth, vh = video.videoHeight;
     const scale = settings.fit === 'cover' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
     const dw = vw * scale, dh = vh * scale;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
-    sctx.drawImage(video, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    sctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+  function drawFrame(video) {
+    if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height); return; }
+    const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
+    if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
+    // シークが追いついていない間（スクラブ中など）は、作り置きの画像を表示する。
+    // 1フレーム送り程度のずれなら、作り置き（低解像度）には切り替えない。
+    const c = video._clip;
+    if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
+      const target = vTime(video);
+      const shown = video._shownTime != null ? video._shownTime : -1;
+      if (Math.abs(target - shown) > c.scrub.interval / 2) {
+        const bmp = scrubBitmap(c, target);
+        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height); return; }
+      }
+    }
+    if (!ready) return;
+    drawImageFit(video, video.videoWidth, video.videoHeight);
   }
 
   // ====================================================================
@@ -672,8 +688,136 @@
       try { await genThumbs(c); } catch (e) { console.warn(e); }
       renderClipList();
       if (c.id === state.selectedId) renderSourceTimeline();
+      if (!c.scrub) { scrubQueue.push(c); runScrub(); }
     }
     thumbBusy = false;
+  }
+
+  // ====================================================================
+  // スクラブ用の作り置き画像
+  // ====================================================================
+  // 読み込み後、裏で動画を高速再生しながら小さな JPEG を一定間隔で作り置きする。
+  // 圧縮動画の任意位置へのシークは重いので、ドラッグ中はこの画像を表示し、
+  // 正確なフレームが届いたら差し替える。取りこぼした区間だけシークで補う。
+  const SCRUB_W = 384;          // 作り置き画像の幅（px）
+  const SCRUB_MAX_FRAMES = 1200;
+  const SCRUB_LRU = 90;         // デコード済み画像を保持する枚数
+  const scrubQueue = [];
+  let scrubBusy = false;
+  async function runScrub() {
+    if (scrubBusy) return;
+    scrubBusy = true;
+    while (scrubQueue.length) {
+      const c = scrubQueue.shift();
+      if (c.scrub || !c.ready) continue;
+      try { await buildScrubCache(c); } catch (e) { console.warn('scrub cache', e); }
+    }
+    scrubBusy = false;
+  }
+  function updateScrubProgress(c) {
+    const bar = document.querySelector(`.clip-item[data-id="${c.id}"] .scrub-bar`);
+    if (!bar) return;
+    const p = c.scrub ? c.scrub.progress : 0;
+    bar.hidden = !c.scrub || c.scrub.done;
+    bar.firstChild.style.width = (p * 100).toFixed(0) + '%';
+  }
+  async function buildScrubCache(c) {
+    const interval = Math.max(0.1, c.duration / SCRUB_MAX_FRAMES);
+    const n = Math.floor(c.duration / interval) + 1;
+    const sc = { interval, n, frames: new Array(n), bitmaps: new Map(), decoding: new Set(), progress: 0, done: false, count: 0 };
+    c.scrub = sc;
+    updateScrubProgress(c);
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.src = c.url;
+    await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
+    const cw = SCRUB_W, ch = Math.max(2, Math.round(SCRUB_W * (v.videoHeight || 9) / (v.videoWidth || 16)));
+    const cv = document.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    const cx = cv.getContext('2d');
+    const capture = (t) => {
+      const i = clamp(Math.round(t / interval), 0, n - 1);
+      if (sc.frames[i]) return;
+      sc.frames[i] = 'pending';
+      cx.drawImage(v, 0, 0, cw, ch);
+      cv.toBlob((b) => {
+        if (!b) { sc.frames[i] = null; return; }
+        sc.frames[i] = b;
+        sc.count++;
+        sc.progress = Math.min(1, sc.count / n);
+        updateScrubProgress(c);
+      }, 'image/jpeg', 0.7);
+    };
+    // 1) 高速再生しながら、表示されたフレームを取り込む
+    if ('requestVideoFrameCallback' in v) {
+      v.playbackRate = clamp(Math.round(interval * 30), 1, 16);
+      await new Promise((resolve) => {
+        const limit = setTimeout(finish, (c.duration / v.playbackRate) * 3000 + 10000);
+        function finish() { clearTimeout(limit); v.pause(); resolve(); }
+        const onFrame = (now, meta) => {
+          capture(meta.mediaTime);
+          if (!v.ended && !v.paused) v.requestVideoFrameCallback(onFrame);
+        };
+        v.requestVideoFrameCallback(onFrame);
+        v.addEventListener('ended', finish, { once: true });
+        v.play().catch(finish);
+      });
+    }
+    // 2) 取りこぼし（前後どちらにも画像がない位置）だけシークで補う
+    const seekTo = (t) => new Promise((res) => {
+      const done = () => { clearTimeout(to); res(); };
+      const to = setTimeout(done, 3000);
+      v.addEventListener('seeked', done, { once: true });
+      v.currentTime = t;
+    });
+    for (let i = 0; i < n; i++) {
+      if (sc.frames[i] || sc.frames[i - 1] || sc.frames[i + 1]) continue;
+      await seekTo(Math.min(i * interval, Math.max(0, c.duration - 0.03)));
+      capture(i * interval);
+    }
+    await new Promise((r) => setTimeout(r, 50)); // toBlob の完了待ち
+    sc.done = true;
+    sc.progress = 1;
+    updateScrubProgress(c);
+    v.removeAttribute('src');
+    v.load();
+  }
+  // 時刻 t に最も近い作り置き画像（デコード済み）を返す。未デコードなら裏でデコードを始め、近いものを返す
+  function scrubBitmap(c, t) {
+    const sc = c.scrub;
+    const i = clamp(Math.round(t / sc.interval), 0, sc.n - 1);
+    requestScrubDecode(sc, i);
+    const exact = sc.bitmaps.get(i);
+    if (exact) {
+      sc.bitmaps.delete(i); sc.bitmaps.set(i, exact); // LRU 更新
+      sc.last = exact;
+      return exact;
+    }
+    // ちょうどの画像がまだない（取りこぼし・デコード中）ときは ±3 枚以内の近いものを使う
+    for (let d = 1; d <= 3; d++) {
+      for (const j of [i - d, i + d]) {
+        if (j < 0 || j >= sc.n) continue;
+        const b = sc.bitmaps.get(j);
+        if (b) { sc.last = b; return b; }
+        if (!(sc.frames[i] instanceof Blob)) requestScrubDecode(sc, j);
+      }
+    }
+    return sc.last || null;
+  }
+  function requestScrubDecode(sc, j) {
+    const b = sc.frames[j];
+    if (!(b instanceof Blob) || sc.bitmaps.has(j) || sc.decoding.has(j)) return;
+    sc.decoding.add(j);
+    createImageBitmap(b).then((bmp) => {
+      sc.bitmaps.set(j, bmp);
+      while (sc.bitmaps.size > SCRUB_LRU) {
+        const [k, old] = sc.bitmaps.entries().next().value;
+        sc.bitmaps.delete(k);
+        if (old !== sc.last) old.close();
+      }
+    }).catch(() => {}).finally(() => sc.decoding.delete(j));
   }
   function genThumbs(c) {
     return new Promise((resolve) => {
@@ -791,7 +935,7 @@
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, keys: src.keys.map((k) => ({ ...k, id: uid() })),
-      thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio,
+      thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
       c.duration = c.video.duration; c.width = c.video.videoWidth; c.height = c.video.videoHeight; c.ready = true;
@@ -818,7 +962,9 @@
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
       const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : ''), draggable: 'true', 'data-id': c.id },
         el('div', { class: 'idx', title: 'ドラッグで並べ替え' }, String(i + 1)),
-        el('div', { class: 'thumb', style: c.thumb ? `background-image:url(${c.thumb})` : '' }),
+        el('div', { class: 'thumb', style: c.thumb ? `background-image:url(${c.thumb})` : '' },
+          el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
+            el('i', { style: `width:${c.scrub ? (c.scrub.progress * 100).toFixed(0) : 0}%` }))),
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
@@ -838,7 +984,7 @@
       li.addEventListener('click', () => {
         selectClip(c.id);
         if (state.mode === 'program') {
-          // プログラム上でそのクリップの先頭へ
+          // 全体の上でそのクリップの先頭へ
           buildPieces();
           const p = pieces.find((q) => q.clip === c);
           if (p) { stop(); seekProgram(p.outStart); }
@@ -964,7 +1110,7 @@
         el('div', { class: 'row' }, el('span', { class: 'lbl' }, '完成時の長さ'),
           numInput(outLen, { step: 0.1, min: 0.01, width: 80, onchange: (v) => { commit(); setSegSpeed(c, seg, srcLen / Math.max(0.01, v)); refreshAll(); } }), '秒',
           el('span', { class: 'muted' }, outLen > srcLen + 0.005 ? `（${(outLen - srcLen).toFixed(2)} 秒延長）` : outLen < srcLen - 0.005 ? `（${(srcLen - outLen).toFixed(2)} 秒短縮）` : '')),
-        el('p', { class: 'note' }, '長さを延ばすとスロー、短くすると早送りになります。プログラムタイムラインで区間の右端をドラッグしても変更できます。'),
+        el('p', { class: 'note' }, '長さを延ばすとスロー、短くすると早送りになります。全体タイムラインで区間の右端をドラッグしても変更できます。'),
       ));
     }
     box.append(segGroup);
@@ -1167,7 +1313,7 @@
   });
 
   // ====================================================================
-  // 描画: プログラムタイムライン
+  // 描画: 全体タイムライン
   // ====================================================================
   const progTl = $('#progTl');
   const progTrack = $('#progTrack');
@@ -1270,6 +1416,46 @@
     drag(e, (ev) => seekAt(ev.clientX));
   });
 
+  // プレビュー画面を左ボタンで左右にドラッグ：0.5秒単位でスクラブ
+  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 0.5 秒進む（右）/ 戻る（左）
+  const STAGE_SCRUB_STEP = 0.5;
+  const STAGE_SCRUB_PX = 20;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || state.exporting) return;
+    let base;
+    if (state.mode === 'source') {
+      const c = selectedClip();
+      if (!c || !c.ready) return;
+      base = vTime(c.video);
+    } else {
+      buildPieces();
+      if (!totalDur) return;
+      base = state.progT;
+    }
+    stop();
+    const x0 = e.clientX;
+    let last = 0;
+    stage.classList.add('scrubbing');
+    drag(e, (ev) => {
+      const steps = Math.trunc((ev.clientX - x0) / STAGE_SCRUB_PX);
+      if (steps === last) return;
+      last = steps;
+      let t;
+      if (state.mode === 'source') {
+        const c = selectedClip();
+        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, c.duration);
+        seekSource(t);
+      } else {
+        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, totalDur);
+        seekProgram(t);
+        const p = pieces[state.pieceIdx];
+        if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+      }
+      const d = steps * STAGE_SCRUB_STEP;
+      showTip(ev.clientX, ev.clientY, `${fmt(t)}（${d > 0 ? '+' : ''}${d.toFixed(1)}秒）`);
+    }, () => stage.classList.remove('scrubbing'));
+  });
+
   // ====================================================================
   // 再生ヘッド・タイムコード
   // ====================================================================
@@ -1291,7 +1477,7 @@
     pp.style.display = totalDur > 0 ? '' : 'none';
     let progT = state.progT;
     if (state.mode === 'source' && c && srcT != null) {
-      // ソース位置に対応するプログラム位置（範囲内のみ）
+      // ソース位置に対応する全体の位置（範囲内のみ）
       const p = pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT <= q.srcEnd + EPS);
       if (p) progT = p.outStart + (srcT - p.srcStart) / p.speed;
       else pp.style.display = 'none';
@@ -1311,7 +1497,7 @@
     const c = selectedClip();
     $('#modeInfo').textContent = state.mode === 'source'
       ? (c ? `ソース: ${c.name}（トリム前の元動画）` : 'クリップを追加してください')
-      : `プログラム: 完成プレビュー（${clips.length} クリップ）`;
+      : `全体: 完成プレビュー（${clips.length} クリップ）`;
   }
 
   function refreshAll(opts = {}) {
@@ -1384,7 +1570,67 @@
     return list.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
   }
 
+  function exportMethod() {
+    const sel = $('#exportMethod');
+    return sel ? sel.value : 'realtime';
+  }
+  function syncExportMethodUI() {
+    const offline = exportMethod() === 'offline';
+    $('#exportNoteOffline').hidden = !offline;
+    $('#exportNoteRealtime').hidden = offline;
+    $('#exportMonitorRow').hidden = offline;
+  }
+  // コマ落ちしない書き出し（webcodecs-export.js）
+  async function startOfflineExport() {
+    buildPieces();
+    if (!pieces.length) { toast('クリップがありません'); return; }
+    stop();
+    applyOutputSize();
+    const [W, H] = outputSize();
+    const controller = new AbortController();
+    state.exporting = { offline: true, controller, running: false };
+    $('#exportProgress').classList.remove('hidden');
+    $('#exportResult').innerHTML = '';
+    $('#exportBtn').disabled = true;
+    $('#exportBar').style.width = '0%';
+    $('#exportStatus').textContent = '準備中…';
+    try {
+      const res = await window.ClipJoinerOffline.render({
+        pieces: pieces.slice(), totalDur, width: W, height: H, fps: settings.fps, fit: settings.fit,
+        bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
+      }, ({ ratio, text }) => {
+        $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
+        $('#exportStatus').textContent = text;
+      }, controller.signal);
+      const name = `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.mp4`;
+      showExportResult(res.blob, name, [
+        `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
+        ...res.notes,
+      ]);
+    } catch (e) {
+      if (e && e.name === 'AbortError') toast('書き出しを中止しました');
+      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「実時間で録画」か ffmpeg での書き出しをお試しください。'); }
+    } finally {
+      state.exporting = null;
+      $('#exportBtn').disabled = false;
+      $('#exportProgress').classList.add('hidden');
+    }
+  }
+  function showExportResult(blob, name, notes = []) {
+    const url = URL.createObjectURL(blob);
+    const box = $('#exportResult');
+    box.innerHTML = '';
+    box.append(
+      el('button', { class: 'btn primary block', onclick: () => download(blob, name) }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
+      ...notes.map((n) => el('p', { class: 'note' }, n)),
+      el('video', { src: url, controls: true }),
+    );
+    if (!hosted) download(blob, name);
+    toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
+  }
+
   async function startExport() {
+    if (exportMethod() === 'offline') return startOfflineExport();
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
     if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。ffmpeg コマンドをご利用ください。'); return; }
@@ -1449,6 +1695,7 @@
   function cancelExport() {
     const ex = state.exporting;
     if (!ex) return;
+    if (ex.offline) { ex.controller.abort(); return; }
     ex.cancelled = true;
     ex.running = false;
     stop();
@@ -1465,15 +1712,7 @@
     const blob = new Blob(ex.chunks, { type });
     const ext = type.includes('mp4') ? 'mp4' : 'webm';
     const name = `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`;
-    const url = URL.createObjectURL(blob);
-    const box = $('#exportResult');
-    box.innerHTML = '';
-    box.append(
-      el('button', { class: 'btn primary block', onclick: () => download(blob, name) }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
-      el('video', { src: url, controls: true }),
-    );
-    if (!hosted) download(blob, name);
-    toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
+    showExportResult(blob, name);
   }
 
   // ====================================================================
@@ -1491,9 +1730,15 @@
   function quoteArg(s, win) {
     return win ? `"${s.replace(/"/g, '""')}"` : `'${s.replace(/'/g, `'\\''`)}'`;
   }
-  function buildFfmpeg(win) {
+  /*
+   * ffmpeg の引数（配列）を組み立てる。コマンド文字列の生成と、直接書き出しの両方で使う。
+   *   resolve(clip) : 入力ファイルのパス（コマンド生成ではファイル名だけ）
+   *   output        : 出力ファイルのパス
+   *   progress      : true なら進み具合を標準出力に出す（-progress pipe:1）
+   */
+  function ffmpegArgs({ resolve = (c) => c.name, output = 'output.mp4', progress = false } = {}) {
     buildPieces();
-    if (!pieces.length) return '';
+    if (!pieces.length) return null;
     const [W, H] = outputSize();
     const fps = settings.fps;
     const withAudio = outputHasAudio();
@@ -1502,17 +1747,18 @@
       : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black`;
     const post = `${fit},setsar=1,fps=${fps},format=yuv420p`;
     const aFmt = 'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
-    const inputs = [];
+    const args = ['-y'];
+    if (progress) args.push('-hide_banner', '-nostats', '-progress', 'pipe:1');
     const filters = [];
     const labels = [];
     // 区間ごとに -ss/-t で入力を開く（入力側シークなので長い動画でも速く、メモリも使わない）
     pieces.forEach((p, k) => {
       const c = p.clip;
-      const file = quoteArg(c.name, win);
+      const file = resolve(c);
       const useAudio = withAudio && clipAudible(c);
       const silence = `aevalsrc=0:c=stereo:s=48000:d=${ffNum(p.outDur)},${aFmt}[a${k}]`;
       if (p.type === 'play') {
-        inputs.push(`-ss ${ffNum(p.srcStart)} -t ${ffNum(p.srcEnd - p.srcStart)} -i ${file}`);
+        args.push('-ss', ffNum(p.srcStart), '-t', ffNum(p.srcEnd - p.srcStart), '-i', file);
         filters.push(`[${k}:v]setpts=(PTS-STARTPTS)/${ffNum(p.speed)},${post},trim=duration=${ffNum(p.outDur)}[v${k}]`);
         if (useAudio) {
           const at = atempoChain(p.speed);
@@ -1521,17 +1767,28 @@
       } else {
         // 静止：指定位置の直前0.5秒を読み、最後の1フレームを複製して伸ばす
         const t0 = Math.max(0, p.src - 0.5);
-        inputs.push(`-ss ${ffNum(t0)} -t ${ffNum(p.src - t0 + 0.04)} -i ${file}`);
+        args.push('-ss', ffNum(t0), '-t', ffNum(p.src - t0 + 0.04), '-i', file);
         filters.push(`[${k}:v]reverse,trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${ffNum(p.outDur)},${post},trim=duration=${ffNum(p.outDur)}[v${k}]`);
         if (withAudio) filters.push(silence);
       }
       labels.push(`[v${k}]` + (withAudio ? `[a${k}]` : ''));
     });
     filters.push(`${labels.join('')}concat=n=${pieces.length}:v=1:a=${withAudio ? 1 : 0}[outv]${withAudio ? '[outa]' : ''}`);
-    const graph = filters.join(';');
-    const maps = `-map "[outv]"${withAudio ? ' -map "[outa]"' : ''}`;
-    const enc = `-c:v libx264 -preset medium -crf 18 -r ${fps}${withAudio ? ' -c:a aac -b:a 192k' : ' -an'} -movflags +faststart`;
-    return `ffmpeg -y ${inputs.join(' ')} -filter_complex "${graph}" ${maps} ${enc} output.mp4`;
+    args.push('-filter_complex', filters.join(';'), '-map', '[outv]');
+    if (withAudio) args.push('-map', '[outa]');
+    args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-r', String(fps));
+    if (withAudio) args.push('-c:a', 'aac', '-b:a', '192k'); else args.push('-an');
+    args.push('-movflags', '+faststart', output);
+    return args;
+  }
+  function buildFfmpeg(win) {
+    const args = ffmpegArgs();
+    if (!args) return '';
+    const parts = args.map((a, i) => {
+      if (args[i - 1] === '-i') return quoteArg(a, win);
+      return /^[\w.:+\-\/=]+$/.test(a) ? a : `"${a}"`;
+    });
+    return `ffmpeg ${parts.join(' ')}`;
   }
 
   // ====================================================================
@@ -1673,6 +1930,14 @@
   }
 
   $('#exportBtn').addEventListener('click', startExport);
+  $('#exportMethod').addEventListener('change', syncExportMethodUI);
+  if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) {
+    const opt = $('#exportMethod option[value=offline]');
+    opt.disabled = true;
+    opt.textContent += '（このブラウザは未対応）';
+    $('#exportMethod').value = 'realtime';
+  }
+  syncExportMethodUI();
   $('#exportCancel').addEventListener('click', cancelExport);
   let lastFf = { sh: '', bat: '' };
   $('#ffmpegBtn').addEventListener('click', () => {
@@ -1690,6 +1955,286 @@
   });
   $('#ffSaveSh').addEventListener('click', () => download(new Blob([`#!/bin/sh\ncd "$(dirname "$0")"\n${lastFf.sh}\n`], { type: 'text/x-sh' }), hosted ? 'join.sh.txt' : 'join.sh'));
   $('#ffSaveBat').addEventListener('click', () => download(new Blob([`@echo off\r\ncd /d "%~dp0"\r\n${lastFf.bat.replace(/%/g, '%%')}\r\npause\r\n`], { type: 'application/x-bat' }), hosted ? 'join.bat.txt' : 'join.bat'));
+
+  // ====================================================================
+  // ffmpeg で直接書き出し（Claude デスクトップアプリでインストールしたときだけ）
+  // ====================================================================
+  let desktop = null;
+  const direct = { running: null, confirmed: false, platform: '' };
+  const DIRECT_KEY = 'clipjoiner.direct';
+  function loadDirectPrefs() {
+    try { return JSON.parse(localStorage.getItem(DIRECT_KEY) || '{}'); } catch { return {}; }
+  }
+  function saveDirectPrefs() {
+    try {
+      localStorage.setItem(DIRECT_KEY, JSON.stringify({ ffPath: $('#ffPath').value.trim(), srcDir: $('#srcDir').value.trim() }));
+    } catch { /* 保存できない環境では毎回入力 */ }
+  }
+  function errCode(e) { return String((e && e.message) || e).split(':')[0]; }
+  function explainDesktopError(e) {
+    const code = errCode(e);
+    if (code === 'EPERM') return 'このパソコンでプログラムを実行する許可がありません。下の「許可の設定」から許可してください。';
+    if (code === 'ENOENT') return 'ファイルが見つかりません。パスを確認してください。';
+    if (code === 'EAGAIN') return '同時に実行できる数の上限です。少し待ってからもう一度お試しください。';
+    if (code === 'ENOSYS') return 'このパソコンではプログラムの実行が無効になっています。';
+    return String((e && e.message) || e);
+  }
+  // 先頭の ~ をホームフォルダに展開する（ffmpeg 自身は ~ を解釈しないため）
+  async function expandHome(p) {
+    if (!/^~(?=$|[\\/])/.test(p)) return p;
+    try { return (await desktop.os.homedir()) + p.slice(1); } catch { return p; }
+  }
+  function joinPath(dir, name) {
+    const sep = direct.platform === 'win32' || /\\/.test(dir) ? '\\' : '/';
+    return dir.replace(/[\\/]+$/, '') + sep + name;
+  }
+  // 子プロセスを実行し、終わるまで待って出力を返す
+  function runCapture(cmd, args, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      let out = '', err = '', settled = false;
+      const p = desktop.childProcess.spawn(cmd, args);
+      const timer = setTimeout(() => { if (!settled) { settled = true; p.kill().catch(() => {}); reject(new Error('ETIMEDOUT: 応答がありません')); } }, timeoutMs);
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', (d) => { err += d; });
+      p.on('error', (e) => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } });
+      p.on('close', (code) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ code, out, err }); } });
+    });
+  }
+  function setVersion(text, ok) {
+    const v = $('#ffVersion');
+    v.textContent = text;
+    v.className = 'muted path-status' + (ok === true ? ' ok' : ok === false ? ' ng' : '');
+  }
+  async function checkFfmpeg() {
+    const path = await expandHome($('#ffPath').value.trim());
+    if (!path) { setVersion('ffmpeg の場所を入力してください', false); return false; }
+    setVersion('確認中…');
+    try {
+      const r = await runCapture(path, ['-hide_banner', '-version']);
+      const line = (r.out || r.err).split(/\r?\n/)[0] || '';
+      if (r.code === 0 && /ffmpeg version/i.test(line)) {
+        setVersion(line.replace(/ Copyright.*$/, ''), true);
+        saveDirectPrefs();
+        return true;
+      }
+      setVersion('ffmpeg ではないようです: ' + line.slice(0, 80), false);
+    } catch (e) {
+      setVersion(errCode(e) === 'ENOENT' ? 'この場所に ffmpeg が見つかりません' : explainDesktopError(e), false);
+      showPermissionHelp(e);
+    }
+    return false;
+  }
+  async function detectFfmpeg() {
+    setVersion('探しています…');
+    const win = direct.platform === 'win32';
+    const found = [];
+    try {
+      const r = await desktop.childProcess.exec(win ? 'where ffmpeg' : 'command -v ffmpeg', { timeout: 8000 });
+      const line = r.stdout.split(/\r?\n/).map((x) => x.trim()).find(Boolean);
+      if (r.code === 0 && line) found.push(line);
+    } catch (e) { showPermissionHelp(e); if (errCode(e) === 'EPERM') { setVersion(explainDesktopError(e), false); return; } }
+    if (!found.length && !win) {
+      // デスクトップアプリからは PATH に Homebrew などが入っていないことがあるので、ログインシェルでも探す
+      try {
+        const r = await desktop.childProcess.exec('/bin/zsh -lc "command -v ffmpeg" || /bin/bash -lc "command -v ffmpeg"', { timeout: 8000 });
+        const line = r.stdout.split(/\r?\n/).map((x) => x.trim()).find(Boolean);
+        if (r.code === 0 && line) found.push(line);
+      } catch { /* 次の候補へ */ }
+    }
+    if (!found.length) {
+      const cands = win
+        ? ['C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe', '~/AppData/Local/Microsoft/WinGet/Links/ffmpeg.exe', '~/scoop/shims/ffmpeg.exe', 'C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe']
+        : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', '/opt/local/bin/ffmpeg', '/snap/bin/ffmpeg'];
+      for (const c of cands) {
+        try { if (await desktop.fs.exists(c)) { found.push(await desktop.fs.realpath(c)); break; } } catch { /* 次へ */ }
+      }
+    }
+    if (!found.length) { setVersion('見つかりませんでした。ffmpeg の場所を入力してください', false); return; }
+    $('#ffPath').value = found[0];
+    await checkFfmpeg();
+  }
+  function showPermissionHelp(e) {
+    if (errCode(e) !== 'EPERM' || $('#permBtn')) return;
+    const b = el('button', { class: 'btn small', id: 'permBtn', onclick: () => desktop.permissions.manage().catch(() => toast('Claude デスクトップアプリのメニューから、このアプリの許可を設定してください')) }, '許可の設定');
+    $('#ffVersion').after(b);
+  }
+  // 元動画がフォルダにそろっているか
+  async function checkSources() {
+    const dir = await expandHome($('#srcDir').value.trim());
+    const box = $('#srcCheck');
+    buildPieces();
+    const used = [...new Set(pieces.map((p) => p.clip))];
+    if (!dir) { box.textContent = ''; box.className = 'note'; return null; }
+    if (!used.length) { box.textContent = 'クリップがありません'; box.className = 'note ng'; return null; }
+    const missing = [], differ = [];
+    for (const c of used) {
+      const p = joinPath(dir, c.name);
+      try {
+        const st = await desktop.fs.stat(p);
+        if (!st.isFile) missing.push(c.name); else if (st.size !== c.size) differ.push(c.name);
+      } catch (e) {
+        if (errCode(e) === 'EPERM') { box.textContent = explainDesktopError(e); box.className = 'note ng'; showPermissionHelp(e); return null; }
+        missing.push(c.name);
+      }
+    }
+    if (missing.length) {
+      box.textContent = `このフォルダに見つからない動画: ${missing.join('、')}`;
+      box.className = 'note ng';
+      return null;
+    }
+    box.textContent = `${used.length} 本の元動画がそろっています` + (differ.length ? `（${differ.join('、')} は追加したファイルとサイズが違います）` : '');
+    box.className = 'note ' + (differ.length ? 'ng' : 'ok');
+    saveDirectPrefs();
+    return { dir, used };
+  }
+  function defaultOutName() {
+    return `clipjoiner_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.mp4`;
+  }
+  async function runDirect() {
+    if (direct.running) return;
+    $('#ffResult').innerHTML = '';
+    $('#ffConfirm').hidden = true;
+    if (!pieces.length) buildPieces();
+    if (!pieces.length) { toast('クリップがありません'); return; }
+    const ffPath = await expandHome($('#ffPath').value.trim());
+    if (!ffPath || !(await checkFfmpeg())) { toast('ffmpeg の場所を確認してください'); return; }
+    const src = await checkSources();
+    if (!src) { if (!$('#srcDir').value.trim()) toast('元動画のあるフォルダを入力してください'); return; }
+    let out = (await expandHome($('#outPath').value.trim())) || joinPath(src.dir, defaultOutName());
+    if (!/\.[a-z0-9]{2,4}$/i.test(out)) out += '.mp4';
+    // 元動画を上書きしない
+    if (src.used.some((c) => joinPath(src.dir, c.name).toLowerCase() === out.toLowerCase())) { showMessage('出力ファイルが元動画と同じです。別の名前にしてください。'); return; }
+    // 既にあるファイルは、確認してから上書き
+    let exists = false;
+    try { exists = await desktop.fs.exists(out); } catch { /* 確認できなければ進む */ }
+    if (exists && !direct.confirmed) {
+      $('#ffConfirmMsg').textContent = `${out} は既にあります。上書きしますか？`;
+      $('#ffConfirm').hidden = false;
+      direct.pendingOut = out;
+      return;
+    }
+    direct.confirmed = false;
+    startDirect(ffPath, src.dir, out);
+  }
+  function startDirect(ffPath, dir, out) {
+    const args = ffmpegArgs({ resolve: (c) => joinPath(dir, c.name), output: out, progress: true });
+    const total = totalDur;
+    const log = $('#ffLog');
+    log.textContent = '';
+    log.classList.add('hidden');
+    $('#ffProgress').classList.remove('hidden');
+    $('#ffBar').style.width = '0%';
+    $('#ffStatus').textContent = '開始中…';
+    $('#ffRun').disabled = true;
+    const tail = [];
+    let buf = '';
+    const started = performance.now();
+    const proc = desktop.childProcess.spawn(ffPath, args, { cwd: dir });
+    direct.running = { proc, cancelled: false, out };
+    proc.stdout.on('data', (d) => {
+      buf += d;
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop();
+      for (const line of lines) {
+        const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
+        if (m && total > 0) {
+          const t = Number(m[1]) / 1e6;
+          const r = clamp(t / total, 0, 1);
+          $('#ffBar').style.width = (r * 100).toFixed(1) + '%';
+          const el2 = (performance.now() - started) / 1000;
+          const eta = r > 0.02 ? el2 / r - el2 : NaN;
+          $('#ffStatus').textContent = `書き出し中… ${fmt(t)} / ${fmt(total)}` + (isFinite(eta) ? `（残り約 ${Math.ceil(eta)} 秒）` : '');
+        }
+      }
+    });
+    proc.stderr.on('data', (d) => {
+      for (const line of String(d).split(/\r?\n/)) if (line.trim()) tail.push(line);
+      if (tail.length > 80) tail.splice(0, tail.length - 80);
+    });
+    const finish = (ok, msg) => {
+      const run = direct.running;
+      direct.running = null;
+      $('#ffRun').disabled = false;
+      $('#ffProgress').classList.add('hidden');
+      const box = $('#ffResult');
+      box.innerHTML = '';
+      if (ok) {
+        box.append(
+          el('p', { class: 'done' }, `書き出しました: ${out}`),
+          el('div', { class: 'row' },
+            el('button', { class: 'btn small', onclick: () => desktop.shell.showItemInFolder(out).catch((e) => toast(explainDesktopError(e))) }, 'フォルダで表示'),
+            el('button', { class: 'btn small', onclick: () => desktop.shell.openPath(out).catch((e) => toast(explainDesktopError(e))) }, '開く')),
+        );
+        toast('ffmpeg での書き出しが完了しました');
+      } else {
+        box.append(el('p', { class: 'note ng' }, run && run.cancelled ? '書き出しを中止しました（途中までのファイルが残っている場合があります）。' : msg));
+        if (tail.length) { log.textContent = tail.join('\n'); log.classList.remove('hidden'); log.scrollTop = log.scrollHeight; }
+      }
+    };
+    proc.on('error', (e) => { showPermissionHelp(e); finish(false, 'ffmpeg を起動できませんでした: ' + explainDesktopError(e)); });
+    proc.on('close', (code) => {
+      if (!direct.running) return;
+      if (code === 0 && !direct.running.cancelled) finish(true);
+      else finish(false, `ffmpeg がエラーで終了しました（終了コード ${code}）。下のログを確認してください。`);
+    });
+  }
+  function cancelDirect() {
+    const run = direct.running;
+    if (!run) return;
+    run.cancelled = true;
+    run.proc.kill().catch(() => {});
+  }
+  function drawAppIcon() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#15171c'; g.fillRect(0, 0, 256, 256);
+    // 3本のクリップが1本につながる絵
+    const cols = ['#4f8cff', '#ff9a3c', '#9b7bff'];
+    cols.forEach((col, i) => { g.fillStyle = col; g.beginPath(); g.roundRect(28 + i * 70, 70, 60, 70, 10); g.fill(); });
+    g.fillStyle = '#e6e8ee'; g.beginPath(); g.roundRect(28, 160, 200, 30, 8); g.fill();
+    g.fillStyle = '#15171c';
+    for (let x = 40; x < 220; x += 22) g.fillRect(x, 168, 10, 14);
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(112, 88); g.lineTo(112, 122); g.lineTo(140, 105); g.closePath(); g.fill();
+    return cv.toDataURL('image/png');
+  }
+  async function setupDirect() {
+    if (hosted) {
+      try { desktop = await window.claude.use('desktop'); } catch { desktop = null; }
+    }
+    if (desktop && desktop.childProcess && desktop.fs) {
+      $('#directUnavailable').hidden = true;
+      $('#directForm').hidden = false;
+      try { direct.platform = await desktop.os.platform(); } catch { /* 不明 */ }
+      const prefs = loadDirectPrefs();
+      if (prefs.ffPath) $('#ffPath').value = prefs.ffPath;
+      if (prefs.srcDir) $('#srcDir').value = prefs.srcDir;
+      if (desktop.app && desktop.app.dock) desktop.app.dock.setIcon(drawAppIcon()).catch(() => {});
+      return;
+    }
+    // ブラウザなど：インストールできるならボタンを出す
+    let st = 'unavailable';
+    try { st = desktop && desktop.install ? await desktop.install.state() : 'unavailable'; } catch { /* 出さない */ }
+    const btn = $('#installAppBtn');
+    if (st === 'available') {
+      btn.hidden = false;
+      $('#directUnavailableMsg').textContent = '画面左上の「アプリとしてインストール」でこのツールをインストールし、インストールしたアプリから開くと、ffmpeg で直接書き出せます。';
+      btn.onclick = () => desktop.install.request().then((r) => {
+        if (r === 'installed') toast('インストールしました。アプリとして開いてください');
+      }).catch(() => toast('インストールできませんでした'));
+    } else if (st === 'installed') {
+      $('#directUnavailableMsg').textContent = 'このツールはアプリとしてインストール済みです。インストールしたアプリから開くと、ffmpeg で直接書き出せます。';
+    }
+  }
+  $('#ffDetect').addEventListener('click', detectFfmpeg);
+  $('#ffCheck').addEventListener('click', checkFfmpeg);
+  $('#ffPath').addEventListener('change', () => { setVersion(''); saveDirectPrefs(); });
+  $('#srcDir').addEventListener('change', () => { if (desktop && desktop.fs) checkSources(); });
+  $('#ffRun').addEventListener('click', runDirect);
+  $('#ffCancel').addEventListener('click', cancelDirect);
+  $('#ffConfirmYes').addEventListener('click', () => { $('#ffConfirm').hidden = true; direct.confirmed = true; runDirect(); });
+  $('#ffConfirmNo').addEventListener('click', () => { $('#ffConfirm').hidden = true; direct.confirmed = false; });
+  setupDirect();
 
   // ドラッグ＆ドロップでファイル追加
   let dragDepth = 0;
@@ -1771,7 +2316,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
 
   // 起動
   syncSettingsUI();

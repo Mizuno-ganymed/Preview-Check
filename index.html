@@ -8,12 +8,11 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Clip Joiner <span class="sub">動画連結・タイミング編集</span></div>
+  <div class="brand">
+    <span>Clip Joiner <span class="sub">動画連結・タイミング編集</span></span>
+    <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（ffmpeg で直接書き出せるようになります）">アプリとしてインストール</button>
+  </div>
   <div class="top-actions">
-    <label class="btn primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
-      ＋ 動画を追加
-      <input type="file" id="fileInput" accept="video/*" multiple hidden>
-    </label>
     <button class="btn" id="undoBtn" title="元に戻す (Ctrl+z)">↶</button>
     <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+z)">↷</button>
     <span class="sep"></span>
@@ -30,7 +29,13 @@
 <main class="layout">
   <!-- 左: クリップ一覧 -->
   <aside class="panel clips-panel">
-    <div class="panel-title">クリップ <span id="clipCount" class="muted"></span></div>
+    <div class="panel-title">
+      <span>クリップ <span id="clipCount" class="muted"></span></span>
+      <label class="btn small primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
+        ＋ 動画を追加
+        <input type="file" id="fileInput" accept="video/*" multiple hidden>
+      </label>
+    </div>
     <ol id="clipList" class="clip-list"></ol>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
@@ -42,10 +47,9 @@
     <div class="mode-bar">
       <div class="seg-toggle" role="tablist">
         <button id="modeSource" class="active" title="選択中クリップの元動画を表示 (m で切替)">ソース</button>
-        <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">プログラム</button>
+        <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
-      <label class="chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
     </div>
     <div class="stage" id="stage">
       <canvas id="screen"></canvas>
@@ -53,16 +57,22 @@
       <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
     </div>
     <div class="transport">
-      <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
-      <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)">◀|</button>
-      <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
-      <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)">|▶</button>
-      <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
-      <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
-      <div class="spacer"></div>
-      <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
-      <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
-      <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
+      <div class="tp-left">
+        <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
+        <label class="chk guides-chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
+      </div>
+      <div class="tp-center">
+        <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
+        <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)">◀|</button>
+        <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
+        <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)">|▶</button>
+        <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
+      </div>
+      <div class="tp-right">
+        <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
+        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
+        <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
+      </div>
     </div>
   </section>
 
@@ -170,6 +180,13 @@
       <div class="group">
         <div class="group-title">ブラウザで書き出し</div>
         <div class="row">
+          <span class="lbl">方法</span>
+          <select id="exportMethod">
+            <option value="offline">コマ落ちなし（1コマずつ変換）</option>
+            <option value="realtime">実時間で録画</option>
+          </select>
+        </div>
+        <div class="row">
           <span class="lbl">画質</span>
           <select id="bitrate">
             <option value="4000000">標準 (4 Mbps)</option>
@@ -177,14 +194,48 @@
             <option value="16000000">最高 (16 Mbps)</option>
           </select>
         </div>
-        <label class="chk"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
+        <label class="chk" id="exportMonitorRow"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
         <button class="btn primary block" id="exportBtn">書き出し開始</button>
         <div class="progress hidden" id="exportProgress">
           <div class="bar"><div id="exportBar"></div></div>
           <div class="row"><span id="exportStatus" class="muted"></span><button class="btn small" id="exportCancel">中止</button></div>
         </div>
         <div id="exportResult"></div>
-        <p class="note">再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。形式はブラウザにより MP4 または WebM になります。</p>
+        <p class="note" id="exportNoteOffline">元動画のフレームを1枚ずつ変換して MP4 を作ります。コマ落ちや尺のずれは起きません。かかる時間はパソコンの速さ次第です（多くは実時間より速く終わります）。Chrome / Edge 向けです。</p>
+        <p class="note" id="exportNoteRealtime" hidden>再生しながら実時間で録画します（完成尺と同じ時間がかかります）。書き出し中はこのタブを前面に表示したままにしてください。重い動画やクリップの切り替わりで、コマ落ちや尺のずれが起きることがあります。形式はブラウザにより MP4 または WebM になります。</p>
+      </div>
+
+      <div class="group" id="directGroup">
+        <div class="group-title">ffmpeg で直接書き出し（高画質）</div>
+        <div id="directUnavailable">
+          <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
+        </div>
+        <div id="directForm" hidden>
+          <label class="field-label" for="ffPath">ffmpeg の場所</label>
+          <input type="text" id="ffPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: /opt/homebrew/bin/ffmpeg　C:\ffmpeg\bin\ffmpeg.exe">
+          <div class="row">
+            <button class="btn small" id="ffDetect">自動で探す</button>
+            <button class="btn small" id="ffCheck">確認</button>
+            <span id="ffVersion" class="muted path-status"></span>
+          </div>
+          <label class="field-label" for="srcDir">元動画のあるフォルダ</label>
+          <input type="text" id="srcDir" class="path" spellcheck="false" autocomplete="off" placeholder="例: ~/Movies/素材　D:\素材">
+          <div id="srcCheck" class="note"></div>
+          <label class="field-label" for="outPath">出力ファイル（空欄なら元動画のフォルダに作成）</label>
+          <input type="text" id="outPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: ~/Movies/完成.mp4">
+          <button class="btn primary block" id="ffRun">ffmpeg で書き出す</button>
+          <div class="confirm-box" id="ffConfirm" hidden>
+            <p id="ffConfirmMsg"></p>
+            <div class="row"><button class="btn small danger" id="ffConfirmYes">上書きして書き出す</button><button class="btn small" id="ffConfirmNo">やめる</button></div>
+          </div>
+          <div class="progress hidden" id="ffProgress">
+            <div class="bar"><div id="ffBar"></div></div>
+            <div class="row"><span id="ffStatus" class="muted"></span><button class="btn small" id="ffCancel">中止</button></div>
+          </div>
+          <div id="ffResult"></div>
+          <pre id="ffLog" class="code hidden"></pre>
+          <p class="note">指定した ffmpeg を、このパソコン上で直接実行します（最初の1回は、プログラムの実行とファイルの読み書きの許可を求められます）。元動画は、追加したときと同じファイル名でフォルダから読み込みます。</p>
+        </div>
       </div>
 
       <div class="group">
@@ -228,7 +279,7 @@
     </div>
     <div class="tl-block">
       <div class="tl-head">
-        <span class="tl-title">プログラム</span>
+        <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
         <span class="tl-legend">
           区間の右端をドラッグすると、その区間の長さ（＝速度）を伸び縮みできます
@@ -248,8 +299,9 @@
   <h3>キーボードショートカット</h3>
   <table class="keys">
     <tr><td><kbd>Space</kbd></td><td>再生 / 停止</td></tr>
-    <tr><td><kbd>m</kbd></td><td>ソース / プログラム 表示切替</td></tr>
+    <tr><td><kbd>m</kbd></td><td>ソース / 全体 表示切替</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1フレーム移動（<kbd>Shift</kbd> で1秒）</td></tr>
+    <tr><td>プレビュー画面を左右にドラッグ</td><td>0.5秒単位でスクラブ（右へ進む / 左へ戻る）</td></tr>
     <tr><td>マウスホイール</td><td>プレビュー画面やタイムラインの上で回すと 1フレーム進む（下）/ 戻る（上）（<kbd>Shift</kbd> で1秒）</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭 / 末尾へ</td></tr>
     <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
@@ -265,11 +317,15 @@
     <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
     <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
     <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに速度（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
-    <li>プログラム表示で完成形を確認し、「書き出し」タブから出力します。</li>
+    <li>全体表示で完成形を確認し、「書き出し」タブから出力します。</li>
   </ol>
   <form method="dialog"><button class="btn primary">閉じる</button></form>
 </dialog>
 
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<script src="vendor/mp4box.all.min.js"></script>
+<script src="vendor/mp4-muxer.js"></script>
+<script src="webcodecs-export.js"></script>
 <script src="guides.js"></script>
 <script src="app.js"></script>
 </body>
