@@ -93,7 +93,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item .meta { min-width: 0; }
 .clip-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .clip-item .dur { color: var(--muted); font-size: 11px; }
-.clip-item .acts { position: absolute; right: 4px; top: 3px; display: none; gap: 3px; z-index: 2; }
+.clip-item .acts { position: absolute; right: 4px; top: 3px; display: none; flex-direction: column; align-items: flex-end; gap: 3px; z-index: 2; }
+.clip-item .acts-row { display: flex; gap: 3px; }
 .clip-item:hover .acts { display: flex; }
 .clip-item .acts button {
   border: 1px solid #4a5164; background: #2a2f3a; border-radius: 7px; padding: 0 5px; min-width: 30px;
@@ -400,3 +401,8 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .prefs-sec input:disabled, .prefs-sec button:disabled { opacity: .45; cursor: default; }
 .ff-current { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ff-current .path-status { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+/* 2段のボタンが収まる高さ */
+.clip-item { min-height: 68px; }
+.clip-item .acts button.on { background: #2b4f99; border-color: #6ea0ff; color: #fff; }
+.clip-item .badge-flip { display: inline-block; font-size: 11px; line-height: 14px; margin-left: 4px; padding: 0 4px; border-radius: 4px; border: 1px solid #6ea0ff; color: #9cc0ff; vertical-align: 1px; }

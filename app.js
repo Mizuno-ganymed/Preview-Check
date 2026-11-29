@@ -151,6 +151,7 @@
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
+      flipH: false, flipV: false, // 左右反転・上下反転
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
       hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
@@ -325,12 +326,21 @@
     octx.restore();
   }
 
-  function drawImageFit(img, vw, vh) {
+  function drawImageFit(img, vw, vh, clip) {
     const W = screen.width, H = screen.height;
     const scale = settings.fit === 'cover' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
     const dw = vw * scale, dh = vh * scale;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
+    if (clip && (clip.flipH || clip.flipV)) {
+      // クリップごとの左右反転・上下反転
+      sctx.save();
+      sctx.translate(W / 2, H / 2);
+      sctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1);
+      sctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      sctx.restore();
+      return;
+    }
     sctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
   }
   function drawFrame(video) {
@@ -345,11 +355,11 @@
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
         const bmp = scrubBitmap(c, target);
-        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height); drawOverlays(); drawAnnotations(); return; }
+        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height, c); drawOverlays(); drawAnnotations(); return; }
       }
     }
     if (!ready) { if (anno.dirty) drawAnnotations(); return; }
-    drawImageFit(video, video.videoWidth, video.videoHeight);
+    drawImageFit(video, video.videoWidth, video.videoHeight, c);
     drawOverlays();
     drawAnnotations();
   }
@@ -485,7 +495,7 @@
     if (!O) return;
     if (settings.pip && state.mode === 'program' && pipClip) {
       const [img, iw, ih] = pipImage(pipClip);
-      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ');
+      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV);
     }
     if (settings.badge) {
       const t = currentBadgeText();
@@ -670,6 +680,18 @@
       : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '「書き出し」タブで完成動画の音声offが設定されています')
       : '音声が入ります';
     return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
+  }
+  // クリップごとの左右反転・上下反転
+  function toggleFlip(c, key) {
+    commit();
+    c[key] = !c[key];
+    toast(`${c.name}：${key === 'flipH' ? '左右反転' : '上下反転'}${c[key] ? 'オン' : 'オフ'}`);
+    refreshAll();
+    if (activeVideo) drawFrame(activeVideo);
+  }
+  function flipCss(c) {
+    if (!c.flipH && !c.flipV) return '';
+    return `transform:scale(${c.flipH ? -1 : 1},${c.flipV ? -1 : 1});`;
   }
   function toggleClipAudio(c) {
     commit();
@@ -898,7 +920,7 @@
       order: clips.map((c) => c.id),
       clips: clips.map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
-        muted: c.muted, volume: c.volume, keys: c.keys.map((k) => ({ ...k })),
+        muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map((k) => ({ ...k })),
       })),
     });
   }
@@ -907,7 +929,7 @@
     for (const d of s.clips) {
       const c = clipById.get(d.id);
       if (!c) continue;
-      Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, keys: d.keys });
+      Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, flipH: !!d.flipH, flipV: !!d.flipV, keys: d.keys });
       updateClipGain(c);
     }
     clips = s.order.map((id) => clipById.get(id)).filter(Boolean);
@@ -1296,7 +1318,7 @@
     const c = createClip(src.file);
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
-      muted: src.muted, volume: src.volume, keys: src.keys.map((k) => ({ ...k, id: uid() })),
+      muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
@@ -1324,23 +1346,29 @@
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
       const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : ''), draggable: 'true', 'data-id': c.id },
         el('div', { class: 'idx', title: 'ドラッグで並べ替え' }, String(i + 1)),
-        el('div', { class: 'thumb', style: c.thumb ? `background-image:url(${c.thumb})` : '' },
+        el('div', { class: 'thumb', style: (c.thumb ? `background-image:url(${c.thumb});` : '') + flipCss(c) },
           el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
             el('i', { style: `width:${c.scrub ? (c.scrub.progress * 100).toFixed(0) : 0}%` }))),
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : c.failed ? '読み込めません' : '読み込み中…',
-            audioBadge(c)),
+            audioBadge(c),
+            c.flipH ? el('span', { class: 'badge-flip', title: '左右反転' }, '⇋') : null,
+            c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null),
         ),
         el('div', { class: 'acts' },
-          el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
-          el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
-          c.hasAudio === false
-            ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
-            : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
-          el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
-          el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕'),
+          el('div', { class: 'acts-row' },
+            el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
+            el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
+            el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
+            el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕')),
+          el('div', { class: 'acts-row' },
+            el('button', { class: c.flipH ? 'on' : '', title: c.flipH ? '左右反転を戻す' : '左右反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipH'); } }, '⇋'),
+            el('button', { class: c.flipV ? 'on' : '', title: c.flipV ? '上下反転を戻す' : '上下反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipV'); } }, '⇅'),
+            c.hasAudio === false
+              ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
+              : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪')),
         ),
       );
       li.addEventListener('click', () => {
@@ -1512,6 +1540,12 @@
     vol.addEventListener('input', () => { c.volume = +vol.value; updateClipGain(c); });
     vol.addEventListener('change', () => { refreshAll(); });
     box.append(el('div', { class: 'group' },
+      el('div', { class: 'group-title' }, '向き'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: () => toggleFlip(c, 'flipH') }), '左右反転'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipV, onchange: () => toggleFlip(c, 'flipV') }), '上下反転'),
+      el('p', { class: 'note' }, 'プレビューと書き出し（ブラウザ・ffmpeg）の両方に反映されます。クリップ一覧のボタン（⇋ ⇅）でも切り替えられます。'),
+    ));
+    box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '音声'),
       c.hasAudio === false ? el('p', { class: 'note' }, 'この動画には音声が入っていません（音声none）。完成動画のこの部分は無音になります。') : null,
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, disabled: c.hasAudio === false, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声off'),
@@ -1569,6 +1603,7 @@
       film.innerHTML = '';
       for (const u of c.thumbs) film.append(el('div', { style: `background-image:url(${u})` }));
     }
+    for (const d of film.children) d.style.transform = flipCss(c).replace(/^transform:|;$/g, '') || '';
     $('#shadeL').style.width = pct(c.in, d);
     $('#shadeR').style.width = pct(d - c.out, d);
     const hi = $('#handleIn'), ho = $('#handleOut');
@@ -2243,12 +2278,13 @@
       const c = p.clip;
       const file = resolve(c);
       const D = ffNum(p.outDur);
+      const flip = (c.flipH ? 'hflip,' : '') + (c.flipV ? 'vflip,' : ''); // 左右反転・上下反転
       const useAudio = withAudio && clipAudible(c);
       const silence = `aevalsrc=0:c=stereo:s=48000:d=${D},${aFmt}[a${k}]`;
       const vOut = ov ? `b${k}` : `v${k}`;
       if (p.type === 'play') {
         const i = input('-ss', ffNum(p.srcStart), '-t', ffNum(p.srcEnd - p.srcStart), '-i', file);
-        filters.push(`[${i}:v]setpts=(PTS-STARTPTS-0.0005/TB)/${ffNum(p.speed)},${post},trim=duration=${D}[${vOut}]`);
+        filters.push(`[${i}:v]${flip}setpts=(PTS-STARTPTS-0.0005/TB)/${ffNum(p.speed)},${post},trim=duration=${D}[${vOut}]`);
         if (useAudio) {
           const at = atempoChain(p.speed);
           filters.push(`[${i}:a]asetpts=PTS-STARTPTS${at ? ',' + at : ''},${aFmt},apad,atrim=duration=${D}[a${k}]`);
@@ -2258,7 +2294,7 @@
         const t0 = Math.max(0, p.src - 0.5);
         // src ちょうどのフレームまで読む（ブラウザの書き出しと同じフレームで止める）
         const i = input('-ss', ffNum(t0), '-t', ffNum(p.src - t0 + 0.001), '-i', file);
-        filters.push(`[${i}:v]reverse,trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${D},${post},trim=duration=${D}[${vOut}]`);
+        filters.push(`[${i}:v]reverse,trim=end_frame=1,${flip}setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${D},${post},trim=duration=${D}[${vOut}]`);
         if (withAudio) filters.push(silence);
       }
       if (ov) {
@@ -2271,13 +2307,13 @@
           const avail = Math.min(c.out, ps + p.outDur) - ps;
           if (avail > 1.5 / fps) {
             const i = input('-ss', ffNum(ps), '-t', ffNum(avail), '-i', file);
-            filters.push(`[${i}:v]setpts=PTS-STARTPTS-0.0005/TB,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D},setpts=PTS-STARTPTS[p${k}]`);
+            filters.push(`[${i}:v]${flip}setpts=PTS-STARTPTS-0.0005/TB,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D},setpts=PTS-STARTPTS[p${k}]`);
           } else {
             // 元の速さだとクリップの終わりを過ぎている：最後のフレームで止める
             // アウト点より前の最後のフレーム
             const t0 = Math.max(0, c.out - 0.5);
             const i = input('-ss', ffNum(t0), '-t', ffNum(c.out - t0), '-i', file);
-            filters.push(`[${i}:v]reverse,trim=end_frame=1,setpts=PTS-STARTPTS,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D}[p${k}]`);
+            filters.push(`[${i}:v]reverse,trim=end_frame=1,${flip}setpts=PTS-STARTPTS,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D}[p${k}]`);
           }
           const fi = input('-loop', '1', '-t', D, '-i', overlayPath(g.name));
           filters.push(`[${cur}][p${k}]overlay=${g.x}:${g.y}[q${k}]`);
@@ -2323,7 +2359,7 @@
       settings: { ...settings }, guides: { ...guides },
       clips: clips.map((c) => ({
         name: c.name, size: c.size, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
-        muted: c.muted, volume: c.volume, keys: c.keys.map(({ t, speed, hold }) => ({ t, speed, hold })),
+        muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map(({ t, speed, hold }) => ({ t, speed, hold })),
       })),
     };
   }
@@ -2331,7 +2367,7 @@
     Object.assign(c, {
       in: clamp(d.in ?? 0, 0, c.duration || 1e9), out: clamp(d.out ?? c.duration, 0, c.duration || 1e9),
       startSpeed: d.startSpeed ?? 1, holdStart: d.holdStart ?? 0, holdEnd: d.holdEnd ?? 0,
-      muted: !!d.muted, volume: d.volume ?? 1,
+      muted: !!d.muted, volume: d.volume ?? 1, flipH: !!d.flipH, flipV: !!d.flipV,
       keys: (d.keys || []).map((k) => ({ id: uid(), t: k.t, speed: k.speed ?? 1, hold: k.hold ?? 0 })),
     });
     if (c.out <= c.in) c.out = c.duration;
