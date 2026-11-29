@@ -1,4 +1,4 @@
-/* Clip Joiner — 複数動画の連結・トリム・キー区間のタイミング編集・構図ガイド */
+/* checkEditor — 複数動画の連結・トリム・キー区間のタイミング編集・構図ガイド */
 (() => {
   'use strict';
 
@@ -111,7 +111,23 @@
   // 状態
   // ====================================================================
   /** @type {Clip[]} 並び順どおりのクリップ */
-  let clips = [];
+  /*
+   * 全体タイムラインは A・B・C の3本（トラック）。それぞれに別々のクリップを並べ、重ねて表示する。
+   *   clips      : いま編集中のトラック（activeTrack）のクリップ。クリップ一覧・ソース表示・編集はこれを使う
+   *   stackOrder : 重ねる順番（下から上）
+   *   トラックごと: 表示 / 非表示、不透明度、音声 off、マスク（手描きの範囲。反転・ぼかし）
+   *   再生中の状態: pieces（区間）, total（長さ）, idx（再生位置の区間）, video（映している動画）
+   */
+  const TRACK_IDS = ['A', 'B', 'C'];
+  const newMask = () => ({ on: false, invert: false, feather: 0, pts: [] });
+  const tracks = TRACK_IDS.map((id) => ({ id, clips: [], visible: true, opacity: 1, muted: false, mask: newMask(), pieces: [], total: 0, idx: -1, video: null, holdWallStart: 0 }));
+  let stackOrder = TRACK_IDS.slice();
+  let activeTid = 'A';
+  const trackById = (id) => tracks.find((t) => t.id === id);
+  const activeTrack = () => trackById(activeTid);
+  const allClips = () => tracks.flatMap((t) => t.clips);
+  const trackOf = (c) => (c && trackById(c.track)) || activeTrack();
+  let clips = tracks[0].clips;
   /** id → Clip（削除後も undo 用に保持） */
   const clipById = new Map();
 
@@ -168,6 +184,7 @@
       muted: false, volume: 1,
       flipH: false, flipV: false, // 左右反転・上下反転
       tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
+      track: activeTid,          // 入っているトラック（A / B / C）
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
       hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
@@ -267,6 +284,7 @@
   const tfDefault = () => ({ x: 0, y: 0, s: 1, r: 0 });
   const tfPick = (k) => ({ x: k.x, y: k.y, s: k.s, r: k.r });
   const tfTool = { on: false, sig: '' }; // プレビューをドラッグして動かすツール
+  const maskTool = { on: false, sig: '', drawing: null }; // トラックのマスク（手描きの範囲）を描くツール
   let tfVersion = 0;                      // 動きを変えるたびに増やす（表示の更新用）
   function tfSorted(c) { return c.tfKeys.slice().sort((a, b) => a.t - b.t); }
   // 0→1 の補間カーブ。a, b は始点・終点での傾き（1 = 直線のまま、0 = なめらかに止まる）
@@ -299,10 +317,21 @@
   let pieces = [];
   let totalDur = 0;
 
+  // 各トラックの区間を作る。pieces は編集中のトラックのもの、totalDur は一番長いトラックの長さ
   function buildPieces() {
-    pieces = [];
+    for (const tr of tracks) buildTrackPieces(tr);
+    pieces = activeTrack().pieces;
+    totalDur = Math.max(0, ...tracks.map((tr) => tr.total));
+  }
+  // 再生・書き出しの終わり（表示しているトラックのうち一番長いもの）
+  function playEnd() {
+    const vis = tracks.filter((tr) => tr.visible && tr.total > 0);
+    return vis.length ? Math.max(...vis.map((tr) => tr.total)) : totalDur;
+  }
+  function buildTrackPieces(tr) {
+    const pieces = [];
     let t = 0;
-    for (const c of clips) {
+    for (const c of tr.clips) {
       if (!c.ready) continue;
       const push = (p) => { p.clip = c; p.outStart = t; pieces.push(p); t += p.outDur; };
       if (c.holdStart > 0) push({ type: 'hold', src: c.in, outDur: c.holdStart, holdKind: 'start' });
@@ -313,7 +342,16 @@
       }
       if (c.holdEnd > 0) push({ type: 'hold', src: Math.max(c.in, c.out - 0.001), outDur: c.holdEnd, holdKind: 'end' });
     }
-    totalDur = t;
+    tr.pieces = pieces;
+    tr.total = t;
+  }
+  // トラックの、時刻 t の区間（終わったトラックは -1。全体の最後の瞬間だけは最後の区間）
+  function trackPieceAt(tr, t) {
+    const ps = tr.pieces;
+    if (!ps.length) return -1;
+    if (t >= tr.total - EPS) return tr.total >= totalDur - EPS ? ps.length - 1 : -1;
+    for (let i = 0; i < ps.length; i++) if (t < ps[i].outStart + ps[i].outDur - EPS) return i;
+    return ps.length - 1;
   }
   function pieceIndexAt(t) {
     if (!pieces.length) return -1;
@@ -324,7 +362,7 @@
   }
   // クリップが全体の中で始まる時刻（全体に入っていなければ null）
   function clipStartOut(c) {
-    const p = pieces.find((q) => q.clip === c);
+    const p = trackOf(c).pieces.find((q) => q.clip === c);
     return p ? p.outStart : null;
   }
   function srcTimeInPiece(p, t) {
@@ -343,7 +381,7 @@
 
   function outputSize() {
     if (settings.res === 'auto') {
-      const c = clips.find((x) => x.ready);
+      const c = allClips().find((x) => x.ready); // A → B → C の順で最初のクリップ
       if (c && c.width && c.height) return [c.width & ~1, c.height & ~1];
       return [1920, 1080];
     }
@@ -390,6 +428,7 @@
       octx.restore();
     }
     if (tfTool.on) drawTfBox(dpr);
+    if (maskTool.on) drawMaskOutline(dpr);
   }
   // 動きツールで動かすクリップ（再生位置のクリップ）と、その頭からの時間
   function tfToolTarget() {
@@ -443,6 +482,49 @@
     // 左右反転・上下反転と動きは、書き出しと同じ描き方（webcodecs-export.js の drawLayer）
     window.ClipJoinerOverlay.drawLayer(sctx, W, H, img, vw, vh, 0, settings.fit, !!(clip && clip.flipH), !!(clip && clip.flipV), tf);
   }
+  // 動画の、いま表示できる画像（シーク中は作り置き）。まだ何もなければ null
+  function frameImage(video) {
+    const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
+    if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
+    const c = video._clip;
+    if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
+      const target = vTime(video);
+      const shown = video._shownTime != null ? video._shownTime : -1;
+      if (Math.abs(target - shown) > c.scrub.interval / 2) {
+        const bmp = scrubBitmap(c, target);
+        if (bmp) return [bmp, c.width || bmp.width, c.height || bmp.height];
+      }
+    }
+    return ready ? [video, video.videoWidth, video.videoHeight] : null;
+  }
+  let layerCv = null;
+  function layerCanvas() {
+    if (!layerCv) layerCv = document.createElement('canvas');
+    if (layerCv.width !== screen.width || layerCv.height !== screen.height) { layerCv.width = screen.width; layerCv.height = screen.height; }
+    return layerCv;
+  }
+  // 全体表示：表示しているトラックを下から順に重ねる（不透明度・マスク）
+  function drawComposite() {
+    const W = screen.width, H = screen.height;
+    const layers = [];
+    for (const id of stackOrder) {
+      const tr = trackById(id);
+      if (!tr.visible || !tr.video || tr.idx < 0) continue;
+      const f = frameImage(tr.video);
+      if (!f) { if (anno.dirty) drawAnnotations(); return; } // 届くまで前の絵のまま
+      layers.push([tr, tr.video._clip, f]);
+    }
+    sctx.fillStyle = '#000';
+    sctx.fillRect(0, 0, W, H);
+    const O = window.ClipJoinerOverlay;
+    for (const [tr, c, [img, w, h]] of layers) {
+      const st = clipStartOut(c);
+      const tf = st == null ? null : tfForDraw(c, state.progT - st);
+      O.compositeLayer(sctx, layerCanvas(), W, H, (g) => O.drawLayer(g, W, H, img, w, h, 0, settings.fit, !!c.flipH, !!c.flipV, tf), tr.opacity, tr.mask);
+    }
+    drawOverlays();
+    drawAnnotations();
+  }
   function drawFrame(video) {
     if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height); return; }
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
@@ -486,7 +568,7 @@
       }
     } else stallSince = 0;
     if (loading) msgs.push('読み込み中…');
-    const building = clips.filter((x) => x.scrub && !x.scrub.done);
+    const building = allClips().filter((x) => x.scrub && !x.scrub.done);
     if (building.length) {
       const total = building.reduce((a, x) => a + x.scrub.n, 0);
       const done = building.reduce((a, x) => a + x.scrub.count, 0);
@@ -672,6 +754,7 @@
   }
   function setPencil(on) {
     if (on && tfTool.on) setTfTool(false, true);
+    if (on && maskTool.on) setMaskTool(false, true);
     anno.on = on;
     $('#pencilBtn').classList.toggle('on', on);
     $('#pencilTools').hidden = !on;
@@ -762,17 +845,19 @@
       updateClipGain(c);
     } catch (e) { console.warn('audio attach failed', e); }
   }
+  // トラックを非表示・音声off にしたときは、そのトラックの音も出さない
+  const trackSilent = (c) => { const tr = trackOf(c); return tr.muted || !tr.visible; };
   function updateClipGain(c) {
-    const off = c.muted || settings.noAudio;
+    const off = c.muted || settings.noAudio || trackSilent(c);
     if (c.audio) c.audio.gain.gain.value = off ? 0 : c.volume;
     else { c.video.muted = off; c.video.volume = clamp(c.volume, 0, 1); }
   }
   // 書き出しに音声トラックを入れるか（全削除の設定、または全クリップの音声を削除済みなら入れない）
   function clipAudible(c) {
-    return !c.muted && c.hasAudio !== false;
+    return !c.muted && c.hasAudio !== false && !trackSilent(c);
   }
   function outputHasAudio() {
-    return !settings.noAudio && clips.some((c) => c.ready && clipAudible(c));
+    return !settings.noAudio && allClips().some((c) => c.ready && clipAudible(c));
   }
   // クリップ一覧の音声表示：音声on / 音声off / 音声none（音声トラックなし）
   function audioBadge(c) {
@@ -838,7 +923,7 @@
   function selectedClip() { return clipById.get(state.selectedId) && clips.includes(clipById.get(state.selectedId)) ? clipById.get(state.selectedId) : null; }
 
   function pauseAllExcept(v) {
-    for (const c of clips) if (c.video !== v && !c.video.paused) c.video.pause();
+    for (const c of allClips()) if (c.video !== v && !c.video.paused) c.video.pause();
   }
 
   // 「実時間で録画」中か（録画中は再生・スクラブの操作がそのまま録画される）
@@ -853,6 +938,7 @@
     if (mode !== 'program' && blockedWhileRec()) return;
     stop();
     if (mode !== 'program' && tfTool.on) setTfTool(false, true); // 動きツールは全体表示だけ
+    if (mode !== 'program' && maskTool.on) setMaskTool(false, true);
     state.mode = mode;
     $('#modeSource').classList.toggle('active', mode === 'source');
     $('#modeProgram').classList.toggle('active', mode === 'program');
@@ -885,32 +971,39 @@
     } else {
       buildPieces();
       if (!pieces.length) {
-        if (clips.length) { state.pendingPlay = true; $('#playBtn').textContent = '❚❚'; }
+        if (allClips().length) { state.pendingPlay = true; $('#playBtn').textContent = '❚❚'; }
         return;
       }
-      if (state.progT >= totalDur - 0.02) state.progT = 0;
+      if (state.progT >= playEnd() - 0.02) state.progT = 0;
       state.playing = true;
-      enterPiece(pieceIndexAt(state.progT), state.progT, true);
+      state.lastTick = 0;
+      seekProgram(state.progT);
     }
     $('#playBtn').textContent = '❚❚';
   }
   function stop() {
     state.playing = false;
     state.pendingPlay = false;
-    for (const c of clips) if (!c.video.paused) c.video.pause();
+    for (const c of allClips()) if (!c.video.paused) c.video.pause();
     $('#playBtn').textContent = '▶';
   }
   function togglePlay() { if (state.exporting && state.exporting.offline) return; state.playing ? stop() : play(); }
 
-  function enterPiece(i, t, forceSeek) {
-    const p = pieces[i];
+  /*
+   * 全体表示の再生（トラックが複数あるとき）
+   *   先導するトラック（lead）を1本決め、その動画の進み方で全体の時刻 progT を進める（1本のときと同じ動き）。
+   *   ほかのトラックの動画は progT に合わせて再生し、ずれたら速さを少し変えて追いつかせる（大きくずれたらシーク）。
+   *   表示しているトラックがどれも区間を持たない時刻は、時計で進める。
+   */
+  let leadTid = null;
+  function enterTrackPiece(tr, i, t, forceSeek) {
+    const p = tr.pieces[i];
     if (!p) return;
-    const prev = pieces[state.pieceIdx];
-    state.pieceIdx = i;
+    const prev = tr.video ? tr.pieces[tr.idx] : null;
+    tr.idx = i;
     const v = p.clip.video;
-    if (activeVideo && activeVideo !== v) activeVideo.pause();
-    activeVideo = v;
-    pauseAllExcept(v);
+    if (tr.video && tr.video !== v) tr.video.pause();
+    tr.video = v;
     const src = srcTimeInPiece(p, t);
     if (p.type === 'play') {
       const contiguous = prev && !forceSeek && prev.clip === p.clip && prev.type === 'play' &&
@@ -921,50 +1014,114 @@
     } else {
       if (!v.paused) v.pause();
       if (Math.abs(vTime(v) - src) > 0.001) requestSeek(v, src);
-      state.holdWallStart = performance.now() - (t - p.outStart) * 1000;
+      tr.holdWallStart = performance.now() - (t - p.outStart) * 1000;
     }
-    state.progT = t;
     // 次のクリップを先読みシーク
-    const next = pieces.slice(i + 1).find((q) => q.clip !== p.clip);
+    const next = tr.pieces.slice(i + 1).find((q) => q.clip !== p.clip);
     if (next && next.clip.video.paused) {
       const ns = next.type === 'play' ? next.srcStart : next.src;
       if (Math.abs(vTime(next.clip.video) - ns) > 0.02) requestSeek(next.clip.video, ns);
     }
   }
+  function releaseTrack(tr) {
+    if (tr.video && !tr.video.paused) tr.video.pause();
+    tr.video = null;
+    tr.idx = -1;
+  }
+  // どのトラックでも映していない動画を止める
+  function pauseUnused() {
+    const used = new Set(tracks.map((tr) => tr.video).filter(Boolean));
+    for (const c of allClips()) if (!used.has(c.video) && !c.video.paused) c.video.pause();
+  }
+  const runningTrack = (tr) => tr && tr.visible && tr.video && tr.idx >= 0 && tr.pieces[tr.idx];
+  // 先導するトラック：いまの先導 → 編集中のトラック → 上に重なっているトラックの順
+  function currentLead() {
+    const cur = trackById(leadTid);
+    if (runningTrack(cur)) return cur;
+    if (runningTrack(activeTrack())) return activeTrack();
+    for (let k = stackOrder.length - 1; k >= 0; k--) { const tr = trackById(stackOrder[k]); if (runningTrack(tr)) return tr; }
+    return null;
+  }
+  // 先導しないトラックを progT に合わせる
+  function syncTrack(tr, t) {
+    if (!tr.visible) { releaseTrack(tr); return; }
+    const i = trackPieceAt(tr, t);
+    if (i < 0) { releaseTrack(tr); return; }
+    if (i !== tr.idx || !tr.video) { enterTrackPiece(tr, i, t, !(tr.video && i === tr.idx + 1)); return; }
+    const p = tr.pieces[i], v = p.clip.video;
+    const src = srcTimeInPiece(p, t);
+    if (!state.playing || p.type === 'hold') {
+      if (!v.paused) v.pause();
+      if (Math.abs(vTime(v) - src) > 0.001) requestSeek(v, src);
+      return;
+    }
+    const rate = clamp(p.speed, 0.0625, 16);
+    if (v.paused) {
+      if (Math.abs(vTime(v) - src) > 0.03) requestSeek(v, src);
+      v.playbackRate = rate;
+      v.play().catch(() => {});
+      return;
+    }
+    if (v.seeking || v._seekTarget != null) return;
+    const drift = src - v.currentTime;
+    if (Math.abs(drift) > Math.max(0.3, rate * 0.2)) requestSeek(v, src);
+    else v.playbackRate = Math.abs(drift) < 0.02 ? rate : clamp(rate * (1 + drift * 2), Math.max(0.0625, rate * 0.7), Math.min(16, rate * 1.4));
+  }
+  function afterTracksMoved() {
+    state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
+    const lead = currentLead();
+    leadTid = lead ? lead.id : null;
+    activeVideo = lead ? lead.video : null;
+    pauseUnused();
+  }
 
   function tickProgram(now) {
-    const p = pieces[state.pieceIdx];
-    if (!p) { stop(); return; }
-    const v = p.clip.video;
-    let done = false;
-    if (p.type === 'play') {
-      if (!v.seeking) {
-        const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
-        state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
-      }
-      if (v.currentTime >= p.srcEnd - 0.008 || v.ended) done = true;
-    } else {
-      state.progT = p.outStart + (now - state.holdWallStart) / 1000;
-      if (state.progT >= p.outStart + p.outDur) done = true;
-    }
-    if (done) {
-      if (state.pieceIdx + 1 < pieces.length) {
-        enterPiece(state.pieceIdx + 1, pieces[state.pieceIdx + 1].outStart, false);
+    const dt = state.lastTick ? Math.min(0.1, (now - state.lastTick) / 1000) : 0;
+    state.lastTick = now;
+    const end = playEnd();
+    const lead = currentLead();
+    if (lead) {
+      leadTid = lead.id;
+      const p = lead.pieces[lead.idx];
+      const v = p.clip.video;
+      let done = false;
+      if (p.type === 'play') {
+        if (!v.seeking) {
+          const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
+          state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
+        }
+        if (v.currentTime >= p.srcEnd - 0.008 || v.ended) done = true;
       } else {
-        state.progT = totalDur;
-        stop();
-        if (liveRec() && $('#recAutoStop').checked) finishExport();
+        state.progT = p.outStart + (now - lead.holdWallStart) / 1000;
+        if (state.progT >= p.outStart + p.outDur) done = true;
       }
+      if (done) {
+        if (lead.idx + 1 < lead.pieces.length) enterTrackPiece(lead, lead.idx + 1, lead.pieces[lead.idx + 1].outStart, false);
+        else { state.progT = Math.max(state.progT, lead.total); releaseTrack(lead); leadTid = null; }
+      }
+    } else {
+      // 映しているトラックがない時刻：時計で進める
+      state.progT += dt;
     }
+    if (state.progT >= end - 1e-6) {
+      state.progT = end;
+      stop();
+      if (liveRec() && $('#recAutoStop').checked) finishExport();
+    }
+    for (const tr of tracks) if (tr.id !== leadTid) syncTrack(tr, state.progT);
+    afterTracksMoved();
   }
 
   function seekProgram(t) {
     buildPieces();
     state.progT = clamp(t, 0, totalDur);
-    const i = pieceIndexAt(state.progT);
-    if (i < 0) { activeVideo = null; return; }
-    state.pieceIdx = i;
-    enterPiece(i, state.progT, true);
+    leadTid = null;
+    for (const tr of tracks) {
+      const i = tr.visible ? trackPieceAt(tr, state.progT) : -1;
+      if (i < 0) releaseTrack(tr);
+      else enterTrackPiece(tr, i, state.progT, true);
+    }
+    afterTracksMoved();
   }
   function seekSource(t) {
     const c = selectedClip();
@@ -1002,7 +1159,7 @@
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
       updatePip();
-      drawFrame(activeVideo);
+      drawComposite();
     } else {
       const c = selectedClip();
       activeVideo = c ? c.video : null;
@@ -1029,8 +1186,10 @@
   const undoStack = [], redoStack = [];
   function snapshot() {
     return JSON.stringify({
-      order: clips.map((c) => c.id),
-      clips: clips.map((c) => ({
+      active: activeTid,
+      stack: stackOrder.slice(),
+      tracks: tracks.map((tr) => ({ id: tr.id, order: tr.clips.map((c) => c.id), visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: tr.mask })),
+      clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
         muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map((k) => ({ ...k })),
         tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })),
@@ -1047,7 +1206,15 @@
       c.tfKeys = d.tfKeys || [];
       updateClipGain(c);
     }
-    clips = s.order.map((id) => clipById.get(id)).filter(Boolean);
+    for (const d of s.tracks) {
+      const tr = trackById(d.id);
+      Object.assign(tr, { visible: d.visible, opacity: d.opacity, muted: d.muted, mask: JSON.parse(JSON.stringify(d.mask)) });
+      tr.clips = d.order.map((id) => clipById.get(id)).filter(Boolean);
+      for (const c of tr.clips) { c.track = tr.id; updateClipGain(c); }
+    }
+    stackOrder = s.stack.slice();
+    activeTid = s.active;
+    clips = activeTrack().clips;
     if (!selectedClip()) state.selectedId = clips[0] ? clips[0].id : null;
     tfVersion++;
     refreshAll();
@@ -1444,7 +1611,7 @@
     commit();
     toast(`${c.name}：削除しました（Ctrl+Z で戻せます）`, anchor);
     const idx = clips.indexOf(c);
-    clips = clips.filter((x) => x !== c);
+    clips.splice(idx, 1);
     c.video.pause();
     if (state.selectedId === id) state.selectedId = clips[Math.min(idx, clips.length - 1)]?.id ?? null;
     applyOutputSize();
@@ -1470,6 +1637,7 @@
     commit();
     toast(`${src.name}：複製しました（すぐ後ろに追加）`, anchor);
     const c = createClip(src.file);
+    c.track = src.track;
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, keys: src.keys.map((k) => ({ ...k, id: uid() })),
@@ -1492,7 +1660,19 @@
   const clipListEl = $('#clipList');
   let dragClipId = null;
 
+  function renderTrackTabs() {
+    const box = $('#trackTabs');
+    box.innerHTML = '';
+    for (const id of TRACK_IDS) {
+      const tr = trackById(id);
+      const b = el('button', { class: id === activeTid ? 'active' : '', title: `トラック ${id} のクリップ（全体タイムライン ${id}）` },
+        id, el('span', { class: 'tab-count' }, tr.clips.length ? String(tr.clips.length) : ''));
+      b.addEventListener('click', () => setActiveTrack(id));
+      box.append(b);
+    }
+  }
   function renderClipList() {
+    renderTrackTabs();
     clipListEl.innerHTML = '';
     $('#emptyHint').style.display = clips.length ? 'none' : '';
     $('#clipCount').textContent = clips.length ? `(${clips.length})` : '';
@@ -1885,10 +2065,78 @@
       '「✥ 画面で動かす」をオンにすると、プレビューのドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転できます。全体表示と書き出しに反映されます。全体タイムラインの ◆ はドラッグで時間をずらせます。'));
   }
 
+  // マスクツール：プレビューをなぞって、編集中のトラックの表示する範囲を描く
+  function setMaskTool(on, quiet) {
+    if (on && blockedWhileRec()) return;
+    if (on && anno.on) setPencil(false);
+    if (on && tfTool.on) setTfTool(false, true);
+    maskTool.on = on;
+    if (on && state.mode !== 'program') setMode('program');
+    $('#maskToolBtn').classList.toggle('on', on);
+    $('#maskTools').hidden = !on;
+    stage.classList.toggle('mask-tool', on);
+    syncMaskTools();
+    drawOverlay();
+    if (!quiet) toast(on ? `マスク（トラック ${activeTid}）：プレビューをなぞって、表示する範囲を描きます` : 'マスクの編集を終了しました');
+  }
+  function syncMaskTools() {
+    const m = activeTrack().mask;
+    $('#maskTrack').textContent = activeTid;
+    $('#maskOn').checked = m.on;
+    $('#maskOn').disabled = m.pts.length < 3;
+    $('#maskInvert').checked = m.invert;
+    $('#maskFeather').value = m.feather;
+    $('#maskClear').disabled = m.pts.length < 3;
+    maskTool.sig = '';
+  }
+  function startMaskDraw(e) {
+    if (blockedWhileRec()) return;
+    if (state.mode !== 'program') setMode('program');
+    const pts = [screenPoint(e)];
+    maskTool.drawing = pts;
+    drag(e, (ev) => {
+      const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
+      for (const ce of (evs.length ? evs : [ev])) {
+        const p = screenPoint(ce), q = pts[pts.length - 1];
+        if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.003) pts.push([clamp(p[0], -0.05, 1.05), clamp(p[1], -0.05, 1.05)]);
+      }
+      drawOverlay();
+    }, () => {
+      maskTool.drawing = null;
+      // 小さすぎる範囲（クリックしただけ）は使わない
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      if (pts.length < 3 || Math.max(...xs) - Math.min(...xs) < 0.01 || Math.max(...ys) - Math.min(...ys) < 0.01) { drawOverlay(); return; }
+      commit();
+      const m = activeTrack().mask;
+      m.pts = pts.map(([x, y]) => [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000]);
+      m.on = true;
+      syncMaskTools();
+      drawOverlay();
+      renderLaneHeads();
+      toast(`トラック ${activeTid} のマスクを描きました（${m.invert ? '範囲の外だけ表示' : '範囲の中だけ表示'}）`);
+    });
+  }
+  // マスクの範囲を画面に重ねて示す（録画や書き出しには入らない）
+  function drawMaskOutline(dpr) {
+    const pts = maskTool.drawing || activeTrack().mask.pts;
+    if (!pts || pts.length < 2) return;
+    const W = overlay.width, H = overlay.height;
+    octx.save();
+    octx.lineWidth = 2 * dpr;
+    octx.strokeStyle = '#ffcf4a';
+    octx.setLineDash([7 * dpr, 5 * dpr]);
+    octx.beginPath();
+    pts.forEach(([x, y], i) => (i ? octx.lineTo(x * W, y * H) : octx.moveTo(x * W, y * H)));
+    if (!maskTool.drawing) octx.closePath();
+    octx.stroke();
+    octx.restore();
+  }
+
   // 動きツール：プレビューをドラッグしてクリップを動かす
   function setTfTool(on, quiet) {
     if (on && blockedWhileRec()) return;
     if (on && anno.on) setPencil(false);
+    if (on && maskTool.on) setMaskTool(false, true);
     tfTool.on = on;
     if (on && state.mode !== 'program') setMode('program');
     $('#tfToolBtn').classList.toggle('on', on);
@@ -2116,48 +2364,68 @@
   const progTl = $('#progTl');
   const progTrack = $('#progTrack');
 
+  // 表示の順番：上に重なるトラックを上に（重ね順の逆）
+  const laneOrder = () => stackOrder.slice().reverse();
   function renderProgramTimeline() {
     buildPieces();
     progTrack.innerHTML = '';
     const ruler = $('#ruler');
     ruler.innerHTML = '';
-    $('#progTlInfo').textContent = clips.length ? `${clips.filter((c) => c.ready).length} クリップ ｜ 合計 ${fmt(totalDur)}${outputHasAudio() ? '' : ' ｜ 音声off'}` : '';
-    if (totalDur <= 0) return;
+    const cnt = (tr) => tr.clips.filter((c) => c.ready).length;
+    $('#progTlInfo').textContent = allClips().length
+      ? `${TRACK_IDS.map((id) => `${id} ${cnt(trackById(id))}`).join(' / ')} クリップ ｜ 合計 ${fmt(playEnd())}${outputHasAudio() ? '' : ' ｜ 音声off'}`
+      : '';
+    renderLaneHeads();
 
     // 目盛り
-    const W = progTl.clientWidth || 800;
-    const target = (totalDur / W) * 90;
-    const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-    const stepS = steps.find((s) => s >= target) || 1200;
-    for (let t = 0; t <= totalDur + EPS; t += stepS) ruler.append(el('span', { style: `left:${pct(t, totalDur)}` }, fmt(t).replace(/\.00$/, '')));
-
+    if (totalDur > 0) {
+      const W = progTl.clientWidth || 800;
+      const target = (totalDur / W) * 90;
+      const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+      const stepS = steps.find((s) => s >= target) || 1200;
+      for (let t = 0; t <= totalDur + EPS; t += stepS) ruler.append(el('span', { style: `left:${pct(t, totalDur)}` }, fmt(t).replace(/\.00$/, '')));
+    }
+    const curTf = tfToolTarget();
+    for (const id of laneOrder()) {
+      const tr = trackById(id);
+      const lane = el('div', { class: 'lane' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off'), 'data-track': id });
+      lane._track = tr;
+      progTrack.append(lane);
+      if (!tr.pieces.length) {
+        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : `トラック ${id}：空（左のクリップ一覧で「${id}」を選んで動画を追加）`));
+        continue;
+      }
+      renderLaneClips(tr, lane, curTf);
+    }
+  }
+  function renderLaneClips(tr, lane, curTf) {
+    const list = tr.clips;
     // クリップごとのブロック
     const byClip = new Map();
-    for (const p of pieces) {
+    for (const p of tr.pieces) {
       if (!byClip.has(p.clip)) byClip.set(p.clip, []);
       byClip.get(p.clip).push(p);
     }
-    const curTf = tfToolTarget();
     for (const [c, ps] of byClip) {
       const start = ps[0].outStart;
       const end = ps[ps.length - 1].outStart + ps[ps.length - 1].outDur;
-      const ci = clips.indexOf(c);
-      const block = el('div', { class: 'pclip' + (c.id === state.selectedId ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
+      const ci = list.indexOf(c);
+      const block = el('div', { class: 'pclip' + (c.id === state.selectedId && tr.id === activeTid ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで並べ替え（動かさずに離すと、その位置へ移動）
-      const head = el('div', { class: 'pc-head', title: `${ci + 1}. ${c.name}\nドラッグで並べ替え（クリックでその位置へ移動）` },
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで並べ替え（クリックでその位置へ移動）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`));
-      head.addEventListener('pointerdown', (e) => startClipReorder(e, c, block));
+      head.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c, block); });
       const body = el('div', { class: 'pc-body' });
       block.append(head, body);
       // マウスを乗せると出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）
       const B = (title, text, fn, opts = {}) => {
         const b = el('button', { class: opts.cls || '', title, disabled: !!opts.disabled }, text);
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', (e) => { e.stopPropagation(); if (!blockedWhileRec()) fn(b); });
+        b.addEventListener('click', (e) => { e.stopPropagation(); if (blockedWhileRec()) return; if (tr.id !== activeTid) setActiveTrack(tr.id, false); fn(b); });
         return b;
       };
-      const last = clips.length - 1;
+      const last = list.length - 1;
       const acts = el('div', { class: 'pc-acts' },
         B('左へ', '←', (b) => moveClip(c.id, ci - 1, b), { disabled: ci <= 0 }),
         B('右へ', '→', (b) => moveClip(c.id, ci + 2, b), { disabled: ci >= last }),
@@ -2168,7 +2436,7 @@
         c.hasAudio === false
           ? B('音声none（この動画には音声が入っていません）', '♪', () => {}, { cls: 'audio-off', disabled: true })
           : B(c.muted ? '音声on' : '音声off', '♪', (b) => toggleClipAudio(c, b), { cls: c.muted ? 'audio-off' : '' }));
-      acts.addEventListener('pointerdown', (e) => startClipReorder(e, c, block)); // ボタンの間はドラッグで並べ替え
+      acts.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c, block); }); // ボタンの間はドラッグで並べ替え
       block.append(acts);
       block.addEventListener('pointerenter', () => placeTlActs(block, acts));
       // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
@@ -2177,7 +2445,7 @@
         if (k.t > dur + EPS) continue;
         const on = curTf && curTf.clip === c && Math.abs(curTf.t - k.t) < 0.5 / settings.fps;
         const d = el('div', { class: 'tfk' + (on ? ' sel' : ''), style: `left:${pct(k.t, dur)}`, title: `動きのキー ${fmt(k.t)}（クリックで移動・ドラッグで時間をずらす）` });
-        d.addEventListener('pointerdown', (e) => startTfKeyDrag(e, c, k, dur));
+        d.addEventListener('pointerdown', (e) => { useTrack(tr); startTfKeyDrag(e, c, k, dur); });
         block.append(d);
       }
       for (const p of ps) {
@@ -2186,12 +2454,97 @@
           el('span', { class: 'sp' }, p.type === 'hold' ? `静止 ${p.outDur.toFixed(1)}s` : (Math.abs(p.speed - 1) < 0.005 ? '' : fmtStretch(p.speed))));
         pe.title = p.type === 'hold' ? `静止 ${p.outDur.toFixed(2)}秒（右端ドラッグで伸縮）` : `${fmt(p.srcStart)}–${fmt(p.srcEnd)} ${fmtStretch(p.speed)} → ${p.outDur.toFixed(2)}秒（右端ドラッグで伸縮）`;
         const grip = el('div', { class: 'grip' });
-        grip.addEventListener('pointerdown', (e) => startPieceDrag(e, p, grip));
+        grip.addEventListener('pointerdown', (e) => { useTrack(tr); startPieceDrag(e, p, grip); });
         pe.append(grip);
         body.append(pe);
       }
-      progTrack.append(block);
+      lane.append(block);
     }
+  }
+
+  // ====================================================================
+  // トラック（全体 A / B / C）の切り替えと設定
+  // ====================================================================
+  // 編集するトラックを切り替える（クリップ一覧・ソース表示・クリップタブがそのトラックになる）
+  function setActiveTrack(id, render = true) {
+    if (activeTid === id) return;
+    activeTid = id;
+    clips = activeTrack().clips;
+    buildPieces();
+    const i = trackPieceAt(activeTrack(), state.progT);
+    const c = i >= 0 ? activeTrack().pieces[i].clip : clips[0];
+    state.selectedId = c ? c.id : null;
+    state.selectedKeyId = null;
+    state.selectedSeg = 0;
+    state.pieceIdx = i;
+    if (state.mode === 'source') { stop(); activeVideo = c ? c.video : null; pauseAllExcept(activeVideo); }
+    if (maskTool.on) { maskTool.sig = ''; syncMaskTools(); }
+    if (render) refreshAll();
+  }
+  // タイムライン上の操作の前に：そのトラックを編集中にする（ドラッグ中なので画面は作り直さない）
+  let trackSwitchedInDrag = false;
+  function useTrack(tr) {
+    if (tr.id === activeTid) return;
+    setActiveTrack(tr.id, false);
+    trackSwitchedInDrag = true;
+    window.addEventListener('pointerup', () => { if (trackSwitchedInDrag) { trackSwitchedInDrag = false; refreshAll(); } }, { once: true });
+  }
+  function setTrackProp(tr, key, value, msg) {
+    if (blockedWhileRec()) return;
+    commit();
+    tr[key] = value;
+    for (const c of tr.clips) updateClipGain(c);
+    if (key === 'visible' && state.mode === 'program') seekProgram(state.progT);
+    if (msg) toast(msg);
+    refreshAll();
+  }
+  function moveTrackInStack(tr, dir) {
+    if (blockedWhileRec()) return;
+    const i = stackOrder.indexOf(tr.id), j = i + dir;
+    if (j < 0 || j >= stackOrder.length) return;
+    commit();
+    [stackOrder[i], stackOrder[j]] = [stackOrder[j], stackOrder[i]];
+    toast(`トラック ${tr.id} を${dir > 0 ? '上' : '下'}に重ねました（重ね順：下から ${stackOrder.join(' → ')}）`);
+    refreshAll();
+  }
+  // レーンの左の設定欄：名前（押すと編集中に）、表示、音声、マスク、重ね順、不透明度
+  function renderLaneHeads() {
+    const box = $('#laneHeads');
+    box.innerHTML = '';
+    laneOrder().forEach((id, row) => {
+      const tr = trackById(id);
+      const si = stackOrder.indexOf(id);
+      const btn = (cls, title, text, fn, disabled) => {
+        const b = el('button', { class: 'lh-btn ' + cls, title, disabled: !!disabled }, text);
+        b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+        return b;
+      };
+      const op = el('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round(tr.opacity * 100), title: '不透明度' });
+      const opLabel = el('span', { class: 'lh-op' }, `${Math.round(tr.opacity * 100)}%`);
+      let opCommitted = false;
+      op.addEventListener('input', () => {
+        if (liveRec()) { op.value = Math.round(tr.opacity * 100); return; }
+        if (!opCommitted) { commit(); opCommitted = true; }
+        tr.opacity = +op.value / 100;
+        opLabel.textContent = `${op.value}%`;
+      });
+      op.addEventListener('change', () => { opCommitted = false; });
+      const hasMask = tr.mask.pts.length >= 3;
+      box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off') },
+        el('div', { class: 'lh-row' },
+          btn('lh-name', `トラック ${id}（押すと、クリップ一覧・クリップタブがこのトラックになります）`, id, () => setActiveTrack(id)),
+          btn(tr.visible ? 'on' : '', tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
+          btn(tr.muted ? 'audio-off' : '', tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
+          btn(tr.mask.on && hasMask ? 'on' : '', hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
+            if (!hasMask) { setActiveTrack(id); setMaskTool(true); return; }
+            if (blockedWhileRec()) return;
+            commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
+          }),
+          btn('', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
+          btn('', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0)),
+        el('div', { class: 'lh-row' }, el('span', { class: 'lh-label' }, '不透明度'), op, opLabel),
+      ));
+    });
   }
 
   // ボタンはクリップの中央に出す。タイムラインの左右の端からはみ出すときだけ内側へずらす
@@ -2258,6 +2611,8 @@
     if (e.target.closest('.grip, .pc-head, .pc-acts, .tfk')) return;
     buildPieces();
     if (!totalDur) return;
+    const lane = e.target.closest('.lane');
+    if (lane && lane._track) useTrack(lane._track);
     stop();
     if (state.mode !== 'program') setMode('program');
     progSeekAt(e.clientX);
@@ -2271,7 +2626,7 @@
     buildPieces();
     const x0 = e.clientX;
     const tr = progTrack.getBoundingClientRect();
-    const all = $$('#progTrack .pclip').map((b) => { const r = b.getBoundingClientRect(); return { clip: b._clip, left: r.left, right: r.right, mid: (r.left + r.right) / 2 }; });
+    const all = [...block.parentElement.querySelectorAll('.pclip')].map((b) => { const r = b.getBoundingClientRect(); return { clip: b._clip, left: r.left, right: r.right, mid: (r.left + r.right) / 2 }; });
     const others = all.filter((o) => o.clip !== c);
     const endX = Math.max(...all.map((o) => o.right));
     let moved = false, blocked = false, target = null;
@@ -2284,7 +2639,7 @@
         moved = true;
         stop();
         block.classList.add('dragging');
-        progTrack.append(mark);
+        block.parentElement.append(mark);
       }
       block.style.transform = `translateX(${ev.clientX - x0}px)`;
       target = others.find((o) => ev.clientX < o.mid) || null;
@@ -2352,6 +2707,7 @@
   stage.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && anno.on) { startStroke(e); return; }
     if (e.button === 0 && tfTool.on && !liveRec()) { startTfDrag(e); return; }
+    if (e.button === 0 && maskTool.on && !liveRec()) { startMaskDraw(e); return; }
     if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
     let base;
     if (state.mode === 'source') {
@@ -2428,7 +2784,7 @@
     const c = selectedClip();
     $('#modeInfo').textContent = state.mode === 'source'
       ? (c ? `ソース: ${c.name}（トリム前の元動画）` : 'クリップを追加してください')
-      : `全体: 完成プレビュー（${clips.length} クリップ）`;
+      : `全体: 完成プレビュー（${TRACK_IDS.map((id) => `${id} ${trackById(id).clips.length}`).join(' / ')}）`;
   }
 
   function refreshAll(opts = {}) {
@@ -2625,8 +2981,13 @@
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '準備中…';
     try {
+      const vis = stackOrder.map(trackById).filter((tr) => tr.visible && tr.pieces.length);
       const res = await window.ClipJoinerOffline.render({
-        pieces: pieces.slice(), totalDur, width: W, height: H, fps: settings.fps, fit: settings.fit,
+        // 映像：表示しているトラックを下から順に重ねる。音声：表示していて音声off でないトラックを混ぜる
+        tracks: vis.map((tr) => ({ pieces: tr.pieces.slice(), total: tr.total, opacity: tr.opacity, mask: tr.mask })),
+        pieces: vis.filter((tr) => !tr.muted).flatMap((tr) => tr.pieces),
+        leadPieces: activeTrack().pieces.slice(), // 右上の倍率・左上の元動画は、編集中のトラックのもの
+        totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
         bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
         overlay: { badge: settings.badge, pip: settings.pip, pipScale: settings.pipScale, pipCaption: '元の速さ' },
         badgeText: badgeTextForPiece,
@@ -2785,7 +3146,7 @@
     // 先頭にシークしてフレームが出るのを待つ
     seekProgram(0);
     await waitSeeked(activeVideo);
-    drawFrame(activeVideo);
+    drawComposite();
     if (!state.exporting || state.exporting.cancelled) return;
     rec.onstop = onRecorderStop;
     rec.start(500);
@@ -2805,12 +3166,12 @@
     });
   }
   function updateExportProgress() {
-    const r = totalDur > 0 ? state.progT / totalDur : 0;
+    const r = playEnd() > 0 ? state.progT / playEnd() : 0;
     $('#exportBar').style.width = (r * 100).toFixed(1) + '%';
     const rec = (performance.now() - state.exporting.startWall) / 1000;
     const st = $('#exportStatus');
     if (!st.querySelector('.rec-meter')) { st.textContent = ''; st.append(document.createTextNode(''), el('span', { class: 'rec-meter', hidden: !mic.stream, title: 'マイクの入力レベル' }, el('i', { id: 'recMicMeter' }))); }
-    st.firstChild.nodeValue = `● 録画中 ${fmt(rec)} ｜ 表示位置 ${fmt(state.progT)} / ${fmt(totalDur)}${mic.stream ? ' ｜ マイク' : ''}`;
+    st.firstChild.nodeValue = `● 録画中 ${fmt(rec)} ｜ 表示位置 ${fmt(state.progT)} / ${fmt(playEnd())}${mic.stream ? ' ｜ マイク' : ''}`;
   }
   function finishExport() {
     const ex = state.exporting;
@@ -3109,8 +3470,12 @@
   function resetProject() {
     stop();
     if (pipClip && pipClip.pipVideo) pipClip.pipVideo.pause();
-    if (clips.length) commit();
-    clips = [];
+    if (allClips().length) commit();
+    for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false, mask: newMask() });
+    for (const tr of tracks) releaseTrack(tr);
+    stackOrder = TRACK_IDS.slice();
+    activeTid = 'A';
+    clips = activeTrack().clips;
     Object.assign(state, { selectedId: null, selectedKeyId: null, selectedSeg: 0, progT: 0, pieceIdx: -1, pendingPlay: false });
     activeVideo = null;
     pipClip = null;
@@ -3123,7 +3488,7 @@
   $('#newProjectBtn').addEventListener('click', () => {
     if (blockedWhileRec()) return;
     if (state.exporting) { toast('書き出し中は新規プロジェクトにできません'); return; }
-    if (!clips.length) { resetProject(); toast('新規プロジェクトを始めました'); return; }
+    if (!allClips().length) { resetProject(); toast('新規プロジェクトを始めました'); return; }
     const d = $('#newProjDialog');
     d.returnValue = 'cancel';
     d.showModal();
@@ -3172,7 +3537,7 @@
   $('#customH').addEventListener('change', (e) => { settings.customH = parseInt(e.target.value) || 1080; applyOutputSize(); });
   $('#removeAllAudio').addEventListener('change', (e) => {
     settings.noAudio = e.target.checked;
-    clips.forEach(updateClipGain);
+    allClips().forEach(updateClipGain);
     toast(settings.noAudio ? '完成動画：音声off' : '完成動画：音声on');
     refreshAll();
   });
@@ -3191,7 +3556,7 @@
     $('#ovPip').checked = !!settings.pip;
     $$('[data-ov]').forEach((cb) => { cb.checked = cb.dataset.ov === 'pip' ? !!settings.pip : settings.badge !== false; });
     syncPipScaleUI();
-    clips.forEach(updateClipGain);
+    allClips().forEach(updateClipGain);
     $('#guidesToggle').checked = guides.enabled;
     $$('[data-guide]').forEach((cb) => { cb.checked = !!guides[cb.dataset.guide]; });
     $('#spiralOrient').value = String(guides.spiralOrient);
@@ -3298,6 +3663,18 @@
   }
   $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
   $('#tfToolBtn').addEventListener('click', () => setTfTool(!tfTool.on));
+  $('#maskToolBtn').addEventListener('click', () => setMaskTool(!maskTool.on));
+  const maskEdit = (fn) => { if (blockedWhileRec()) { syncMaskTools(); return; } commit(); fn(activeTrack().mask); syncMaskTools(); drawOverlay(); renderLaneHeads(); };
+  $('#maskOn').addEventListener('change', (e) => maskEdit((m) => { m.on = e.target.checked; }));
+  $('#maskInvert').addEventListener('change', (e) => maskEdit((m) => { m.invert = e.target.checked; }));
+  let featherCommitted = false;
+  $('#maskFeather').addEventListener('input', (e) => {
+    if (liveRec()) { syncMaskTools(); return; }
+    if (!featherCommitted) { commit(); featherCommitted = true; }
+    activeTrack().mask.feather = +e.target.value;
+  });
+  $('#maskFeather').addEventListener('change', () => { featherCommitted = false; });
+  $('#maskClear').addEventListener('click', () => maskEdit((m) => { m.pts = []; m.on = false; toast(`トラック ${activeTid} のマスクを消しました`); }));
   $('#penClear').addEventListener('click', clearAnnotations);
   $('#penUndo').addEventListener('click', undoAnno);
   $('#penRedo').addEventListener('click', redoAnno);
@@ -3804,7 +4181,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 起動
   syncSettingsUI();

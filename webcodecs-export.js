@@ -545,59 +545,73 @@
     const canvas = new OffscreenCanvas(W, H);
     const g = canvas.getContext('2d');
     g.imageSmoothingQuality = 'high';
-    const pieces = job.pieces;
-    const lastIndexOf = new Map();
-    const firstOut = new Map(); // クリップが全体の中で始まる時刻（左上の元動画の同期用）
-    pieces.forEach((p, i) => { lastIndexOf.set(p.clip, i); if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart); });
+    // トラック（下から順に重ねる）。古い形の job（pieces だけ）は1本のトラックとして扱う
+    const trs = (job.tracks || [{ pieces: job.pieces, total: job.totalDur, opacity: 1, mask: null }]).map((tr) => {
+      const lastIndexOf = new Map(), firstOut = new Map(); // firstOut：クリップがトラックの中で始まる時刻
+      tr.pieces.forEach((p, i) => { lastIndexOf.set(p.clip, i); if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart); });
+      return { ...tr, lastIndexOf, firstOut, pi: 0, source: null, sourceClip: null };
+    });
+    const lead = job.leadPieces || job.pieces; // 右上の倍率・左上の元動画に使うトラック
+    const leadFirst = new Map();
+    lead.forEach((p) => { if (!leadFirst.has(p.clip)) leadFirst.set(p.clip, p.outStart); });
+    const leadTotal = lead.length ? lead[lead.length - 1].outStart + lead[lead.length - 1].outDur : 0;
+    let li = 0;
+    const layerCanvas = new OffscreenCanvas(W, H);
     const ov = job.overlay || {};
     let pipSource = null;
-    let pi = 0;
-    let source = null, sourceClip = null;
     const slowClips = new Set();
+    const closeAll = () => { for (const tr of trs) if (tr.source) { tr.source.close(); tr.source = null; tr.sourceClip = null; } };
     try {
       for (let f = 0; f < F; f++) {
         if (signal.aborted) throw abortError();
         if (encError) throw encError;
         const t = f / fps + 1e-7;
-        while (pi < pieces.length - 1 && t >= pieces[pi].outStart + pieces[pi].outDur) pi++;
-        const p = pieces[pi];
-        const clip = p.clip;
-        const src = p.type === 'hold' ? p.src : clamp(p.srcStart + (t - p.outStart) * p.speed, p.srcStart, p.srcEnd);
-        if (sourceClip !== clip) {
-          if (source) source.close();
-          sourceClip = clip;
-          source = await openSource(clip, src, notes);
-          if (source.slow) slowClips.add(clip.name);
-        }
-        const img = await source.frameAt(src);
         g.fillStyle = '#000';
         g.fillRect(0, 0, W, H);
-        if (img) {
-          const [iw, ih] = source.size(img);
-          const tf = job.tfAt ? job.tfAt(clip, t - firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
-          drawLayer(g, W, H, img, iw, ih, source.rotation, job.fit, clip.flipH, clip.flipV, tf);
+        for (const tr of trs) {
+          const ps = tr.pieces;
+          if (!ps.length || t >= tr.total) continue; // このトラックは終わっている
+          while (tr.pi < ps.length - 1 && t >= ps[tr.pi].outStart + ps[tr.pi].outDur) tr.pi++;
+          const p = ps[tr.pi];
+          const clip = p.clip;
+          const src = p.type === 'hold' ? p.src : clamp(p.srcStart + (t - p.outStart) * p.speed, p.srcStart, p.srcEnd);
+          if (tr.sourceClip !== clip) {
+            if (tr.source) tr.source.close();
+            tr.sourceClip = clip;
+            tr.source = await openSource(clip, src, notes);
+            if (tr.source.slow) slowClips.add(clip.name);
+          }
+          const source = tr.source;
+          const img = await source.frameAt(src);
+          if (img) {
+            const [iw, ih] = source.size(img);
+            const tf = job.tfAt ? job.tfAt(clip, t - tr.firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
+            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, img, iw, ih, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity, tr.mask);
+          }
+          // このクリップを使い終わったら解放
+          if (tr.lastIndexOf.get(clip) === tr.pi && (f + 1) / fps >= p.outStart + p.outDur) { source.close(); tr.source = null; tr.sourceClip = null; }
         }
-        if (ov.pip) {
+        // 重ねて表示（編集中のトラックの、いまの区間）
+        while (li < lead.length - 1 && t >= lead[li].outStart + lead[li].outDur) li++;
+        const p = t < leadTotal ? lead[li] : null;
+        const clip = p ? p.clip : null;
+        if (ov.pip && clip) {
           // 元の速さ（1倍）のまま、クリップの頭でそろえた位置
           if (!pipSource || pipSource.clip !== clip) {
             if (pipSource) pipSource.src.close();
             pipSource = { clip, src: await openSource(clip, clip.in, notes) };
           }
-          const pt = clamp(clip.in + (t - firstOut.get(clip)), clip.in, clip.out - 0.001); // アウト点の手前で止める
+          const pt = clamp(clip.in + (t - leadFirst.get(clip)), clip.in, clip.out - 0.001); // アウト点の手前で止める
           const pimg = await pipSource.src.frameAt(pt);
           const [pw, ph] = pimg ? pipSource.src.size(pimg) : [0, 0];
           drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV);
         }
-        if (ov.badge && job.badgeText) drawBadge(g, W, H, job.badgeText(p));
+        if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p));
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
         venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
         vf.close();
         while (venc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 1));
-        // このクリップを使い終わったら解放
-        if (lastIndexOf.get(clip) === pi && (f + 1) / fps >= p.outStart + p.outDur) {
-          source.close(); source = null; sourceClip = null;
-          if (pipSource) { pipSource.src.close(); pipSource = null; }
-        }
+        if (pipSource && (!clip || pipSource.clip !== clip)) { pipSource.src.close(); pipSource = null; }
         if (f % 3 === 0 || f === F - 1) {
           const r = (f + 1) / F;
           const el = (performance.now() - started) / 1000;
@@ -613,7 +627,7 @@
       await venc.flush();
       if (encError) throw encError;
     } finally {
-      if (source) source.close();
+      closeAll();
       if (pipSource) pipSource.src.close();
       try { if (venc.state !== 'closed') venc.close(); } catch { /* 閉じ済み */ }
     }
@@ -751,7 +765,47 @@
     g.restore();
   }
 
-  window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng, drawLayer };
+  /*
+   * 1本のトラックを重ねる（プレビューと書き出しで共通）。
+   *   draw(g)  : そのトラックの映像を g に描く（drawLayer）
+   *   opacity  : 不透明度（0〜1）
+   *   mask     : { on, invert, feather（1080p 換算の px）, pts: [[x, y], ...]（0〜1 の相対座標） } 手描きの範囲
+   *              invert でなければ範囲の中だけ、invert なら範囲の外だけを表示する
+   *   tmp      : マスクを使うときの作業用キャンバス（W×H）
+   */
+  function compositeLayer(g, tmp, W, H, draw, opacity, mask) {
+    const masked = mask && mask.on && mask.pts && mask.pts.length >= 3;
+    if (opacity <= 0.001) return;
+    if (!masked) {
+      g.save();
+      g.globalAlpha = opacity;
+      draw(g);
+      g.restore();
+      return;
+    }
+    if (tmp.width !== W || tmp.height !== H) { tmp.width = W; tmp.height = H; }
+    const t = tmp.getContext('2d');
+    t.save();
+    t.setTransform(1, 0, 0, 1, 0, 0);
+    t.globalCompositeOperation = 'source-over';
+    t.globalAlpha = 1;
+    t.clearRect(0, 0, W, H);
+    draw(t);
+    t.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in';
+    if (mask.feather > 0) t.filter = `blur(${(mask.feather * H) / 1080}px)`;
+    t.beginPath();
+    mask.pts.forEach(([x, y], i) => (i ? t.lineTo(x * W, y * H) : t.moveTo(x * W, y * H)));
+    t.closePath();
+    t.fillStyle = '#000';
+    t.fill();
+    t.restore();
+    g.save();
+    g.globalAlpha = opacity;
+    g.drawImage(tmp, 0, 0);
+    g.restore();
+  }
+
+  window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
 
   // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
   async function openFrameSource(file, startTime) {

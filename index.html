@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Clip Joiner</title>
+<title>checkEditor</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <span>Clip Joiner <span class="sub">動画連結・タイミング編集</span></span>
+    <span>checkEditor <span class="sub">動画連結・タイミング編集・重ね合わせ</span></span>
     <div class="project-actions">
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
     </div>
@@ -30,6 +30,7 @@
         <input type="file" id="fileInput" accept="video/*" multiple hidden>
       </label>
     </div>
+    <div class="track-tabs" id="trackTabs" role="tablist" aria-label="トラック"></div>
     <ol id="clipList" class="clip-list"></ol>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
@@ -78,6 +79,14 @@
         </div>
       </div>
       <div class="tf-bar">
+        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（全体表示）">✂ マスク</button>
+        <div class="pencil-tools" id="maskTools" hidden>
+          <span class="tf-hint">トラック <b id="maskTrack">A</b>：なぞって範囲を描く</span>
+          <label class="chk" title="マスクを使う"><input type="checkbox" id="maskOn"> 使う</label>
+          <label class="chk" title="範囲の外だけを表示する"><input type="checkbox" id="maskInvert"> 反転</label>
+          <label class="chk" title="範囲の境目のぼかし">ぼかし <input type="range" id="maskFeather" min="0" max="80" step="1" value="0"></label>
+          <button class="btn small" id="maskClear" title="このトラックのマスクを消す">消す</button>
+        </div>
         <button class="btn small" id="tfToolBtn" title="動き：プレビューをドラッグしてクリップを動かす（t）。ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転。値とキーは「クリップ」タブの「動き」で編集できます">✥ 動き</button>
         <span class="tf-hint" id="tfToolHint" hidden>ドラッグ：移動 ／ Shift：拡大縮小 ／ Alt：回転</span>
       </div>
@@ -334,10 +343,13 @@
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー
         </span>
       </div>
-      <div class="prog-tl" id="progTl">
-        <div class="ruler" id="ruler"></div>
-        <div class="prog-track" id="progTrack"></div>
-        <div class="playhead" id="progPlayhead"></div>
+      <div class="prog-wrap">
+        <div class="lane-heads" id="laneHeads"></div>
+        <div class="prog-tl" id="progTl">
+          <div class="ruler" id="ruler"></div>
+          <div class="prog-track" id="progTrack"></div>
+          <div class="playhead" id="progPlayhead"></div>
+        </div>
       </div>
     </div>
   </section>
