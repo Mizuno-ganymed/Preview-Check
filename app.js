@@ -169,17 +169,23 @@
    *  holdStart/End : 先頭・末尾の静止秒数
    *  tf / tfKeys   : 動き（位置・スケール・回転）のアニメーション（tfAt 参照）
    */
-  function createClip(file) {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    video.src = url;
-    video.preload = 'auto';
-    video.playsInline = true;
-    video.crossOrigin = 'anonymous';
+  // seq を渡すと PNG 連番のクリップ（image-sequence.js の SeqVideo が video 要素の代わり）
+  function createClip(file, seq) {
+    let url = null, video;
+    if (seq) video = new window.ImageSequence.SeqVideo(seq);
+    else {
+      url = URL.createObjectURL(file);
+      video = document.createElement('video');
+      video.src = url;
+      video.preload = 'auto';
+      video.playsInline = true;
+      video.crossOrigin = 'anonymous';
+    }
     installSeekChain(video);
     video.addEventListener('seeked', () => { video._shownTime = video.currentTime; });
     const clip = {
-      id: uid(), file, name: file.name, size: file.size, url, video,
+      id: uid(), file, name: seq ? seq.name : file.name, size: seq ? seq.size : file.size, url, video,
+      seq: seq || null,          // PNG 連番：{ files, fps, ... }（動画なら null）
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
@@ -188,12 +194,12 @@
       track: activeTid,          // 入っているトラック（A / B / C）
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
-      hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
+      hasAudio: seq ? false : null, // true / false（音声トラックなし）/ null（不明）。連番は音声なし
       audio: null,
     };
     video._clip = clip;
     clipById.set(clip.id, clip);
-    detectAudio(file).then((v) => {
+    if (!seq) detectAudio(file).then((v) => {
       if (v != null) { clip.hasAudio = v; refreshAll(); }
     }).catch(() => {});
     return clip;
@@ -483,6 +489,8 @@
     // 左右反転・上下反転と動きは、書き出しと同じ描き方（webcodecs-export.js の drawLayer）
     window.ClipJoinerOverlay.drawLayer(sctx, W, H, img, vw, vh, 0, settings.fit, !!(clip && clip.flipH), !!(clip && clip.flipV), tf);
   }
+  // キャンバスに描けるもの（PNG 連番は、いま表示しているコマの画像）
+  const drawable = (v) => (v.isSeq ? v.image() : v);
   // 動画の、いま表示できる画像（シーク中は作り置き）。まだ何もなければ null
   function frameImage(video) {
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
@@ -496,7 +504,7 @@
         if (bmp) return [bmp, c.width || bmp.width, c.height || bmp.height];
       }
     }
-    return ready ? [video, video.videoWidth, video.videoHeight] : null;
+    return ready ? [drawable(video), video.videoWidth, video.videoHeight] : null;
   }
   let layerCv = null;
   function layerCanvas() {
@@ -542,7 +550,7 @@
       }
     }
     if (!ready) { if (anno.dirty) drawAnnotations(); return; }
-    drawImageFit(video, video.videoWidth, video.videoHeight, c);
+    drawImageFit(drawable(video), video.videoWidth, video.videoHeight, c);
     drawOverlays();
     drawAnnotations();
   }
@@ -605,11 +613,15 @@
   // 元動画用の video 要素はクリップごとに1つ（切り替えのたびに読み込み直さない）
   function pipVideoFor(c) {
     if (!c.pipVideo) {
-      const v = document.createElement('video');
-      v.muted = true;
-      v.playsInline = true;
-      v.preload = 'auto';
-      v.src = c.url;
+      let v;
+      if (c.seq) v = new window.ImageSequence.SeqVideo(c.seq);
+      else {
+        v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.src = c.url;
+      }
       installSeekChain(v);
       c.pipVideo = v;
     }
@@ -659,8 +671,8 @@
       const sw = Math.min(v.videoWidth, 640), sh = Math.round(sw * v.videoHeight / v.videoWidth);
       let snap = c.pipSnap;
       if (!snap || snap.width !== sw || snap.height !== sh) { snap = c.pipSnap = document.createElement('canvas'); snap.width = sw; snap.height = sh; }
-      if (c.pipSnapTime !== v.currentTime) { snap.getContext('2d').drawImage(v, 0, 0, sw, sh); c.pipSnapTime = v.currentTime; }
-      return [v, v.videoWidth, v.videoHeight];
+      if (c.pipSnapTime !== v.currentTime) { snap.getContext('2d').drawImage(drawable(v), 0, 0, sw, sh); c.pipSnapTime = v.currentTime; }
+      return [drawable(v), v.videoWidth, v.videoHeight];
     }
     if (c.scrub) {
       const far = c.pipSnapTime == null || Math.abs(target - c.pipSnapTime) > c.scrub.interval / 2;
@@ -861,7 +873,7 @@
     for (const c of clipById.values()) attachAudio(c);
   }
   function attachAudio(c) {
-    if (!audioCtx || c.audio) return;
+    if (!audioCtx || c.audio || c.seq) return; // PNG 連番には音声がない
     try {
       const src = audioCtx.createMediaElementSource(c.video);
       const gain = audioCtx.createGain();
@@ -1275,12 +1287,64 @@
   // ====================================================================
   function addFiles(files) {
     if (blockedWhileRec()) return;
-    const vids = Array.from(files).filter((f) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|ogv|avi)$/i.test(f.name));
-    if (!vids.length) { toast('動画ファイルが見つかりません'); return; }
+    const list = Array.from(files);
+    const vids = list.filter((f) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|ogv|avi)$/i.test(f.name));
+    const pngs = list.filter((f) => window.ImageSequence.isPng(f));
+    if (!vids.length && !pngs.length) { toast('動画ファイルか PNG の連番が見つかりません'); return; }
+    if (vids.length) addClips(vids.map((f) => [f, null]));
+    if (pngs.length) addSequences(pngs);
+  }
+  // PNG 連番：まとめて、コマの速さを聞いてからクリップにする
+  async function addSequences(pngs) {
+    const { sequences } = window.ImageSequence.groupSequences(pngs);
+    if (!sequences.length) return;
+    const fps = await askSeqFps(sequences);
+    if (!fps) return;
+    for (const s of sequences) s.fps = fps;
+    addClips(sequences.map((s) => [s.files[0], s]));
+    toast(`PNG 連番 ${sequences.length} 本を読み込みました（${fps}fps）`);
+  }
+  const SEQ_FPS_KEY = 'checkEditor.seqFps';
+  function askSeqFps(sequences) {
+    const d = $('#seqDialog');
+    const list = $('#seqList');
+    list.innerHTML = '';
+    for (const s of sequences) {
+      list.append(el('li', {},
+        el('b', {}, s.name), ` ${s.files.length} 枚`,
+        s.missing ? el('span', { class: 'seq-warn' }, `（番号の抜け ${s.missing} 枚：あるコマを順につなぎます）`) : null));
+    }
+    let last = '24';
+    try { last = localStorage.getItem(SEQ_FPS_KEY) || '24'; } catch { /* 覚えられない環境 */ }
+    const sel = $('#seqFps'), custom = $('#seqFpsCustom');
+    if ([...sel.options].some((o) => o.value === last)) { sel.value = last; custom.hidden = true; }
+    else { sel.value = 'custom'; custom.hidden = false; custom.value = last; }
+    const upd = () => {
+      const f = sel.value === 'custom' ? parseFloat(custom.value) : parseFloat(sel.value);
+      const n = Math.max(...sequences.map((s) => s.files.length));
+      $('#seqDur').textContent = isFinite(f) && f > 0 ? `→ 長さ ${fmt(n / f)}${sequences.length > 1 ? '（一番長い連番）' : ''}` : '';
+    };
+    sel.onchange = () => { custom.hidden = sel.value !== 'custom'; upd(); };
+    custom.oninput = upd;
+    upd();
+    d.returnValue = 'cancel';
+    d.showModal();
+    return new Promise((resolve) => {
+      d.addEventListener('close', () => {
+        if (d.returnValue !== 'ok') { resolve(null); return; }
+        const f = sel.value === 'custom' ? parseFloat(custom.value) : parseFloat(sel.value);
+        if (!isFinite(f) || f <= 0 || f > 240) { toast('コマの速さ（fps）を正しく入れてください'); resolve(null); return; }
+        try { localStorage.setItem(SEQ_FPS_KEY, String(f)); } catch { /* 覚えられない環境 */ }
+        resolve(f);
+      }, { once: true });
+    });
+  }
+  // items: [[File, seq | null], ...]
+  function addClips(items) {
     commit();
     let first = true;
-    for (const f of vids) {
-      const c = createClip(f);
+    for (const [f, seq] of items) {
+      const c = createClip(f, seq);
       clips.push(c);
       if (first && !selectedClip()) state.selectedId = c.id;
       first = false;
@@ -1347,7 +1411,7 @@
   const thumbQueue = [];
   let thumbBusy = false;
   // 仮のサムネイル（キーフレームだけ。軽い）はすぐ作り、正確なサムネイルは順番待ちで作る
-  function makeThumbs(c) { quickThumbs(c); thumbQueue.push(c); runThumbs(); }
+  function makeThumbs(c) { if (!c.seq) quickThumbs(c); thumbQueue.push(c); runThumbs(); }
   async function runThumbs() {
     if (thumbBusy) return;
     thumbBusy = true;
@@ -1358,7 +1422,7 @@
       try { await genThumbs(c); } catch (e) { console.warn(e); }
       renderClipList();
       if (c.id === state.selectedId) renderSourceTimeline();
-      if (!c.scrub) { scrubQueue.push(c); runScrub(); }
+      if (!c.scrub && !c.seq) { scrubQueue.push(c); runScrub(); }
     }
     thumbBusy = false;
   }
@@ -1550,7 +1614,28 @@
       });
     } catch (e) { /* 読めない形式は、正確な画像の作成だけにまかせる */ }
   }
+  // PNG 連番のサムネイル：必要なコマだけを読んで縮小する
+  async function genSeqThumbs(c) {
+    const S = window.ImageSequence;
+    const N = THUMB_N;
+    const cv = document.createElement('canvas');
+    cv.height = 72;
+    cv.width = Math.round(72 * ((c.width || 16) / (c.height || 9)));
+    const g = cv.getContext('2d');
+    for (let i = 0; i < N; i++) {
+      const t = Math.min(c.duration - 0.001, (c.duration * (i + 0.5)) / N);
+      try {
+        const b = await S.decodeFrame(c.seq, S.frameIndex(c.seq, t));
+        g.clearRect(0, 0, cv.width, cv.height);
+        g.drawImage(b, 0, 0, cv.width, cv.height);
+        c.thumbs[i] = cv.toDataURL('image/png'); // 透明はそのまま（チェック柄の上に表示）
+        if (i === Math.floor(N / 5)) c.thumb = c.thumbs[i];
+        showFilmThumb(c, i);
+      } catch { /* 読めないコマは飛ばす */ }
+    }
+  }
   function genThumbs(c) {
+    if (c.seq) return genSeqThumbs(c);
     return new Promise((resolve) => {
       const v = document.createElement('video');
       v.muted = true;
@@ -1668,7 +1753,7 @@
     if (!src) return;
     commit();
     toast(`${src.name}：複製しました（すぐ後ろに追加）`, anchor);
-    const c = createClip(src.file);
+    const c = createClip(src.file, src.seq);
     c.track = src.track;
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
@@ -1713,7 +1798,7 @@
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
       const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : ''), draggable: 'true', 'data-id': c.id },
         el('div', { class: 'idx', title: 'ドラッグで並べ替え' }, String(i + 1)),
-        el('div', { class: 'thumb', style: (c.thumb ? `background-image:url(${c.thumb});` : '') + flipCss(c) },
+        el('div', { class: 'thumb' + (c.seq ? ' alpha' : ''), style: (c.thumb ? (c.seq ? `--thumb:url(${c.thumb});` : `background-image:url(${c.thumb});`) : '') + flipCss(c) },
           el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
             el('i', { style: `width:${c.scrub ? (c.scrub.progress * 100).toFixed(0) : 0}%` }))),
         el('div', { class: 'meta' },
@@ -1721,6 +1806,7 @@
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : c.failed ? '読み込めません' : '読み込み中…',
             audioBadge(c),
+            c.seq ? el('span', { class: 'badge-seq', title: `PNG 連番 ${c.seq.files.length} 枚・${c.seq.fps}fps` }, `連番 ${c.seq.fps}fps`) : null,
             c.flipH ? el('span', { class: 'badge-flip', title: '左右反転' }, '⇋') : null,
             c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null,
             c.ready && clipHasTf(c) ? el('span', { class: 'badge-flip', title: c.tfKeys.length ? `動き（キー ${c.tfKeys.length}）` : '動き（位置・スケール・回転）' }, '✥') : null),
@@ -3502,6 +3588,7 @@
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
+  $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
   function resetProject() {
     stop();
@@ -4142,13 +4229,34 @@
   window.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragover'); } });
   window.addEventListener('dragleave', (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragover'); } });
   window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
-  window.addEventListener('drop', (e) => {
+  window.addEventListener('drop', async (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     dragDepth = 0;
     document.body.classList.remove('dragover');
-    addFiles(e.dataTransfer.files);
+    addFiles(await droppedFiles(e.dataTransfer));
   });
+  // ドロップされたもの（フォルダの中も）のファイルを集める
+  async function droppedFiles(dt) {
+    const entries = Array.from(dt.items || []).map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null));
+    if (!entries.length || entries.some((x) => !x)) return Array.from(dt.files);
+    const out = [];
+    const walk = async (entry, path) => {
+      if (entry.isFile) {
+        const f = await new Promise((res, rej) => entry.file(res, rej)).catch(() => null);
+        if (f) { if (path) try { Object.defineProperty(f, 'webkitRelativePath', { value: path + f.name }); } catch { /* 読み取り専用 */ } out.push(f); }
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        for (;;) {
+          const batch = await new Promise((res, rej) => reader.readEntries(res, rej)).catch(() => []);
+          if (!batch.length) break;
+          for (const x of batch) await walk(x, path + entry.name + '/');
+        }
+      }
+    };
+    for (const en of entries) await walk(en, '');
+    return out;
+  }
 
   // キーボード
   const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyZ: 'z', KeyY: 'y', Space: ' ' };

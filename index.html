@@ -31,10 +31,16 @@
   <aside class="panel clips-panel">
     <div class="panel-title">
       <span>クリップ <span id="clipCount" class="muted"></span></span>
-      <label class="btn small primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
-        ＋ 動画を追加
-        <input type="file" id="fileInput" accept="video/*" multiple hidden>
-      </label>
+      <span class="add-btns">
+        <label class="btn small primary" title="動画ファイル、または PNG 連番（複数選択）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
+          ＋ 動画を追加
+          <input type="file" id="fileInput" accept="video/*,image/png,.png" multiple hidden>
+        </label>
+        <label class="btn small" title="PNG 連番の入ったフォルダを選んで追加（アルファチャンネル付きも可）">
+          ＋ 連番フォルダ
+          <input type="file" id="seqDirInput" webkitdirectory multiple hidden>
+        </label>
+      </span>
     </div>
     <div class="track-tabs" id="trackTabs" role="tablist" aria-label="トラック"></div>
     <ol id="clipList" class="clip-list"></ol>
@@ -436,6 +442,30 @@
     <button class="btn" value="cancel" autofocus>キャンセル</button>
   </form>
 </dialog>
+<dialog id="seqDialog">
+  <h3>PNG 連番の読み込み</h3>
+  <p class="dlg-text muted">ファイル名の末尾の番号でまとめて、1つの連番を1本のクリップにします。アルファチャンネル（透明）は、タイムラインを重ねたときにそのまま透けます。</p>
+  <ul id="seqList" class="seq-list"></ul>
+  <div class="row">
+    <span class="lbl">コマの速さ</span>
+    <select id="seqFps">
+      <option value="8">8 fps</option>
+      <option value="12">12 fps</option>
+      <option value="15">15 fps</option>
+      <option value="24" selected>24 fps</option>
+      <option value="25">25 fps</option>
+      <option value="30">30 fps</option>
+      <option value="60">60 fps</option>
+      <option value="custom">そのほか…</option>
+    </select>
+    <input type="number" id="seqFpsCustom" class="num" min="1" max="240" step="0.001" value="24" hidden>
+    <span id="seqDur" class="muted"></span>
+  </div>
+  <form method="dialog" class="dlg-actions">
+    <button class="btn primary" value="ok">読み込む</button>
+    <button class="btn" value="cancel">キャンセル</button>
+  </form>
+</dialog>
 <dialog id="saveDialog">
   <h3>保存先</h3>
   <p class="dlg-text muted">書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。</p>
@@ -450,6 +480,7 @@
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <script src="vendor/mp4box.all.min.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
+<script src="image-sequence.js"></script>
 <script src="webcodecs-export.js"></script>
 <script src="guides.js"></script>
 <script src="app.js"></script>
