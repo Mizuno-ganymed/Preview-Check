@@ -164,6 +164,8 @@
 
 いま公開しているURL：**<https://preview-check.kouitimizuno.workers.dev/>**
 
+この Worker は GitHub と連携済みです（Workers Builds）。`main` に変更を入れると、自動でビルドと公開が行われます。
+
 ビルドの必要がない静的なサイトなので、リポジトリの中身をそのまま配信するだけで動きます。Cloudflare の Worker（名前：`preview-check`）を GitHub につなぐと（Workers Builds）、`main` に変更を入れるたびに自動で公開し直されます。
 
 ### GitHub とつなぐ（最初の1回）
