@@ -52,7 +52,7 @@
       </div>
       <div class="mode-info" id="modeInfo"></div>
       <div class="overlay-toggles">
-        <label class="chk" title="右上に、いまの区間の伸縮率（0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> 倍率表示</label>
+        <label class="chk" title="右上に、いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> クリップ尺の倍率表示</label>
         <label class="chk" title="左上に、元のソース動画を元の速さで小さく重ねます（全体表示のとき）"><input type="checkbox" id="ovPip"> 元動画</label>
         <select id="pipScaleBar" title="元動画の大きさ" hidden>
           <option value="0.5">1/4</option>
@@ -310,7 +310,7 @@
           <button class="btn small" id="ffSaveBat">.bat で保存</button>
           <button class="btn small" id="ffSavePngs" hidden>重ね表示の画像を保存</button>
         </div>
-        <p class="note" id="ffOverlayNote" hidden>倍率表示・元動画の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
+        <p class="note" id="ffOverlayNote" hidden>クリップ尺の倍率表示・元動画の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
       </div>
     </div>
   </aside>
@@ -369,7 +369,7 @@
   <section class="prefs-sec">
     <h4>重ねて表示</h4>
 
-        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上にクリップ尺の倍率表示（尺0.5倍 など）</label>
         <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
         <div class="row indent">
           <span class="lbl">大きさ</span>
@@ -381,7 +381,7 @@
         </div>
         <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、書き出した動画にも入ります。</p>
       
-    <p class="note">動画ビュー上のバーにある「倍率表示」「元動画」のチェックと連動しています。</p>
+    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「元動画」のチェックと連動しています。</p>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>

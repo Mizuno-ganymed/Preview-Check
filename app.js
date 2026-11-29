@@ -589,7 +589,7 @@
   // ====================================================================
   function badgeTextForPiece(p) {
     if (!p) return null;
-    return p.type === 'hold' ? '静止' : fmtStretch(p.speed);
+    return p.type === 'hold' ? '静止' : '尺' + fmtStretch(p.speed); // 例：尺1倍、尺0.5倍
   }
   function currentBadgeText() {
     if (state.mode === 'program') return badgeTextForPiece(pieces[state.pieceIdx]);
@@ -599,7 +599,7 @@
     if (t < c.in - 1e-3 || t > c.out + 1e-3) return null; // トリムで使わない部分
     const segs = clipSegments(c);
     const seg = segs.find((s) => t >= s.a - 1e-6 && t < s.b) || segs[segs.length - 1];
-    return seg ? fmtStretch(seg.speed) : null;
+    return seg ? '尺' + fmtStretch(seg.speed) : null;
   }
   // 元動画用の video 要素はクリップごとに1つ（切り替えのたびに読み込み直さない）
   function pipVideoFor(c) {
