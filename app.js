@@ -2099,7 +2099,7 @@
         return b;
       };
       const last = clips.length - 1;
-      const acts = el('div', { class: 'pc-acts' + ((start + end) / 2 > totalDur / 2 ? ' right' : '') },
+      const acts = el('div', { class: 'pc-acts' },
         B('左へ', '←', () => moveClip(c.id, ci - 1), { disabled: ci <= 0 }),
         B('右へ', '→', () => moveClip(c.id, ci + 2), { disabled: ci >= last }),
         B('複製', '⧉', () => duplicateClip(c.id)),
@@ -2111,6 +2111,7 @@
           : B(c.muted ? '音声on' : '音声off', '♪', () => toggleClipAudio(c), { cls: c.muted ? 'audio-off' : '' }));
       acts.addEventListener('pointerdown', (e) => startClipReorder(e, c, block)); // ボタンの間はドラッグで並べ替え
       block.append(acts);
+      block.addEventListener('pointerenter', () => placeTlActs(block, acts));
       // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
       const dur = end - start;
       for (const k of c.tfKeys) {
@@ -2134,6 +2135,16 @@
     }
   }
 
+  // ボタンはクリップの中央に出す。タイムラインの左右の端からはみ出すときだけ内側へずらす
+  function placeTlActs(block, acts) {
+    acts.style.left = '50%';
+    acts.style.display = 'flex'; // 幅を測るため（:hover で表示されるのと同じ）
+    const b = block.getBoundingClientRect(), t = progTl.getBoundingClientRect();
+    const w = acts.offsetWidth;
+    acts.style.display = '';
+    const center = clamp(b.left + b.width / 2, t.left + w / 2, t.right - w / 2);
+    acts.style.left = (center - b.left) + 'px';
+  }
   function progTimeFromX(clientX) {
     const r = progTl.getBoundingClientRect();
     return clamp((clientX - r.left) / r.width, 0, 1) * totalDur;

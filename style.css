@@ -309,17 +309,17 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
   text-shadow: 0 1px 2px #000; pointer-events: none;
 }
 .pc-body { position: absolute; left: 0; right: 0; top: 19px; bottom: 0; border-radius: 0 0 4px 4px; overflow: hidden; }
-/* マウスを乗せると出るボタン（クリップの上に出す） */
+/* マウスを乗せると出るボタン：クリップリストと同じ大きさで、クリップの中央に出す
+   （クリップが狭いときははみ出して表示。タイムラインの端では内側へずらす：placeTlActs） */
 .pc-acts {
-  position: absolute; left: 2px; top: -27px; display: none; gap: 3px; padding: 2px; z-index: 6;
-  background: #14171df2; border: 1px solid #3d4352; border-radius: 7px; box-shadow: 0 2px 8px #0009; cursor: grab;
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; gap: 3px; z-index: 6;
+  white-space: nowrap; cursor: grab;
 }
-.pc-acts.right { left: auto; right: 2px; }
 .pclip:hover .pc-acts { display: flex; }
 .pclip.dragging .pc-acts { display: none; }
 .pc-acts button {
-  width: 26px; height: 24px; padding: 0; font-size: 15px; line-height: 1; border-radius: 5px; cursor: pointer;
-  background: #2a2f3a; color: var(--text, #e6e9ef); border: 1px solid #4a5163;
+  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 7px; padding: 0 5px; min-width: 30px;
+  cursor: pointer; font-size: 18px; line-height: 27px; box-shadow: 0 1px 4px #000a;
 }
 .pc-acts button:hover { background: #3d4454; border-color: #6b7488; }
 .pc-acts button.on { background: #2b4f99; border-color: #6ea0ff; color: #fff; }
