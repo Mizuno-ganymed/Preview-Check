@@ -67,7 +67,7 @@
         </select>
       </div>
       <div class="pencil-bar" id="pencilBar">
-        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
+        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画を録画」の動画に入ります（「通常レンダリング」には入りません）">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
           <div class="seg-toggle tool-toggle">
             <button id="toolPen" class="on" title="ペン">✎</button>
@@ -238,8 +238,8 @@
         <div class="row">
           <span class="lbl">方法</span>
           <select id="exportMethod">
-            <option value="offline">コマ落ちなし（1コマずつ変換）</option>
-            <option value="realtime">実時間で録画（操作どおりに録画）</option>
+            <option value="offline">通常レンダリング</option>
+            <option value="realtime">チェック動画を録画（操作通りに録画）</option>
           </select>
         </div>
         <div class="row">
@@ -420,7 +420,7 @@
     <p class="note"><b>checkEditor</b> — アニメーションのチェックバック用に、短い動画をつないだり切り離したりして確認するためのツールです。</p>
     <ul class="note about-list">
       <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
-      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、コマ落ちなしの書き出しなど一部の機能が使えない場合があります。</li>
+      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、通常レンダリングなど一部の機能が使えない場合があります。</li>
       <li><b>ライセンス：</b>MIT License（<a href="LICENSE" target="_blank" rel="noopener">全文</a>）。</li>
       <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）</li>
     </ul>

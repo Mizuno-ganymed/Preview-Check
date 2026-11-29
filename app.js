@@ -954,7 +954,7 @@
     for (const c of allClips()) if (c.video !== v && !c.video.paused) c.video.pause();
   }
 
-  // 「実時間で録画」中か（録画中は再生・スクラブの操作がそのまま録画される）
+  // 「チェック動画を録画」中か（録画中は再生・スクラブの操作がそのまま録画される）
   function liveRec() { return !!(state.exporting && !state.exporting.offline); }
   function blockedWhileRec() {
     if (!liveRec()) return false;
@@ -3038,7 +3038,7 @@
       ]);
     } catch (e) {
       if (e && e.name === 'AbortError') toast('書き出しを中止しました');
-      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「実時間で録画」をお試しください。'); }
+      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「チェック動画を録画」をお試しください。'); }
     } finally {
       state.exporting = null;
       $('#exportBtn').disabled = false;
@@ -3080,7 +3080,7 @@
   }
 
   // ====================================================================
-  // マイク（「実時間で録画」でナレーションを入れる）
+  // マイク（「チェック動画を録画」でナレーションを入れる）
   // ====================================================================
   const mic = { stream: null, src: null, gain: null, analyser: null, buf: null, level: 0, testing: false };
   async function openMic() {
@@ -3144,7 +3144,7 @@
     if (exportMethod() === 'offline') return startOfflineExport();
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
-    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。「コマ落ちなし」をお試しください。'); return; }
+    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。「通常レンダリング」をお試しください。'); return; }
     // 保存先を先に聞く（形式はブラウザが録画できるものに合わせる）
     const target = await chooseSaveTarget((pickMime() || 'video/webm').includes('mp4') ? 'mp4' : 'webm');
     if (!target) return;
@@ -4233,8 +4233,8 @@
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
     const missing = [];
-    if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) missing.push('コマ落ちなしの書き出し');
-    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) missing.push('実時間で録画');
+    if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) missing.push('通常レンダリング');
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) missing.push('チェック動画の録画');
     if (!missing.length) return;
     try { if (localStorage.getItem('checkEditor.browserNote') === '1') return; } catch { /* 覚えられない環境 */ }
     $('#browserNoteText').textContent = `このブラウザでは ${missing.join('・')} が使えません。すべての機能を使うには、パソコンの Chrome または Edge（最新版）で開いてください。`;
