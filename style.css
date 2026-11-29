@@ -436,6 +436,11 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 /* タイトル横のプロジェクト操作 */
 .project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
 #newProjDialog { max-width: 520px; }
+#saveDialog { width: min(560px, calc(100vw - 32px)); }
+#saveDialog .path { width: 100%; }
+#saveMsg:empty { display: none; }
+.export-saved { color: #5fd18a; overflow-wrap: anywhere; margin: 6px 0; }
+#saveTargetNote:empty { display: none; }
 .dlg-text { margin: 0 0 10px; line-height: 1.6; }
 .dlg-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 

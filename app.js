@@ -1701,7 +1701,7 @@
       el('div', { class: 'group-title' }, '向き'),
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: (e) => toggleFlip(c, 'flipH', e.target.closest('label')) }), '左右反転'),
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipV, onchange: (e) => toggleFlip(c, 'flipV', e.target.closest('label')) }), '上下反転'),
-      el('p', { class: 'note' }, 'プレビューと書き出し（ブラウザ・ffmpeg）の両方に反映されます。クリップ一覧のボタン（⇋ ⇅）でも切り替えられます。'),
+      el('p', { class: 'note' }, 'プレビューと書き出しの両方に反映されます。クリップ一覧のボタン（⇋ ⇅）でも切り替えられます。'),
     ));
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '音声'),
@@ -1882,7 +1882,7 @@
     box.append(el('p', { class: 'note' },
       'キーがないときは、値を変えるとクリップ全体にかかります。「◆ キーを打つ」と、キーとキーの間が動くアニメーションになります（キーがあるときに値を変えると、現在位置のキーが自動で作られます）。',
       el('br'),
-      '「✥ 画面で動かす」をオンにすると、プレビューのドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転できます。全体表示と書き出し（ブラウザ・ffmpeg）に反映されます。全体タイムラインの ◆ はドラッグで時間をずらせます。'));
+      '「✥ 画面で動かす」をオンにすると、プレビューのドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転できます。全体表示と書き出しに反映されます。全体タイムラインの ◆ はドラッグで時間をずらせます。'));
   }
 
   // 動きツール：プレビューをドラッグしてクリップを動かす
@@ -2512,9 +2512,108 @@
     $('#realtimeOptions').hidden = offline;
   }
   // コマ落ちしない書き出し（webcodecs-export.js）
-  async function startOfflineExport() {
+  // ====================================================================
+  // 書き出しの保存先（「書き出し開始」を押したときに先に聞き、終わったらそのまま保存する）
+  //   1) 保存ダイアログ（Chrome / Edge でこのページを直接開いたとき）
+  //   2) デスクトップアプリとしてインストールしたとき：保存先のパスを入れる画面（ファイルに直接書く）
+  //   3) それ以外（claude.ai の公開ページなど）：保存先を先に選べないので、終わったら保存の確認を出す
+  // ====================================================================
+  const SAVE_DIR_KEY = 'clipjoiner.saveDir';
+  function exportName(ext) { return `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`; }
+  function saveMode() {
+    if (desktop && desktop.fs) return 'path';
+    if (window.showSaveFilePicker && window.self === window.top) return 'picker'; // 枠の中（公開ページ）では使えない
+    return 'download';
+  }
+  function syncSaveNote() {
+    const m = saveMode();
+    $('#saveTargetNote').textContent = m === 'download'
+      ? (hosted
+        ? 'このページでは保存先を先に選べないため、書き出しが終わると保存の確認が出て、ブラウザの保存先（通常は「ダウンロード」フォルダ）に保存されます。毎回保存先を選びたいときは、ブラウザの設定で「ダウンロード前に各ファイルの保存場所を確認する」をオンにするか、このツールを Claude デスクトップアプリにインストールしてください。'
+        : '書き出しが終わると、ブラウザの保存先（通常は「ダウンロード」フォルダ）に保存されます。')
+      : '「書き出し開始」を押すと保存先を聞き、書き出しが終わったらそのまま保存します。';
+  }
+  async function chooseSaveTarget(ext) {
+    const name = exportName(ext);
+    if (window.showSaveFilePicker && !(desktop && desktop.fs)) {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: name, id: 'clipjoiner-export', startIn: 'videos',
+          types: [{ description: ext === 'mp4' ? 'MP4 動画' : 'WebM 動画', accept: { [ext === 'mp4' ? 'video/mp4' : 'video/webm']: ['.' + ext] } }],
+        });
+        return { kind: 'handle', handle, name: handle.name, label: handle.name };
+      } catch (e) {
+        if (e && e.name === 'AbortError') return null; // キャンセル
+        // 別のサイトの枠の中（公開ページ）などでは使えない：次の方法へ
+      }
+    }
+    if (desktop && desktop.fs) return chooseDesktopPath(name);
+    return { kind: 'download', name, label: name };
+  }
+  // デスクトップアプリ：保存先のパスを入れてもらう（前回のフォルダを覚えておく）
+  async function chooseDesktopPath(name) {
+    let dir = '';
+    try { dir = localStorage.getItem(SAVE_DIR_KEY) || ''; } catch { /* 覚えられない環境 */ }
+    if (!dir) dir = '~/Downloads';
+    const d = $('#saveDialog'), inp = $('#savePath'), msg = $('#saveMsg'), ok = $('#saveOk');
+    inp.value = joinPath(dir, name);
+    msg.textContent = '';
+    msg.classList.remove('ng');
+    ok.textContent = 'ここに保存して書き出す';
+    d.showModal();
+    inp.focus();
+    const st = inp.value.length - name.length;
+    inp.setSelectionRange(st, st + name.lastIndexOf('.')); // ファイル名（拡張子の前まで）を選んでおく
+    return new Promise((resolve) => {
+      let confirmOverwrite = '';
+      const finish = (v) => { ok.onclick = null; $('#saveCancel').onclick = null; d.onclose = null; inp.onkeydown = null; inp.oninput = null; if (d.open) d.close(); resolve(v); };
+      const bad = (t) => { msg.textContent = t; msg.classList.add('ng'); };
+      inp.oninput = () => { confirmOverwrite = ''; ok.textContent = 'ここに保存して書き出す'; msg.textContent = ''; };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } };
+      $('#saveCancel').onclick = () => finish(null);
+      d.onclose = () => finish(null);
+      ok.onclick = async () => {
+        let p = inp.value.trim();
+        if (!p) { bad('保存先を入力してください'); return; }
+        if (!/\.[A-Za-z0-9]+$/.test(p)) p += name.slice(name.lastIndexOf('.'));
+        const full = await expandHome(p);
+        const cut = Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\'));
+        const folder = cut > 0 ? full.slice(0, cut) : '';
+        try {
+          if (folder && !(await desktop.fs.exists(folder))) { bad('このフォルダが見つかりません: ' + folder); return; }
+          if (await desktop.fs.exists(full) && confirmOverwrite !== full) {
+            confirmOverwrite = full;
+            bad('同じ名前のファイルがあります。もう一度押すと上書きします。');
+            ok.textContent = '上書きして書き出す';
+            return;
+          }
+        } catch (e) { showPermissionHelp(e); bad(explainDesktopError(e)); return; }
+        const shownDir = p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+        try { if (shownDir) localStorage.setItem(SAVE_DIR_KEY, shownDir); } catch { /* 覚えられない環境 */ }
+        finish({ kind: 'path', path: full, name: full.slice(cut + 1), label: full });
+      };
+    });
+  }
+  // 書き出した動画を、選んでおいた保存先に保存する
+  async function saveToTarget(target, blob) {
+    if (target.kind === 'handle') {
+      const w = await target.handle.createWritable();
+      await w.write(blob);
+      await w.close();
+      return true;
+    }
+    if (target.kind === 'path') {
+      await desktop.fs.writeFile(target.path, new Uint8Array(await blob.arrayBuffer()));
+      return true;
+    }
+    return download(blob, target.name);
+  }
+
+  async function startOfflineExport(target) {
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
+    if (!target) target = await chooseSaveTarget('mp4');
+    if (!target) return; // 保存先を選ばなかった
     stop();
     applyOutputSize();
     const [W, H] = outputSize();
@@ -2536,31 +2635,51 @@
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = text;
       }, controller.signal);
-      const name = `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.mp4`;
-      showExportResult(res.blob, name, [
+      showExportResult(res.blob, target, [
         `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
         ...res.notes,
       ]);
     } catch (e) {
       if (e && e.name === 'AbortError') toast('書き出しを中止しました');
-      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「実時間で録画」か ffmpeg での書き出しをお試しください。'); }
+      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「実時間で録画」をお試しください。'); }
     } finally {
       state.exporting = null;
       $('#exportBtn').disabled = false;
       $('#exportProgress').classList.add('hidden');
     }
   }
-  function showExportResult(blob, name, notes = []) {
+  // 書き出しが終わったら、選んでおいた保存先にそのまま保存する
+  async function showExportResult(blob, target, notes = []) {
     const url = URL.createObjectURL(blob);
     const box = $('#exportResult');
     box.innerHTML = '';
-    box.append(
-      el('button', { class: 'btn primary block', onclick: () => download(blob, name) }, `⬇ ${name} を保存（${(blob.size / 1048576).toFixed(1)} MB）`),
-      ...notes.map((n) => el('p', { class: 'note' }, n)),
-      el('video', { src: url, controls: true }),
-    );
-    if (!hosted) download(blob, name);
-    toast(hosted ? '書き出し完了。「保存」ボタンで保存できます' : '書き出しが完了しました');
+    const status = el('p', { class: 'note' }, '保存しています…');
+    const again = el('button', { class: 'btn block', onclick: () => download(blob, target.name) }, `⬇ ${target.name} を別に保存（${(blob.size / 1048576).toFixed(1)} MB）`);
+    box.append(status, ...notes.map((n) => el('p', { class: 'note' }, n)), el('video', { src: url, controls: true }));
+    let ok = false;
+    try { ok = await saveToTarget(target, blob); } catch (e) {
+      console.error(e);
+      if (target.kind === 'path') showPermissionHelp(e);
+      status.className = 'note ng';
+      status.textContent = '保存できませんでした: ' + (target.kind === 'path' ? explainDesktopError(e) : ((e && e.message) || e)) + '　下のボタンで保存し直せます。';
+      box.insertBefore(again, status.nextSibling);
+      toast('書き出しは完了しましたが、保存できませんでした');
+      return;
+    }
+    if (ok === false) {
+      status.textContent = '保存されませんでした。下のボタンで保存できます。';
+      box.insertBefore(again, status.nextSibling);
+      toast('書き出しが完了しました（保存はされていません）');
+      return;
+    }
+    status.className = 'export-saved';
+    status.textContent = target.kind === 'download' ? `保存しました: ${target.name}（ブラウザの保存先）` : `保存しました: ${target.label}`;
+    if (target.kind === 'path' && desktop.shell) {
+      box.insertBefore(el('div', { class: 'row' },
+        el('button', { class: 'btn small', onclick: () => desktop.shell.showItemInFolder(target.path).catch((e) => toast(explainDesktopError(e))) }, 'フォルダで表示'),
+        el('button', { class: 'btn small', onclick: () => desktop.shell.openPath(target.path).catch((e) => toast(explainDesktopError(e))) }, '開く')), status.nextSibling);
+    }
+    toast('書き出して保存しました');
   }
 
   // ====================================================================
@@ -2624,10 +2743,14 @@
   });
 
   async function startExport() {
+    if (state.exporting) return;
     if (exportMethod() === 'offline') return startOfflineExport();
     buildPieces();
     if (!pieces.length) { toast('クリップがありません'); return; }
-    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。ffmpeg コマンドをご利用ください。'); return; }
+    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。「コマ落ちなし」をお試しください。'); return; }
+    // 保存先を先に聞く（形式はブラウザが録画できるものに合わせる）
+    const target = await chooseSaveTarget((pickMime() || 'video/webm').includes('mp4') ? 'mp4' : 'webm');
+    if (!target) return;
     const useMic = $('#recMic').checked;
     if (useMic) {
       try { await openMic(); } catch (e) { showMessage(micErrorText(e)); return; }
@@ -2652,7 +2775,7 @@
     }
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    state.exporting = { rec, chunks, mime: rec.mimeType || mime, running: false, cancelled: false };
+    state.exporting = { rec, chunks, mime: rec.mimeType || mime, running: false, cancelled: false, target };
     monitorGain.gain.value = $('#exportMonitor').checked ? 1 : 0;
     $('#exportProgress').classList.remove('hidden');
     $('#exportResult').innerHTML = '';
@@ -2720,9 +2843,7 @@
     if (!ex || ex.cancelled) { toast('書き出しを中止しました'); return; }
     const type = (ex.mime || 'video/webm').split(';')[0];
     const blob = new Blob(ex.chunks, { type });
-    const ext = type.includes('mp4') ? 'mp4' : 'webm';
-    const name = `joined_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`;
-    showExportResult(blob, name);
+    showExportResult(blob, ex.target);
   }
 
   // ====================================================================
@@ -3551,6 +3672,7 @@
     if (hosted) {
       try { desktop = await window.claude.use('desktop'); } catch { desktop = null; }
     }
+    syncSaveNote();
     const ffDesktop = !!(desktop && desktop.childProcess && desktop.fs);
     for (const id of ['#ffPath', '#ffDetect', '#ffCheck']) $(id).disabled = !ffDesktop;
     if (!ffDesktop) $('#ffPrefsNote').textContent = 'ffmpeg の場所は、Claude デスクトップアプリでこのツールをアプリとしてインストールし、そのアプリから開いたときに指定できます（ffmpeg で直接書き出すときに使います）。いまの環境では、「書き出し」タブの「ffmpeg コマンドで書き出し」をお使いください。';

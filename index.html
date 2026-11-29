@@ -13,10 +13,10 @@
     <div class="project-actions">
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
     </div>
-    <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（ffmpeg で直接書き出せるようになります）">アプリとしてインストール</button>
+    <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（書き出した動画を、指定した場所へそのまま保存できるようになります）">アプリとしてインストール</button>
   </div>
   <div class="top-actions">
-    <button class="btn" id="prefsBtn" title="重ねて表示・ffmpeg の場所・キーボードショートカット">⚙ 環境設定</button>
+    <button class="btn" id="prefsBtn" title="重ねて表示・キーボードショートカット">⚙ 環境設定</button>
   </div>
 </header>
 
@@ -176,7 +176,7 @@
       <div class="group">
         <div class="group-title">音声</div>
         <label class="chk"><input type="checkbox" id="removeAllAudio"> 完成動画の音声off（すべてのクリップ）</label>
-        <p class="note">チェックすると、プレビューも無音になり、ブラウザ書き出しでも ffmpeg でも音声トラックのない動画になります。特定のクリップだけ音声off / on にするときは「クリップ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
+        <p class="note">チェックすると、プレビューも無音になり、書き出した動画も音声トラックのない動画になります。特定のクリップだけ音声off / on にするときは「クリップ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
       </div>
       <div class="group">
         <div class="group-title">出力サイズ</div>
@@ -240,7 +240,8 @@
           </div>
           <label class="chk" id="exportMonitorRow"><input type="checkbox" id="exportMonitor"> 書き出し中も音を鳴らす</label>
         </div>
-        <button class="btn primary block" id="exportBtn">書き出し開始</button>
+        <button class="btn primary block" id="exportBtn" title="押すと保存先を聞いてから書き出しを始め、終わったらそのまま保存します">書き出し開始</button>
+        <p class="note" id="saveTargetNote"></p>
         <div class="progress hidden" id="exportProgress">
           <div class="bar"><div id="exportBar"></div></div>
           <div class="row"><span id="exportStatus" class="muted"></span></div>
@@ -251,7 +252,8 @@
         <p class="note" id="exportNoteRealtime" hidden>画面に映っているとおりに実時間で録画します。録画中も再生・停止（Space）、全体タイムラインやプレビューでのスクラブ、コマ送りができ、その操作がそのまま録画されます（編集はできません）。「録画を終了して保存」でいつでも終えられます。書き出し中はこのタブを前面に表示したままにしてください。コマ落ちが起きることがあります。形式はブラウザにより MP4 または WebM になります。</p>
       </div>
 
-      <div class="group" id="directGroup">
+      <!-- ffmpeg は一旦非表示（再表示するときは、この2つのグループと環境設定の ffmpeg の hidden を外す） -->
+      <div class="group" id="directGroup" hidden>
         <div class="group-title">ffmpeg で直接書き出し（高画質）</div>
         <div id="directUnavailable">
           <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
@@ -282,7 +284,7 @@
         </div>
       </div>
 
-      <div class="group">
+      <div class="group" id="ffmpegGroup" hidden>
         <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
         <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。「音声none」のクリップは自動で無音として扱います。音声の有無が判定できない形式で音声のない動画を使う場合は、そのクリップを音声offにしてから生成してください。</p>
         <button class="btn block" id="ffmpegBtn">コマンドを生成</button>
@@ -359,11 +361,12 @@
             <option value="0.25">画面の 1/16（縦横 1/4）</option>
           </select>
         </div>
-        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
+        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、書き出した動画にも入ります。</p>
       
     <p class="note">動画ビュー上のバーにある「倍率表示」「元動画」のチェックと連動しています。</p>
   </section>
-  <section class="prefs-sec" id="prefsFfmpeg">
+  <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
+  <section class="prefs-sec" id="prefsFfmpeg" hidden>
     <h4>ffmpeg</h4>
     <p class="note" id="ffPrefsNote">「書き出し」タブの「ffmpeg で直接書き出し」で使う ffmpeg の場所です。Claude デスクトップアプリでこのツールをアプリとしてインストールしたときに使えます。</p>
     <label class="field-label" for="ffPath">ffmpeg の場所</label>
@@ -389,6 +392,17 @@
     <button class="btn primary" value="discard">新規作成</button>
     <button class="btn" value="cancel" autofocus>キャンセル</button>
   </form>
+</dialog>
+<dialog id="saveDialog">
+  <h3>保存先</h3>
+  <p class="dlg-text muted">書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。</p>
+  <label class="field-label" for="savePath">保存先のパス</label>
+  <input type="text" id="savePath" class="path" spellcheck="false" autocomplete="off">
+  <p class="note" id="saveMsg"></p>
+  <div class="dlg-actions">
+    <button class="btn primary" id="saveOk">ここに保存して書き出す</button>
+    <button class="btn" id="saveCancel">キャンセル</button>
+  </div>
 </dialog>
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <script src="vendor/mp4box.all.min.js"></script>
