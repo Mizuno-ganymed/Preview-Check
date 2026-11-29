@@ -150,6 +150,7 @@
     badge: true,               // 右上に伸縮率を表示
     pip: false,                // 左上に元のソース動画（最初は非表示）
     pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
+    pipTrack: 'orig',          // 左上に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
   };
 
   const guides = {
@@ -626,7 +627,7 @@
   }
   // 再生・停止・スクラブに合わせて、元動画を元の速さで追従させる
   function updatePip() {
-    const p = state.mode === 'program' && settings.pip ? pieces[state.pieceIdx] : null;
+    const p = state.mode === 'program' && settings.pip && settings.pipTrack === 'orig' ? pieces[state.pieceIdx] : null;
     const c = p ? p.clip : null;
     if (pipClip && pipClip !== c && pipClip.pipVideo && !pipClip.pipVideo.paused) pipClip.pipVideo.pause();
     pipClip = c;
@@ -671,11 +672,38 @@
     if (c.pipSnap) return [c.pipSnap, c.pipSnap.width, c.pipSnap.height];
     return [null, 0, 0];
   }
+  // 小窓にタイムラインを描く。シーク中などで新しい絵がないときは、直前の絵を使う（黒くしない）
+  function drawTrackPip(tr) {
+    const O = window.ClipJoinerOverlay;
+    const W = screen.width, H = screen.height;
+    const { bw, bh } = O.pipGeom(W, H, settings.pipScale);
+    let snap = tr.pipSnap;
+    if (!snap || snap.width !== bw || snap.height !== bh) {
+      snap = tr.pipSnap = document.createElement('canvas');
+      snap.width = bw; snap.height = bh;
+      snap.getContext('2d').fillRect(0, 0, bw, bh);
+    }
+    const sg = snap.getContext('2d');
+    if (trackPieceAt(tr, state.progT) < 0) { sg.fillStyle = '#000'; sg.fillRect(0, 0, bw, bh); }
+    else if (tr.video) {
+      const f = frameImage(tr.video);
+      if (f) {
+        const c = tr.video._clip;
+        const st = clipStartOut(c);
+        const tf = st == null ? null : tfForDraw(c, state.progT - st);
+        sg.fillStyle = '#000';
+        sg.fillRect(0, 0, bw, bh);
+        O.drawLayer(sg, bw, bh, f[0], f[1], f[2], 0, settings.fit, !!c.flipH, !!c.flipV, tf);
+      }
+    }
+    O.drawPipTimeline(sctx, W, H, settings.pipScale, `タイムライン ${tr.id}`, (g) => g.drawImage(snap, 0, 0));
+  }
   function drawOverlays() {
     const W = screen.width, H = screen.height;
     const O = window.ClipJoinerOverlay;
     if (!O) return;
-    if (settings.pip && state.mode === 'program' && pipClip) {
+    if (pipTrackId() && state.mode === 'program') drawTrackPip(trackById(pipTrackId()));
+    else if (settings.pip && state.mode === 'program' && pipClip) {
       const [img, iw, ih] = pipImage(pipClip);
       O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV);
     }
@@ -996,6 +1024,10 @@
    *   表示しているトラックがどれも区間を持たない時刻は、時計で進める。
    */
   let leadTid = null;
+  // 小窓に出しているタイムライン（なければ null）
+  const pipTrackId = () => (settings.pip && settings.pipTrack !== 'orig' ? settings.pipTrack : null);
+  // 動画を動かすトラック：表示中、または小窓に出しているもの
+  const trackRuns = (tr) => tr.visible || pipTrackId() === tr.id;
   function enterTrackPiece(tr, i, t, forceSeek) {
     const p = tr.pieces[i];
     if (!p) return;
@@ -1044,7 +1076,7 @@
   }
   // 先導しないトラックを progT に合わせる
   function syncTrack(tr, t) {
-    if (!tr.visible) { releaseTrack(tr); return; }
+    if (!trackRuns(tr)) { releaseTrack(tr); return; }
     const i = trackPieceAt(tr, t);
     if (i < 0) { releaseTrack(tr); return; }
     if (i !== tr.idx || !tr.video) { enterTrackPiece(tr, i, t, !(tr.video && i === tr.idx + 1)); return; }
@@ -1117,7 +1149,7 @@
     state.progT = clamp(t, 0, totalDur);
     leadTid = null;
     for (const tr of tracks) {
-      const i = tr.visible ? trackPieceAt(tr, state.progT) : -1;
+      const i = trackRuns(tr) ? trackPieceAt(tr, state.progT) : -1;
       if (i < 0) releaseTrack(tr);
       else enterTrackPiece(tr, i, state.progT, true);
     }
@@ -2989,7 +3021,11 @@
         leadPieces: activeTrack().pieces.slice(), // 右上の倍率・左上の元動画は、編集中のトラックのもの
         totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
         bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
-        overlay: { badge: settings.badge, pip: settings.pip, pipScale: settings.pipScale, pipCaption: '元の速さ' },
+        overlay: {
+          badge: settings.badge, pip: settings.pip, pipScale: settings.pipScale,
+          pipCaption: pipTrackId() ? `タイムライン ${pipTrackId()}` : '元の速さ',
+          pipPieces: pipTrackId() ? trackById(pipTrackId()).pieces.slice() : null, // 小窓にタイムラインを出すとき
+        },
         badgeText: badgeTextForPiece,
         tfAt: tfForDraw,
       }, ({ ratio, text }) => {
@@ -3290,7 +3326,7 @@
   // 日本語の文字はパソコンごとにフォントの場所が違うため、ブラウザでプレビューと同じ見た目の PNG にして重ねる。
   function ffOverlayPlan() {
     const O = window.ClipJoinerOverlay;
-    if (!O || (!settings.badge && !settings.pip)) return null;
+    if (!O || (!settings.badge && !(settings.pip && settings.pipTrack === 'orig'))) return null;
     buildPieces();
     const [W, H] = outputSize();
     const files = [];
@@ -3304,7 +3340,7 @@
       });
     }
     let pip = null;
-    if (settings.pip) {
+    if (settings.pip && settings.pipTrack === 'orig') { // タイムラインの小窓は ffmpeg では未対応
       const png = O.pipChromePng(W, H, settings.pipScale, '元の速さ');
       pip = { name: 'clipjoiner_pipframe.png', x: png.x, y: png.y, bw: png.bw, bh: png.bh };
       files.push({ name: pip.name, dataUrl: png.dataUrl });
@@ -3645,7 +3681,7 @@
     const mirror = document.querySelector(`[data-ov="${key}"]`);
     if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
-    if (key === 'pip') { syncPipScaleUI(); preloadPips(); }
+    if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
     if (activeVideo) drawFrame(activeVideo);
   }
   $('#ovBadge').addEventListener('change', (e) => setOverlay('badge', e.target.checked));
@@ -3657,7 +3693,18 @@
     $('#pipScale').value = v;
     $('#pipScaleBar').value = v;
     $('#pipScaleBar').hidden = !settings.pip;
+    $('#pipTrack').value = settings.pipTrack;
+    $('#pipTrackBar').value = settings.pipTrack;
+    $('#pipTrackBar').hidden = !settings.pip;
   }
+  // 小窓に出すもの（元の速さ / タイムライン A・B・C）
+  function setPipTrack(v) {
+    settings.pipTrack = v;
+    if (v !== 'orig' && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
+    syncPipScaleUI();
+    if (state.mode === 'program' && !state.playing) seekProgram(state.progT); // 非表示のタイムラインも動かす
+  }
+  for (const id of ['#pipTrack', '#pipTrackBar']) $(id).addEventListener('change', (e) => setPipTrack(e.target.value));
   for (const id of ['#pipScale', '#pipScaleBar']) {
     $(id).addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
   }
