@@ -49,10 +49,23 @@
     return e;
   }
   let toastTimer = 0;
-  function toast(msg) {
+  // anchor を渡すと、そのボタンの並び（アイコン）の上に出す（アイコンに重ならないように）
+  function toast(msg, anchor) {
     let t = $('.toast');
     if (!t) { t = el('div', { class: 'toast' }); document.body.append(t); }
     t.textContent = msg;
+    t.classList.remove('anchored');
+    t.style.left = t.style.top = '';
+    if (anchor && anchor.isConnected) {
+      const group = anchor.closest('.acts, .pc-acts') || anchor;
+      const g = group.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+      t.classList.add('anchored');
+      const w = t.offsetWidth, h = t.offsetHeight;
+      const x = clamp(b.left + b.width / 2 - w / 2, 8, window.innerWidth - w - 8);
+      const y = g.top - h - 8 >= 4 ? g.top - h - 8 : g.bottom + 8; // 上に入らなければ下
+      t.style.left = x + 'px';
+      t.style.top = y + 'px';
+    }
     t.style.opacity = '1';
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 1800);
@@ -769,10 +782,10 @@
     return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
   }
   // クリップごとの左右反転・上下反転
-  function toggleFlip(c, key) {
+  function toggleFlip(c, key, anchor) {
     commit();
     c[key] = !c[key];
-    toast(`${c.name}：${key === 'flipH' ? '左右反転' : '上下反転'}${c[key] ? 'オン' : 'オフ'}`);
+    toast(`${c.name}：${key === 'flipH' ? '左右反転' : '上下反転'}${c[key] ? 'オン' : 'オフ'}`, anchor);
     refreshAll();
     if (activeVideo) drawFrame(activeVideo);
   }
@@ -1467,8 +1480,8 @@
             el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
             el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕')),
           el('div', { class: 'acts-row' },
-            el('button', { class: c.flipH ? 'on' : '', title: c.flipH ? '左右反転を戻す' : '左右反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipH'); } }, '⇋'),
-            el('button', { class: c.flipV ? 'on' : '', title: c.flipV ? '上下反転を戻す' : '上下反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipV'); } }, '⇅'),
+            el('button', { class: c.flipH ? 'on' : '', title: c.flipH ? '左右反転を戻す' : '左右反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipH', e.currentTarget); } }, '⇋'),
+            el('button', { class: c.flipV ? 'on' : '', title: c.flipV ? '上下反転を戻す' : '上下反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipV', e.currentTarget); } }, '⇅'),
             c.hasAudio === false
               ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
               : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪')),
@@ -1646,8 +1659,8 @@
     renderTfPanel(true);
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '向き'),
-      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: () => toggleFlip(c, 'flipH') }), '左右反転'),
-      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipV, onchange: () => toggleFlip(c, 'flipV') }), '上下反転'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: (e) => toggleFlip(c, 'flipH', e.target.closest('label')) }), '左右反転'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipV, onchange: (e) => toggleFlip(c, 'flipV', e.target.closest('label')) }), '上下反転'),
       el('p', { class: 'note' }, 'プレビューと書き出し（ブラウザ・ffmpeg）の両方に反映されます。クリップ一覧のボタン（⇋ ⇅）でも切り替えられます。'),
     ));
     box.append(el('div', { class: 'group' },
@@ -2095,7 +2108,7 @@
       const B = (title, text, fn, opts = {}) => {
         const b = el('button', { class: opts.cls || '', title, disabled: !!opts.disabled }, text);
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', (e) => { e.stopPropagation(); if (!blockedWhileRec()) fn(); });
+        b.addEventListener('click', (e) => { e.stopPropagation(); if (!blockedWhileRec()) fn(b); });
         return b;
       };
       const last = clips.length - 1;
@@ -2104,8 +2117,8 @@
         B('右へ', '→', () => moveClip(c.id, ci + 2), { disabled: ci >= last }),
         B('複製', '⧉', () => duplicateClip(c.id)),
         B('削除', '✕', () => removeClip(c.id)),
-        B(c.flipH ? '左右反転を戻す' : '左右反転', '⇋', () => toggleFlip(c, 'flipH'), { cls: c.flipH ? 'on' : '' }),
-        B(c.flipV ? '上下反転を戻す' : '上下反転', '⇅', () => toggleFlip(c, 'flipV'), { cls: c.flipV ? 'on' : '' }),
+        B(c.flipH ? '左右反転を戻す' : '左右反転', '⇋', (b) => toggleFlip(c, 'flipH', b), { cls: c.flipH ? 'on' : '' }),
+        B(c.flipV ? '上下反転を戻す' : '上下反転', '⇅', (b) => toggleFlip(c, 'flipV', b), { cls: c.flipV ? 'on' : '' }),
         c.hasAudio === false
           ? B('音声none（この動画には音声が入っていません）', '♪', () => {}, { cls: 'audio-off', disabled: true })
           : B(c.muted ? '音声on' : '音声off', '♪', () => toggleClipAudio(c), { cls: c.muted ? 'audio-off' : '' }));
