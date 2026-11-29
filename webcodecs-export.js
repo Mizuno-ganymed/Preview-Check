@@ -579,6 +579,7 @@
           const sc = job.fit === 'cover' ? Math.max(W / rw, H / rh) : Math.min(W / rw, H / rh);
           g.save();
           g.translate(W / 2, H / 2);
+          if (clip.flipH || clip.flipV) g.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1);
           if (rot) g.rotate((rot * Math.PI) / 180);
           g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
           g.restore();
@@ -592,7 +593,7 @@
           const pt = clamp(clip.in + (t - firstOut.get(clip)), clip.in, clip.out - 0.001); // アウト点の手前で止める
           const pimg = await pipSource.src.frameAt(pt);
           const [pw, ph] = pimg ? pipSource.src.size(pimg) : [0, 0];
-          drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption);
+          drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV);
         }
         if (ov.badge && job.badgeText) drawBadge(g, W, H, job.badgeText(p));
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
@@ -699,7 +700,7 @@
     }
     g.restore();
   }
-  function drawPip(g, W, H, img, iw, ih, rot, scale, caption) {
+  function drawPip(g, W, H, img, iw, ih, rot, scale, caption, flipH, flipV) {
     const { x, y, bw, bh } = pipGeom(W, H, scale);
     g.save();
     g.fillStyle = '#000';
@@ -709,6 +710,7 @@
       const rw = rot % 180 ? ih : iw, rh = rot % 180 ? iw : ih;
       const sc = Math.min(bw / rw, bh / rh);
       g.translate(x + bw / 2, y + bh / 2);
+      if (flipH || flipV) g.scale(flipH ? -1 : 1, flipV ? -1 : 1); // 表示の向きで反転（回転より後）
       if (rot) g.rotate((rot * Math.PI) / 180);
       g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
     }

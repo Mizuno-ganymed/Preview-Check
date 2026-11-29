@@ -88,6 +88,75 @@
     }
   }
 
+  // ダイナミックシンメトリー
+  //   対角線 2 本と、残りの角から対角線へ直角に引いた逆対角線 4 本（画面の端まで伸ばす）。
+  //   対角線と逆対角線の交点 4 つが「アイ」。dsGrid ならアイを通る縦線・横線も引く。
+  function dynamicGeometry(r) {
+    const TL = [r.x, r.y], TR = [r.x + r.w, r.y], BL = [r.x, r.y + r.h], BR = [r.x + r.w, r.y + r.h];
+    const foot = (P, A, B) => {
+      const dx = B[0] - A[0], dy = B[1] - A[1];
+      const t = ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / (dx * dx + dy * dy);
+      return [A[0] + t * dx, A[1] + t * dy];
+    };
+    // 角 P から点 Q の方向へ、枠に当たるまで伸ばした端点
+    const toEdge = (P, Q) => {
+      const dx = Q[0] - P[0], dy = Q[1] - P[1];
+      let t = Infinity;
+      if (dx > 1e-9) t = Math.min(t, (r.x + r.w - P[0]) / dx);
+      if (dx < -1e-9) t = Math.min(t, (r.x - P[0]) / dx);
+      if (dy > 1e-9) t = Math.min(t, (r.y + r.h - P[1]) / dy);
+      if (dy < -1e-9) t = Math.min(t, (r.y - P[1]) / dy);
+      return [P[0] + dx * t, P[1] + dy * t];
+    };
+    const pairs = [[TL, BL, TR], [BR, BL, TR], [BL, TL, BR], [TR, TL, BR]];
+    const recips = pairs.map(([P, A, B]) => { const e = foot(P, A, B); return { from: P, eye: e, to: toEdge(P, e) }; });
+    return { diagonals: [[TL, BR], [BL, TR]], recips, eyes: recips.map((q) => q.eye) };
+  }
+  function drawDynamicSymmetry(ctx, r, o) {
+    const g = dynamicGeometry(r);
+    for (const [A, B] of g.diagonals) line(ctx, A[0], A[1], B[0], B[1]);
+    ctx.save();
+    ctx.setLineDash([10, 5]);
+    for (const q of g.recips) line(ctx, q.from[0], q.from[1], q.to[0], q.to[1]);
+    ctx.restore();
+    if (o.dsGrid) {
+      ctx.save();
+      ctx.globalAlpha *= 0.55;
+      ctx.setLineDash([3, 5]);
+      const xs = [...new Set(g.eyes.map((e) => Math.round(e[0] * 10) / 10))];
+      const ys = [...new Set(g.eyes.map((e) => Math.round(e[1] * 10) / 10))];
+      for (const x of xs) line(ctx, x, r.y, x, r.y + r.h);
+      for (const y of ys) line(ctx, r.x, y, r.x + r.w, y);
+      ctx.restore();
+    }
+    // アイ（主役を置く候補）
+    ctx.save();
+    const rad = Math.max(3, o.width * 3.2);
+    for (const e of g.eyes) {
+      ctx.beginPath();
+      ctx.arc(e[0], e[1], rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(e[0], e[1], rad * 0.35, 0, Math.PI * 2);
+      ctx.fillStyle = o.color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  // 黄金螺旋の渦の中心（説明ページで使う）
+  function spiralEye(r, orient) {
+    let x = 0, y = 0, w = PHI, h = 1;
+    for (let i = 0; i < 40; i++) {
+      const d = i % 4;
+      if (d === 0) { x += h; w -= h; } else if (d === 1) { y += w; h -= w; } else if (d === 2) { w -= h; } else { h -= w; }
+    }
+    let u = (x + w / 2) / PHI, v = y + h / 2;
+    if (r.h > r.w) { const t = u; u = v; v = t; }
+    if (orient === 1 || orient === 3) u = 1 - u;
+    if (orient === 2 || orient === 3) v = 1 - v;
+    return [r.x + u * r.w, r.y + v * r.h];
+  }
+
   function drawCompositionGuides(ctx, frame, o) {
     ctx.save();
     let r = frame;
@@ -161,6 +230,7 @@
       ctx.restore();
     }
     if (o.triangles) drawTriangles(ctx, r);
+    if (o.dynamic) drawDynamicSymmetry(ctx, r, o);
     if (o.spiral) drawSpiral(ctx, r, o.spiralOrient | 0);
     if (o.safe) {
       ctx.save();
@@ -181,4 +251,5 @@
   }
 
   window.drawCompositionGuides = drawCompositionGuides;
+  window.CompositionGeometry = { dynamicGeometry, spiralEye, fitRatio, PHI };
 })();

@@ -125,6 +125,7 @@
   const guides = {
     enabled: true,
     thirds: true, phi: false, diagonals: false, center: false, triangles: false, spiral: false,
+    dynamic: false, dsGrid: false,
     spiralOrient: 0, grid: false, gridCols: 4, gridRows: 4, safe: false,
     maskRatio: 0, color: '#ffffff', opacity: 0.7, width: 1,
   };
@@ -150,6 +151,7 @@
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
+      flipH: false, flipV: false, // 左右反転・上下反転
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
       hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
@@ -324,12 +326,21 @@
     octx.restore();
   }
 
-  function drawImageFit(img, vw, vh) {
+  function drawImageFit(img, vw, vh, clip) {
     const W = screen.width, H = screen.height;
     const scale = settings.fit === 'cover' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
     const dw = vw * scale, dh = vh * scale;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
+    if (clip && (clip.flipH || clip.flipV)) {
+      // クリップごとの左右反転・上下反転
+      sctx.save();
+      sctx.translate(W / 2, H / 2);
+      sctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1);
+      sctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      sctx.restore();
+      return;
+    }
     sctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
   }
   function drawFrame(video) {
@@ -344,11 +355,11 @@
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
         const bmp = scrubBitmap(c, target);
-        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height); drawOverlays(); drawAnnotations(); return; }
+        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height, c); drawOverlays(); drawAnnotations(); return; }
       }
     }
     if (!ready) { if (anno.dirty) drawAnnotations(); return; }
-    drawImageFit(video, video.videoWidth, video.videoHeight);
+    drawImageFit(video, video.videoWidth, video.videoHeight, c);
     drawOverlays();
     drawAnnotations();
   }
@@ -484,7 +495,7 @@
     if (!O) return;
     if (settings.pip && state.mode === 'program' && pipClip) {
       const [img, iw, ih] = pipImage(pipClip);
-      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ');
+      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV);
     }
     if (settings.badge) {
       const t = currentBadgeText();
@@ -669,6 +680,18 @@
       : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '「書き出し」タブで完成動画の音声offが設定されています')
       : '音声が入ります';
     return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
+  }
+  // クリップごとの左右反転・上下反転
+  function toggleFlip(c, key) {
+    commit();
+    c[key] = !c[key];
+    toast(`${c.name}：${key === 'flipH' ? '左右反転' : '上下反転'}${c[key] ? 'オン' : 'オフ'}`);
+    refreshAll();
+    if (activeVideo) drawFrame(activeVideo);
+  }
+  function flipCss(c) {
+    if (!c.flipH && !c.flipV) return '';
+    return `transform:scale(${c.flipH ? -1 : 1},${c.flipV ? -1 : 1});`;
   }
   function toggleClipAudio(c) {
     commit();
@@ -897,7 +920,7 @@
       order: clips.map((c) => c.id),
       clips: clips.map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
-        muted: c.muted, volume: c.volume, keys: c.keys.map((k) => ({ ...k })),
+        muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map((k) => ({ ...k })),
       })),
     });
   }
@@ -906,7 +929,7 @@
     for (const d of s.clips) {
       const c = clipById.get(d.id);
       if (!c) continue;
-      Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, keys: d.keys });
+      Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, flipH: !!d.flipH, flipV: !!d.flipV, keys: d.keys });
       updateClipGain(c);
     }
     clips = s.order.map((id) => clipById.get(id)).filter(Boolean);
@@ -963,7 +986,6 @@
           if ('mozHasAudio' in v) c.hasAudio = !!v.mozHasAudio;
           else if (v.audioTracks && 'length' in v.audioTracks) c.hasAudio = v.audioTracks.length > 0;
         }
-        if (pendingProject) applyProjectTo(c);
         const wantPlay = state.pendingPlay; // 読み込み前に押された再生（下の selectClip で消えないように先に覚える）
         if (!selectedClip()) selectClip(c.id);
         else if (c.id === state.selectedId) selectClip(c.id);
@@ -1295,7 +1317,7 @@
     const c = createClip(src.file);
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
-      muted: src.muted, volume: src.volume, keys: src.keys.map((k) => ({ ...k, id: uid() })),
+      muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
@@ -1323,23 +1345,29 @@
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
       const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : ''), draggable: 'true', 'data-id': c.id },
         el('div', { class: 'idx', title: 'ドラッグで並べ替え' }, String(i + 1)),
-        el('div', { class: 'thumb', style: c.thumb ? `background-image:url(${c.thumb})` : '' },
+        el('div', { class: 'thumb', style: (c.thumb ? `background-image:url(${c.thumb});` : '') + flipCss(c) },
           el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
             el('i', { style: `width:${c.scrub ? (c.scrub.progress * 100).toFixed(0) : 0}%` }))),
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.name }, c.name),
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : c.failed ? '読み込めません' : '読み込み中…',
-            audioBadge(c)),
+            audioBadge(c),
+            c.flipH ? el('span', { class: 'badge-flip', title: '左右反転' }, '⇋') : null,
+            c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null),
         ),
         el('div', { class: 'acts' },
-          el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
-          el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
-          c.hasAudio === false
-            ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
-            : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪'),
-          el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
-          el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕'),
+          el('div', { class: 'acts-row' },
+            el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
+            el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
+            el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
+            el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕')),
+          el('div', { class: 'acts-row' },
+            el('button', { class: c.flipH ? 'on' : '', title: c.flipH ? '左右反転を戻す' : '左右反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipH'); } }, '⇋'),
+            el('button', { class: c.flipV ? 'on' : '', title: c.flipV ? '上下反転を戻す' : '上下反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipV'); } }, '⇅'),
+            c.hasAudio === false
+              ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
+              : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪')),
         ),
       );
       li.addEventListener('click', () => {
@@ -1511,6 +1539,12 @@
     vol.addEventListener('input', () => { c.volume = +vol.value; updateClipGain(c); });
     vol.addEventListener('change', () => { refreshAll(); });
     box.append(el('div', { class: 'group' },
+      el('div', { class: 'group-title' }, '向き'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: () => toggleFlip(c, 'flipH') }), '左右反転'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipV, onchange: () => toggleFlip(c, 'flipV') }), '上下反転'),
+      el('p', { class: 'note' }, 'プレビューと書き出し（ブラウザ・ffmpeg）の両方に反映されます。クリップ一覧のボタン（⇋ ⇅）でも切り替えられます。'),
+    ));
+    box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '音声'),
       c.hasAudio === false ? el('p', { class: 'note' }, 'この動画には音声が入っていません（音声none）。完成動画のこの部分は無音になります。') : null,
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, disabled: c.hasAudio === false, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声off'),
@@ -1568,6 +1602,7 @@
       film.innerHTML = '';
       for (const u of c.thumbs) film.append(el('div', { style: `background-image:url(${u})` }));
     }
+    for (const d of film.children) d.style.transform = flipCss(c).replace(/^transform:|;$/g, '') || '';
     $('#shadeL').style.width = pct(c.in, d);
     $('#shadeR').style.width = pct(d - c.out, d);
     const hi = $('#handleIn'), ho = $('#handleOut');
@@ -1874,8 +1909,6 @@
     renderProgramTimeline();
     if (!opts.skipInspector) renderInspector();
     renderAllTimes();
-    $('#undoBtn').disabled = !undoStack.length;
-    $('#redoBtn').disabled = !redoStack.length;
   }
 
   // ====================================================================
@@ -2244,12 +2277,13 @@
       const c = p.clip;
       const file = resolve(c);
       const D = ffNum(p.outDur);
+      const flip = (c.flipH ? 'hflip,' : '') + (c.flipV ? 'vflip,' : ''); // 左右反転・上下反転
       const useAudio = withAudio && clipAudible(c);
       const silence = `aevalsrc=0:c=stereo:s=48000:d=${D},${aFmt}[a${k}]`;
       const vOut = ov ? `b${k}` : `v${k}`;
       if (p.type === 'play') {
         const i = input('-ss', ffNum(p.srcStart), '-t', ffNum(p.srcEnd - p.srcStart), '-i', file);
-        filters.push(`[${i}:v]setpts=(PTS-STARTPTS-0.0005/TB)/${ffNum(p.speed)},${post},trim=duration=${D}[${vOut}]`);
+        filters.push(`[${i}:v]${flip}setpts=(PTS-STARTPTS-0.0005/TB)/${ffNum(p.speed)},${post},trim=duration=${D}[${vOut}]`);
         if (useAudio) {
           const at = atempoChain(p.speed);
           filters.push(`[${i}:a]asetpts=PTS-STARTPTS${at ? ',' + at : ''},${aFmt},apad,atrim=duration=${D}[a${k}]`);
@@ -2259,7 +2293,7 @@
         const t0 = Math.max(0, p.src - 0.5);
         // src ちょうどのフレームまで読む（ブラウザの書き出しと同じフレームで止める）
         const i = input('-ss', ffNum(t0), '-t', ffNum(p.src - t0 + 0.001), '-i', file);
-        filters.push(`[${i}:v]reverse,trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${D},${post},trim=duration=${D}[${vOut}]`);
+        filters.push(`[${i}:v]reverse,trim=end_frame=1,${flip}setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${D},${post},trim=duration=${D}[${vOut}]`);
         if (withAudio) filters.push(silence);
       }
       if (ov) {
@@ -2272,13 +2306,13 @@
           const avail = Math.min(c.out, ps + p.outDur) - ps;
           if (avail > 1.5 / fps) {
             const i = input('-ss', ffNum(ps), '-t', ffNum(avail), '-i', file);
-            filters.push(`[${i}:v]setpts=PTS-STARTPTS-0.0005/TB,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D},setpts=PTS-STARTPTS[p${k}]`);
+            filters.push(`[${i}:v]${flip}setpts=PTS-STARTPTS-0.0005/TB,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D},setpts=PTS-STARTPTS[p${k}]`);
           } else {
             // 元の速さだとクリップの終わりを過ぎている：最後のフレームで止める
             // アウト点より前の最後のフレーム
             const t0 = Math.max(0, c.out - 0.5);
             const i = input('-ss', ffNum(t0), '-t', ffNum(c.out - t0), '-i', file);
-            filters.push(`[${i}:v]reverse,trim=end_frame=1,setpts=PTS-STARTPTS,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D}[p${k}]`);
+            filters.push(`[${i}:v]reverse,trim=end_frame=1,${flip}setpts=PTS-STARTPTS,${pipPost},tpad=stop_mode=clone:stop_duration=${D},trim=duration=${D}[p${k}]`);
           }
           const fi = input('-loop', '1', '-t', D, '-i', overlayPath(g.name));
           filters.push(`[${cur}][p${k}]overlay=${g.x}:${g.y}[q${k}]`);
@@ -2315,64 +2349,6 @@
   }
 
   // ====================================================================
-  // プロジェクト保存・読込
-  // ====================================================================
-  let pendingProject = null;
-  function projectJSON() {
-    return {
-      app: 'clip-joiner', version: 1,
-      settings: { ...settings }, guides: { ...guides },
-      clips: clips.map((c) => ({
-        name: c.name, size: c.size, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
-        muted: c.muted, volume: c.volume, keys: c.keys.map(({ t, speed, hold }) => ({ t, speed, hold })),
-      })),
-    };
-  }
-  function applyEdits(c, d) {
-    Object.assign(c, {
-      in: clamp(d.in ?? 0, 0, c.duration || 1e9), out: clamp(d.out ?? c.duration, 0, c.duration || 1e9),
-      startSpeed: d.startSpeed ?? 1, holdStart: d.holdStart ?? 0, holdEnd: d.holdEnd ?? 0,
-      muted: !!d.muted, volume: d.volume ?? 1,
-      keys: (d.keys || []).map((k) => ({ id: uid(), t: k.t, speed: k.speed ?? 1, hold: k.hold ?? 0 })),
-    });
-    if (c.out <= c.in) c.out = c.duration;
-    updateClipGain(c);
-  }
-  function applyProjectTo(c) {
-    const p = pendingProject;
-    if (!p) return;
-    const used = p._used || (p._used = new Set());
-    const idx = p.clips.findIndex((d, i) => !used.has(i) && d.name === c.name && (!d.size || d.size === c.size));
-    if (idx < 0) return;
-    used.add(idx);
-    applyEdits(c, p.clips[idx]);
-    c._projOrder = idx;
-    reorderByProject();
-  }
-  function reorderByProject() {
-    const withOrder = clips.filter((c) => c._projOrder != null);
-    if (!withOrder.length) return;
-    const others = clips.filter((c) => c._projOrder == null);
-    clips = [...withOrder.sort((a, b) => a._projOrder - b._projOrder), ...others];
-  }
-  function loadProject(obj) {
-    if (!obj || obj.app !== 'clip-joiner') { showMessage('Clip Joiner のプロジェクトファイルではありません。'); return; }
-    commit();
-    Object.assign(settings, obj.settings || {});
-    Object.assign(guides, obj.guides || {});
-    syncSettingsUI();
-    pendingProject = obj;
-    clips.forEach((c) => { delete c._projOrder; });
-    for (const c of clips) if (c.ready) applyProjectTo(c);
-    const missing = obj.clips.filter((_, i) => !(obj._used && obj._used.has(i))).map((d) => d.name);
-    applyOutputSize();
-    refreshAll();
-    if (missing.length) {
-      showMessage(`プロジェクトを読み込みました。\n次の動画を「＋ 動画を追加」で追加すると、編集内容が自動で適用されます:\n\n・${missing.join('\n・')}`);
-    } else toast('プロジェクトを読み込みました');
-  }
-
-  // ====================================================================
   // UI 結線
   // ====================================================================
   function setTab(name) {
@@ -2382,18 +2358,43 @@
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
-  $('#projectInput').addEventListener('change', async (e) => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    try { loadProject(JSON.parse(await f.text())); } catch (err) { showMessage('読み込みに失敗しました: ' + err.message); }
+  // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
+  function resetProject() {
+    stop();
+    if (pipClip && pipClip.pipVideo) pipClip.pipVideo.pause();
+    if (clips.length) commit();
+    clips = [];
+    Object.assign(state, { selectedId: null, selectedKeyId: null, selectedSeg: 0, progT: 0, pieceIdx: -1, pendingPlay: false });
+    activeVideo = null;
+    pipClip = null;
+    if (anno.hasInk) clearAnnotations();
+    if (state.mode !== 'source') setMode('source');
+    applyOutputSize();
+    refreshAll();
+    drawFrame(null);
+  }
+  $('#newProjectBtn').addEventListener('click', () => {
+    if (blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中は新規プロジェクトにできません'); return; }
+    if (!clips.length) { resetProject(); toast('新規プロジェクトを始めました'); return; }
+    const d = $('#newProjDialog');
+    d.returnValue = 'cancel';
+    d.showModal();
   });
-  $('#saveProjectBtn').addEventListener('click', () => {
-    download(new Blob([JSON.stringify(projectJSON(), null, 2)], { type: 'application/json' }), 'clip-joiner-project.json');
+  $('#newProjDialog').addEventListener('close', () => {
+    if ($('#newProjDialog').returnValue !== 'discard') return;
+    resetProject();
+    toast('新規プロジェクトを始めました（Ctrl+Z でクリップを戻せます）');
   });
-  $('#undoBtn').addEventListener('click', undo);
-  $('#redoBtn').addEventListener('click', redo);
-  $('#helpBtn').addEventListener('click', () => $('#helpDialog').showModal());
+  // 環境設定（重ねて表示・ffmpeg の場所・ショートカット）
+  function openPrefs(focusId) {
+    const d = $('#prefsDialog');
+    if (!d.open) d.showModal();
+    if (focusId) { const t = $(focusId); if (t && !t.disabled) { t.focus(); t.scrollIntoView({ block: 'center' }); } }
+  }
+  $('#prefsBtn').addEventListener('click', () => openPrefs());
+  $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
+  $('#openShortcuts').addEventListener('click', openShortcuts);
 
   $('#modeSource').addEventListener('click', () => setMode('source'));
   $('#modeProgram').addEventListener('click', () => setMode('program'));
@@ -2457,6 +2458,75 @@
   }
 
   $('#exportBtn').addEventListener('click', startExport);
+  // 構図ガイドの説明：ガイド名を押すと、ツールとは別のウインドウで開く（同じウインドウを使い回す）。
+  // ブラウザやアプリが新しいウインドウを開かせないときは、ツールの上に動かせる説明ウインドウを出す。
+  // ツールとは別のウインドウを開く（同じ name なら使い回す）。開けない環境では、ツールの上に動かせるウインドウを出す
+  //   place: 'beside'（ツールの右寄りに重ねる）/ 'outside'（ツールの右外、入らなければ画面の右端）
+  function openSeparateWindow(url, name, W0, H0, title, place) {
+    const availW = (window.screen && screen.availWidth) || W0;
+    const availH = (window.screen && screen.availHeight) || H0;
+    const W = Math.min(W0, availW), H = Math.min(H0, availH);
+    const sx = window.screenX || 0, sy = window.screenY || 0, ow = window.outerWidth || W;
+    let left;
+    if (place === 'outside') left = sx + ow + 8 + W <= availW ? sx + ow + 8 : availW - W;
+    else left = sx + ow - Math.round(W * 0.6);
+    left = Math.max(0, Math.min(availW - W, left));
+    const top = Math.max(0, Math.min(availH - H, sy + 40));
+    let w = null;
+    try {
+      w = window.open(url, name, `popup=yes,width=${W},height=${H},left=${left},top=${top},resizable=yes,scrollbars=yes`);
+    } catch { w = null; }
+    if (w) {
+      try { w.focus(); } catch { /* 無視 */ }
+      return w;
+    }
+    showFloatingPanel(name, url, title, W, H);
+    return null;
+  }
+  function openGuideHelp(url) {
+    return openSeparateWindow(url, 'cjGuideHelp', 1040, 880, '構図ガイドの説明', 'beside');
+  }
+  function openShortcuts() {
+    if ($('#prefsDialog').open) $('#prefsDialog').close(); // 一覧を見ながらすぐ操作できるように
+    return openSeparateWindow(new URL('shortcuts.html', location.href).href, 'cjShortcuts', 420, 760, 'キーボードショートカット', 'outside');
+  }
+  // ツールの上に出す、動かせるウインドウ（ドラッグで移動、右下で大きさを変更）。表示したままツールを操作できる
+  function showFloatingPanel(name, url, title, W, H) {
+    const id = 'panel-' + name;
+    let p = document.getElementById(id);
+    if (!p) {
+      p = el('div', { id, class: 'help-panel', role: 'dialog', 'aria-label': title },
+        el('div', { class: 'help-panel-bar' },
+          el('span', {}, title),
+          el('button', { class: 'btn small', title: '閉じる', onclick: () => { p.hidden = true; } }, '✕')),
+        el('iframe', { title }));
+      p.style.width = Math.min(W, window.innerWidth - 32) + 'px';
+      p.style.height = Math.min(H, window.innerHeight - 90) + 'px';
+      document.body.append(p);
+      const bar = p.querySelector('.help-panel-bar');
+      bar.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        const r = p.getBoundingClientRect();
+        const ox = e.clientX - r.left, oy = e.clientY - r.top;
+        p.classList.add('dragging');
+        const move = (ev) => {
+          p.style.left = clamp(ev.clientX - ox, 0, window.innerWidth - 80) + 'px';
+          p.style.top = clamp(ev.clientY - oy, 0, window.innerHeight - 40) + 'px';
+          p.style.right = 'auto';
+        };
+        const up = () => { p.classList.remove('dragging'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
+    }
+    const frame = p.querySelector('iframe');
+    if (frame.getAttribute('src') !== url) frame.setAttribute('src', url);
+    p.hidden = false;
+  }
+  $$('.guide-help').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    openGuideHelp(a.href);
+  }));
   function setOverlay(key, on) {
     settings[key] = on;
     $(key === 'badge' ? '#ovBadge' : '#ovPip').checked = on;
@@ -2604,6 +2674,14 @@
     const v = $('#ffVersion');
     v.textContent = text;
     v.className = 'muted path-status' + (ok === true ? ' ok' : ok === false ? ' ng' : '');
+    updateFfPathShow(ok);
+  }
+  // 書き出しタブに、環境設定で指定した ffmpeg の場所を表示する
+  function updateFfPathShow(ok) {
+    const p = $('#ffPath').value.trim();
+    const el2 = $('#ffPathShow');
+    el2.textContent = p || '未設定（環境設定で指定してください）';
+    el2.className = 'path-status ' + (!p ? 'ng' : ok === true ? 'ok' : ok === false ? 'ng' : 'muted');
   }
   async function checkFfmpeg() {
     const path = await expandHome($('#ffPath').value.trim());
@@ -2819,12 +2897,16 @@
     if (hosted) {
       try { desktop = await window.claude.use('desktop'); } catch { desktop = null; }
     }
-    if (desktop && desktop.childProcess && desktop.fs) {
+    const ffDesktop = !!(desktop && desktop.childProcess && desktop.fs);
+    for (const id of ['#ffPath', '#ffDetect', '#ffCheck']) $(id).disabled = !ffDesktop;
+    if (!ffDesktop) $('#ffPrefsNote').textContent = 'ffmpeg の場所は、Claude デスクトップアプリでこのツールをアプリとしてインストールし、そのアプリから開いたときに指定できます（ffmpeg で直接書き出すときに使います）。いまの環境では、「書き出し」タブの「ffmpeg コマンドで書き出し」をお使いください。';
+    if (ffDesktop) {
       $('#directUnavailable').hidden = true;
       $('#directForm').hidden = false;
       try { direct.platform = await desktop.os.platform(); } catch { /* 不明 */ }
       const prefs = loadDirectPrefs();
       if (prefs.ffPath) $('#ffPath').value = prefs.ffPath;
+      updateFfPathShow();
       if (prefs.srcDir) $('#srcDir').value = prefs.srcDir;
       if (desktop.app && desktop.app.dock) desktop.app.dock.setIcon(drawAppIcon()).catch(() => {});
       return;
@@ -2846,6 +2928,7 @@
   $('#ffDetect').addEventListener('click', detectFfmpeg);
   $('#ffCheck').addEventListener('click', checkFfmpeg);
   $('#ffPath').addEventListener('change', () => { setVersion(''); saveDirectPrefs(); });
+  $('#ffPath').addEventListener('input', () => updateFfPathShow());
   $('#srcDir').addEventListener('change', () => { if (desktop && desktop.fs) checkSources(); });
   $('#ffRun').addEventListener('click', runDirect);
   $('#ffCancel').addEventListener('click', cancelDirect);
@@ -2872,10 +2955,10 @@
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
-    if ($('#helpDialog').open) return;
+    if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
-    const k = CODE_KEYS[e.code] || e.key;
+    const k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
     // 鉛筆がオンのときの Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y は、書き込みの元に戻す / やり直し
     if ((e.ctrlKey || e.metaKey) && anno.on && /^[zZyY]$/.test(k)) { e.preventDefault(); (k === 'y' || k === 'Y' || e.shiftKey) ? redoAnno() : undoAnno(); return; }
     if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
@@ -2904,6 +2987,7 @@
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdAddKey(); break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
+      case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;

@@ -10,19 +10,13 @@
 <header class="topbar">
   <div class="brand">
     <span>Clip Joiner <span class="sub">動画連結・タイミング編集</span></span>
+    <div class="project-actions">
+      <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
+    </div>
     <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（ffmpeg で直接書き出せるようになります）">アプリとしてインストール</button>
   </div>
   <div class="top-actions">
-    <button class="btn" id="undoBtn" title="元に戻す (Ctrl+z)">↶</button>
-    <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+z)">↷</button>
-    <span class="sep"></span>
-    <button class="btn" id="saveProjectBtn" title="編集内容をJSONで保存">プロジェクト保存</button>
-    <label class="btn" title="保存したJSONを読み込み（同じ名前の動画に適用）">
-      プロジェクト読込
-      <input type="file" id="projectInput" accept="application/json,.json" hidden>
-    </label>
-    <span class="sep"></span>
-    <button class="btn" id="helpBtn">ショートカット</button>
+    <button class="btn" id="prefsBtn" title="重ねて表示・ffmpeg の場所・キーボードショートカット">⚙ 環境設定</button>
   </div>
 </header>
 
@@ -124,13 +118,16 @@
 
     <div class="tab-body hidden" data-tab-body="guides">
       <div class="group">
-        <div class="group-title">ガイド</div>
-        <label class="chk"><input type="checkbox" data-guide="thirds" checked> 三分割</label>
-        <label class="chk"><input type="checkbox" data-guide="phi"> ファイグリッド（黄金比 1:0.618:1）</label>
-        <label class="chk"><input type="checkbox" data-guide="diagonals"> 対角線</label>
-        <label class="chk"><input type="checkbox" data-guide="center"> 中心十字</label>
-        <label class="chk"><input type="checkbox" data-guide="triangles"> 黄金三角形</label>
-        <label class="chk"><input type="checkbox" data-guide="spiral"> 黄金螺旋</label>
+        <div class="group-title">ガイド <a class="guide-help small-link" href="guide-help.html" target="cjGuideHelp">すべての説明を開く</a></div>
+        <p class="note">ガイド名を押すと、考え方・図・使い方が別ウインドウで開きます。表示のオン・オフは左のチェックで切り替えます。</p>
+        <div class="chk guide-row"><input type="checkbox" data-guide="thirds" checked aria-label="三分割"><a class="guide-help" href="guide-help.html#thirds" target="cjGuideHelp" title="三分割の説明を別ウインドウで開く">三分割</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="phi" aria-label="ファイグリッド（黄金比 1:0.618:1）"><a class="guide-help" href="guide-help.html#phi" target="cjGuideHelp" title="ファイグリッド（黄金比 1:0.618:1）の説明を別ウインドウで開く">ファイグリッド（黄金比 1:0.618:1）</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="diagonals" aria-label="対角線"><a class="guide-help" href="guide-help.html#diagonals" target="cjGuideHelp" title="対角線の説明を別ウインドウで開く">対角線</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="center" aria-label="中心十字"><a class="guide-help" href="guide-help.html#center" target="cjGuideHelp" title="中心十字の説明を別ウインドウで開く">中心十字</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="triangles" aria-label="黄金三角形"><a class="guide-help" href="guide-help.html#triangles" target="cjGuideHelp" title="黄金三角形の説明を別ウインドウで開く">黄金三角形</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="dynamic" aria-label="ダイナミックシンメトリー"><a class="guide-help" href="guide-help.html#dynamic" target="cjGuideHelp" title="ダイナミックシンメトリーの説明を別ウインドウで開く">ダイナミックシンメトリー</a></div>
+        <label class="chk indent-chk"><input type="checkbox" data-guide="dsGrid"> アイを通る縦線・横線も表示</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="spiral" aria-label="黄金螺旋"><a class="guide-help" href="guide-help.html#spiral" target="cjGuideHelp" title="黄金螺旋の説明を別ウインドウで開く">黄金螺旋</a></div>
         <div class="row indent">
           <span class="lbl">螺旋の向き</span>
           <select id="spiralOrient">
@@ -140,30 +137,16 @@
             <option value="3">渦の中心：左上</option>
           </select>
         </div>
-        <label class="chk"><input type="checkbox" data-guide="grid"> 均等グリッド</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="grid" aria-label="均等グリッド"><a class="guide-help" href="guide-help.html#grid" target="cjGuideHelp" title="均等グリッドの説明を別ウインドウで開く">均等グリッド</a></div>
         <div class="row indent">
           <span class="lbl">分割</span>
           <input type="number" id="gridCols" min="2" max="24" value="4" class="num"> ×
           <input type="number" id="gridRows" min="2" max="24" value="4" class="num">
         </div>
-        <label class="chk"><input type="checkbox" data-guide="safe"> セーフエリア（90% / 80%）</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="safe" aria-label="セーフエリア（90% / 80%）"><a class="guide-help" href="guide-help.html#safe" target="cjGuideHelp" title="セーフエリア（90% / 80%）の説明を別ウインドウで開く">セーフエリア（90% / 80%）</a></div>
       </div>
       <div class="group">
-        <div class="group-title">重ねて表示</div>
-        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
-        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
-        <div class="row indent">
-          <span class="lbl">大きさ</span>
-          <select id="pipScale">
-            <option value="0.5">画面の 1/4（縦横 1/2）</option>
-            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
-            <option value="0.25">画面の 1/16（縦横 1/4）</option>
-          </select>
-        </div>
-        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
-      </div>
-      <div class="group">
-        <div class="group-title">アスペクト比マスク</div>
+        <div class="group-title"><a class="guide-help" href="guide-help.html#mask" target="cjGuideHelp" title="アスペクト比マスクの説明を別ウインドウで開く">アスペクト比マスク</a></div>
         <select id="maskRatio">
           <option value="0">なし</option>
           <option value="2.39">2.39:1 シネスコ</option>
@@ -270,12 +253,10 @@
           <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
         </div>
         <div id="directForm" hidden>
-          <label class="field-label" for="ffPath">ffmpeg の場所</label>
-          <input type="text" id="ffPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: /opt/homebrew/bin/ffmpeg　C:\ffmpeg\bin\ffmpeg.exe">
-          <div class="row">
-            <button class="btn small" id="ffDetect">自動で探す</button>
-            <button class="btn small" id="ffCheck">確認</button>
-            <span id="ffVersion" class="muted path-status"></span>
+          <label class="field-label">ffmpeg の場所（環境設定で指定）</label>
+          <div class="ff-current">
+            <span id="ffPathShow" class="path-status muted">未設定</span>
+            <button class="btn small" id="ffOpenPrefs">環境設定で指定</button>
           </div>
           <label class="field-label" for="srcDir">元動画のあるフォルダ</label>
           <input type="text" id="srcDir" class="path" spellcheck="false" autocomplete="off" placeholder="例: ~/Movies/素材　D:\素材">
@@ -356,36 +337,55 @@
   </section>
 </main>
 
-<dialog id="helpDialog">
-  <h3>キーボードショートカット</h3>
-  <table class="keys">
-    <tr><td><kbd>Space</kbd></td><td>再生 / 停止</td></tr>
-    <tr><td><kbd>m</kbd></td><td>ソース / 全体 表示切替</td></tr>
-    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1フレーム移動（<kbd>Shift</kbd> で1秒）</td></tr>
-    <tr><td>プレビュー画面を左右にドラッグ</td><td>0.5秒単位でスクラブ（右へ進む / 左へ戻る）</td></tr>
-    <tr><td>マウスホイール</td><td>プレビュー画面やタイムラインの上で回すと 1フレーム進む（下）/ 戻る（上）（<kbd>Shift</kbd> で1秒）</td></tr>
-    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭 / 末尾へ</td></tr>
-    <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
-    <tr><td><kbd>k</kbd></td><td>現在位置にキーを打つ</td></tr>
-    <tr><td><kbd>Delete</kbd></td><td>選択中のキーを削除</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 縮める / 伸ばす（伸縮率）</td></tr>
-    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
-    <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
-    <tr><td><kbd>p</kbd> / <kbd>c</kbd></td><td>鉛筆のオン・オフ / 書き込みを全部消す</td></tr>
-    <tr><td><kbd>e</kbd></td><td>鉛筆：ペン / 消しゴムの切り替え</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd>（鉛筆オン）</td><td>書き込みを1つ戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
-  </table>
-  <h3>使い方</h3>
-  <ol class="howto">
-    <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
-    <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
-    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに伸縮率（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
-    <li>全体表示で完成形を確認し、「書き出し」タブから出力します。</li>
-  </ol>
-  <form method="dialog"><button class="btn primary">閉じる</button></form>
+<dialog id="prefsDialog" class="prefs">
+  <div class="prefs-head">
+    <h3>環境設定</h3>
+    <form method="dialog"><button class="btn small" value="close">閉じる</button></form>
+  </div>
+  <section class="prefs-sec">
+    <h4>重ねて表示</h4>
+
+        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
+        <div class="row indent">
+          <span class="lbl">大きさ</span>
+          <select id="pipScale">
+            <option value="0.5">画面の 1/4（縦横 1/2）</option>
+            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
+            <option value="0.25">画面の 1/16（縦横 1/4）</option>
+          </select>
+        </div>
+        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
+      
+    <p class="note">動画ビュー上のバーにある「倍率表示」「元動画」のチェックと連動しています。</p>
+  </section>
+  <section class="prefs-sec" id="prefsFfmpeg">
+    <h4>ffmpeg</h4>
+    <p class="note" id="ffPrefsNote">「書き出し」タブの「ffmpeg で直接書き出し」で使う ffmpeg の場所です。Claude デスクトップアプリでこのツールをアプリとしてインストールしたときに使えます。</p>
+    <label class="field-label" for="ffPath">ffmpeg の場所</label>
+    <input type="text" id="ffPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: /opt/homebrew/bin/ffmpeg　C:\ffmpeg\bin\ffmpeg.exe">
+    <div class="row">
+      <button class="btn small" id="ffDetect">自動で探す</button>
+      <button class="btn small" id="ffCheck">確認</button>
+      <span id="ffVersion" class="muted path-status"></span>
+    </div>
+  </section>
+  <section class="prefs-sec">
+    <h4>キーボードショートカット</h4>
+    <p class="note">一覧は別のウインドウで開くので、ツールの横や画面の外に置いたまま操作できます（<kbd>?</kbd> キーでも開けます）。元に戻す <kbd>Ctrl</kbd>+<kbd>z</kbd>、やり直し <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>。</p>
+    <button class="btn small" id="openShortcuts">ショートカット一覧を開く</button>
+  </section>
 </dialog>
 
+<dialog id="newProjDialog">
+  <h3>新規プロジェクト</h3>
+  <p class="dlg-text">いまのクリップと編集内容（トリム・キー・伸縮率・静止・反転・鉛筆の書き込み）を閉じて、新しいプロジェクトを始めます。出力サイズや構図ガイドなどの設定はそのまま残ります。</p>
+  <p class="dlg-text muted">間違えたときは、元に戻す（Ctrl+Z）でクリップと編集内容を戻せます（ページを閉じると戻せません）。</p>
+  <form method="dialog" class="dlg-actions">
+    <button class="btn primary" value="discard">新規作成</button>
+    <button class="btn" value="cancel" autofocus>キャンセル</button>
+  </form>
+</dialog>
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <script src="vendor/mp4box.all.min.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
