@@ -182,6 +182,7 @@
 - 公開の設定はリポジトリの `wrangler.jsonc` にあります。`name` は Cloudflare の Worker の名前（`preview-check`）と同じにしてください（違うとビルドが失敗します）。
 - 公開しないファイル（`.git`、`README.md`、`wrangler.jsonc` など）は `.assetsignore` に書いています。
 - `_headers` はレスポンスヘッダーの設定です（基本的なセキュリティヘッダー、ライセンスをブラウザで読めるようにする設定など）。
+- `main` に変更を入れても公開されない（Cloudflare のビルド履歴に何も出ない）ときは、GitHub の **Settings → Applications → Installed GitHub Apps**（<https://github.com/settings/installations>）で、**Cloudflare Workers and Pages** にこのリポジトリへのアクセスが許可されているか確認してください。
 - ダッシュボードでファイルをアップロードして公開した Worker は、GitHub とつながっていないため、`main` を変えても更新されません（デプロイの一覧でコミットメッセージが空になります）。上の手順で GitHub とつないでください。
 - Cloudflare の画面の名前や手順は変わることがあります。見つからないときは、Cloudflare のヘルプで「Workers Builds」を探してください。
 
