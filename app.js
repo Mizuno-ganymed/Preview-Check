@@ -2432,7 +2432,7 @@
   }
   $('#prefsBtn').addEventListener('click', () => openPrefs());
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
-  $('#openShortcuts').addEventListener('click', () => $('#helpDialog').showModal());
+  $('#openShortcuts').addEventListener('click', openShortcuts);
 
   $('#modeSource').addEventListener('click', () => setMode('source'));
   $('#modeProgram').addEventListener('click', () => setMode('program'));
@@ -2498,36 +2498,48 @@
   $('#exportBtn').addEventListener('click', startExport);
   // 構図ガイドの説明：ガイド名を押すと、ツールとは別のウインドウで開く（同じウインドウを使い回す）。
   // ブラウザやアプリが新しいウインドウを開かせないときは、ツールの上に動かせる説明ウインドウを出す。
-  let helpWin = null;
-  function openGuideHelp(url) {
-    const W = Math.min(1040, (window.screen && screen.availWidth) || 1040);
-    const H = Math.min(880, (window.screen && screen.availHeight) || 880);
-    // ツールのウインドウの右側に並べる（画面からはみ出さない範囲で）
-    const sx = window.screenX || 0, sy = window.screenY || 0;
-    const availW = (window.screen && screen.availWidth) || W;
-    const left = Math.max(0, Math.min(availW - W, sx + (window.outerWidth || W) - Math.round(W * 0.6)));
-    const top = Math.max(0, sy + 40);
+  // ツールとは別のウインドウを開く（同じ name なら使い回す）。開けない環境では、ツールの上に動かせるウインドウを出す
+  //   place: 'beside'（ツールの右寄りに重ねる）/ 'outside'（ツールの右外、入らなければ画面の右端）
+  function openSeparateWindow(url, name, W0, H0, title, place) {
+    const availW = (window.screen && screen.availWidth) || W0;
+    const availH = (window.screen && screen.availHeight) || H0;
+    const W = Math.min(W0, availW), H = Math.min(H0, availH);
+    const sx = window.screenX || 0, sy = window.screenY || 0, ow = window.outerWidth || W;
+    let left;
+    if (place === 'outside') left = sx + ow + 8 + W <= availW ? sx + ow + 8 : availW - W;
+    else left = sx + ow - Math.round(W * 0.6);
+    left = Math.max(0, Math.min(availW - W, left));
+    const top = Math.max(0, Math.min(availH - H, sy + 40));
     let w = null;
     try {
-      w = window.open(url, 'cjGuideHelp', `popup=yes,width=${W},height=${H},left=${left},top=${top},resizable=yes,scrollbars=yes`);
+      w = window.open(url, name, `popup=yes,width=${W},height=${H},left=${left},top=${top},resizable=yes,scrollbars=yes`);
     } catch { w = null; }
     if (w) {
-      helpWin = w;
       try { w.focus(); } catch { /* 無視 */ }
-      return true;
+      return w;
     }
-    showHelpPanel(url);
-    return true;
+    showFloatingPanel(name, url, title, W, H);
+    return null;
   }
-  // ツールの上に出す説明ウインドウ（ドラッグで移動、右下で大きさを変更）
-  function showHelpPanel(url) {
-    let p = $('#helpPanel');
+  function openGuideHelp(url) {
+    return openSeparateWindow(url, 'cjGuideHelp', 1040, 880, '構図ガイドの説明', 'beside');
+  }
+  function openShortcuts() {
+    if ($('#prefsDialog').open) $('#prefsDialog').close(); // 一覧を見ながらすぐ操作できるように
+    return openSeparateWindow(new URL('shortcuts.html', location.href).href, 'cjShortcuts', 420, 760, 'キーボードショートカット', 'outside');
+  }
+  // ツールの上に出す、動かせるウインドウ（ドラッグで移動、右下で大きさを変更）。表示したままツールを操作できる
+  function showFloatingPanel(name, url, title, W, H) {
+    const id = 'panel-' + name;
+    let p = document.getElementById(id);
     if (!p) {
-      p = el('div', { id: 'helpPanel', class: 'help-panel', role: 'dialog', 'aria-label': '構図ガイドの説明' },
+      p = el('div', { id, class: 'help-panel', role: 'dialog', 'aria-label': title },
         el('div', { class: 'help-panel-bar' },
-          el('span', {}, '構図ガイドの説明'),
+          el('span', {}, title),
           el('button', { class: 'btn small', title: '閉じる', onclick: () => { p.hidden = true; } }, '✕')),
-        el('iframe', { title: '構図ガイドの説明' }));
+        el('iframe', { title }));
+      p.style.width = Math.min(W, window.innerWidth - 32) + 'px';
+      p.style.height = Math.min(H, window.innerHeight - 90) + 'px';
       document.body.append(p);
       const bar = p.querySelector('.help-panel-bar');
       bar.addEventListener('pointerdown', (e) => {
@@ -2984,7 +2996,7 @@
     if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
-    const k = CODE_KEYS[e.code] || e.key;
+    const k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
     // 鉛筆がオンのときの Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y は、書き込みの元に戻す / やり直し
     if ((e.ctrlKey || e.metaKey) && anno.on && /^[zZyY]$/.test(k)) { e.preventDefault(); (k === 'y' || k === 'Y' || e.shiftKey) ? redoAnno() : undoAnno(); return; }
     if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
@@ -3013,6 +3025,7 @@
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdAddKey(); break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
+      case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;

@@ -377,7 +377,7 @@
   </section>
   <section class="prefs-sec">
     <h4>キーボードショートカット</h4>
-    <p class="note">元に戻す <kbd>Ctrl</kbd>+<kbd>z</kbd>、やり直し <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>、再生 <kbd>Space</kbd> など。</p>
+    <p class="note">一覧は別のウインドウで開くので、ツールの横や画面の外に置いたまま操作できます（<kbd>?</kbd> キーでも開けます）。元に戻す <kbd>Ctrl</kbd>+<kbd>z</kbd>、やり直し <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>。</p>
     <button class="btn small" id="openShortcuts">ショートカット一覧を開く</button>
   </section>
 </dialog>
@@ -392,37 +392,6 @@
     <button class="btn" value="cancel" autofocus>キャンセル</button>
   </form>
 </dialog>
-
-<dialog id="helpDialog">
-  <h3>キーボードショートカット</h3>
-  <table class="keys">
-    <tr><td><kbd>Space</kbd></td><td>再生 / 停止</td></tr>
-    <tr><td><kbd>m</kbd></td><td>ソース / 全体 表示切替</td></tr>
-    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1フレーム移動（<kbd>Shift</kbd> で1秒）</td></tr>
-    <tr><td>プレビュー画面を左右にドラッグ</td><td>0.5秒単位でスクラブ（右へ進む / 左へ戻る）</td></tr>
-    <tr><td>マウスホイール</td><td>プレビュー画面やタイムラインの上で回すと 1フレーム進む（下）/ 戻る（上）（<kbd>Shift</kbd> で1秒）</td></tr>
-    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭 / 末尾へ</td></tr>
-    <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>現在位置をイン点 / アウト点に（頭とお尻のカット）</td></tr>
-    <tr><td><kbd>k</kbd></td><td>現在位置にキーを打つ</td></tr>
-    <tr><td><kbd>Delete</kbd></td><td>選択中のキーを削除</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選択区間を 縮める / 伸ばす（伸縮率）</td></tr>
-    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前 / 次のクリップを選択</td></tr>
-    <tr><td><kbd>g</kbd></td><td>構図ガイドの表示切替</td></tr>
-    <tr><td><kbd>p</kbd> / <kbd>c</kbd></td><td>鉛筆のオン・オフ / 書き込みを全部消す</td></tr>
-    <tr><td><kbd>e</kbd></td><td>鉛筆：ペン / 消しゴムの切り替え</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd>（鉛筆オン）</td><td>書き込みを1つ戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す（<kbd>Shift</kbd> 併用でやり直し）</td></tr>
-  </table>
-  <h3>使い方</h3>
-  <ol class="howto">
-    <li>動画を追加し、左の一覧でドラッグして並べ替えます。</li>
-    <li>ソース表示で <kbd>i</kbd> / <kbd>o</kbd>、またはタイムライン上の黄色いハンドルで頭とお尻をカットします。</li>
-    <li>タイミングを変えたい箇所で <kbd>k</kbd> を押してキーを打ちます。キーで区切られた区間ごとに伸縮率（長さ）を変えられ、キーの位置で静止（フリーズ）させることもできます。</li>
-    <li>全体表示で完成形を確認し、「書き出し」タブから出力します。</li>
-  </ol>
-  <form method="dialog"><button class="btn primary">閉じる</button></form>
-</dialog>
-
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <script src="vendor/mp4box.all.min.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
