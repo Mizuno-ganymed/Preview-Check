@@ -1,0 +1,18 @@
+# Cloudflare Pages のレスポンスヘッダー
+# （GitHub Pages など、ほかの場所に置くときは使われないだけで害はありません）
+
+# マイク（実時間で録画のナレーション）は、このサイト自身だけに許可
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+
+# ライセンスはブラウザでそのまま読めるように
+/LICENSE
+  Content-Type: text/plain; charset=utf-8
+/vendor/LICENSE.*
+  Content-Type: text/plain; charset=utf-8
+
+# 同梱ライブラリは中身が変わらないので長めにキャッシュ
+/vendor/*
+  Cache-Control: public, max-age=604800

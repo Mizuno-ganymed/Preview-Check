@@ -4,9 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>checkEditor</title>
+<meta name="description" content="アニメーションのチェックバック用の動画編集ツール。複数の動画をつなぎ、頭とお尻のカット、キーごとのタイミング調整、3本のタイムラインの重ね合わせ、構図ガイドができます。動画はパソコンの中だけで処理し、どこにも送りません。">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="browser-note" id="browserNote" hidden>
+  <span id="browserNoteText"></span>
+  <button class="btn small" id="browserNoteClose" title="閉じる">✕</button>
+</div>
 <header class="topbar">
   <div class="brand">
     <span>checkEditor <span class="sub">動画連結・タイミング編集・重ね合わせ</span></span>
@@ -16,7 +22,7 @@
     <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（書き出した動画を、指定した場所へそのまま保存できるようになります）">アプリとしてインストール</button>
   </div>
   <div class="top-actions">
-    <button class="btn" id="prefsBtn" title="重ねて表示・キーボードショートカット">⚙ 環境設定</button>
+    <button class="btn" id="prefsBtn" title="重ねて表示・キーボードショートカット・このツールについて">⚙ 環境設定</button>
   </div>
 </header>
 
@@ -393,6 +399,16 @@
     <h4>キーボードショートカット</h4>
     <p class="note">一覧は別のウインドウで開くので、ツールの横や画面の外に置いたまま操作できます（<kbd>?</kbd> キーでも開けます）。元に戻す <kbd>Ctrl</kbd>+<kbd>z</kbd>、やり直し <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>。</p>
     <button class="btn small" id="openShortcuts">ショートカット一覧を開く</button>
+  </section>
+  <section class="prefs-sec about">
+    <h4>このツールについて</h4>
+    <p class="note"><b>checkEditor</b> — アニメーションのチェックバック用に、短い動画をつないだり切り離したりして確認するためのツールです。</p>
+    <ul class="note about-list">
+      <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
+      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、コマ落ちなしの書き出しなど一部の機能が使えない場合があります。</li>
+      <li><b>ライセンス：</b>MIT License（<a href="LICENSE" target="_blank" rel="noopener">全文</a>）。</li>
+      <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）</li>
+    </ul>
   </section>
 </dialog>
 
