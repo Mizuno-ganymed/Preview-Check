@@ -559,6 +559,13 @@
     const layerCanvas = new OffscreenCanvas(W, H);
     const ov = job.overlay || {};
     let pipSource = null;
+    // 小窓にタイムラインを出すとき（ov.pipPieces）：そのトラックを別に読む
+    const pipT = ov.pip && ov.pipPieces ? (() => {
+      const firstOut = new Map();
+      ov.pipPieces.forEach((p) => { if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart); });
+      const ps = ov.pipPieces;
+      return { pieces: ps, total: ps.length ? ps[ps.length - 1].outStart + ps[ps.length - 1].outDur : 0, firstOut, pi: 0, source: null, sourceClip: null };
+    })() : null;
     const slowClips = new Set();
     const closeAll = () => { for (const tr of trs) if (tr.source) { tr.source.close(); tr.source = null; tr.sourceClip = null; } };
     try {
@@ -595,7 +602,29 @@
         while (li < lead.length - 1 && t >= lead[li].outStart + lead[li].outDur) li++;
         const p = t < leadTotal ? lead[li] : null;
         const clip = p ? p.clip : null;
-        if (ov.pip && clip) {
+        if (pipT) {
+          const ps = pipT.pieces;
+          let draw = null;
+          if (ps.length && t < pipT.total) {
+            while (pipT.pi < ps.length - 1 && t >= ps[pipT.pi].outStart + ps[pipT.pi].outDur) pipT.pi++;
+            const q = ps[pipT.pi], qc = q.clip;
+            const src = q.type === 'hold' ? q.src : clamp(q.srcStart + (t - q.outStart) * q.speed, q.srcStart, q.srcEnd);
+            if (pipT.sourceClip !== qc) {
+              if (pipT.source) pipT.source.close();
+              pipT.sourceClip = qc;
+              pipT.source = await openSource(qc, src, notes);
+              if (pipT.source.slow) slowClips.add(qc.name);
+            }
+            const s2 = pipT.source;
+            const img = await s2.frameAt(src);
+            if (img) {
+              const [iw, ih] = s2.size(img);
+              const tf = job.tfAt ? job.tfAt(qc, t - pipT.firstOut.get(qc)) : null;
+              draw = (gg, bw, bh) => drawLayer(gg, bw, bh, img, iw, ih, s2.rotation, job.fit, qc.flipH, qc.flipV, tf);
+            }
+          } else if (pipT.source) { pipT.source.close(); pipT.source = null; pipT.sourceClip = null; }
+          drawPipTimeline(g, W, H, ov.pipScale || 0.5, ov.pipCaption, draw);
+        } else if (ov.pip && clip) {
           // 元の速さ（1倍）のまま、クリップの頭でそろえた位置
           if (!pipSource || pipSource.clip !== clip) {
             if (pipSource) pipSource.src.close();
@@ -629,6 +658,7 @@
     } finally {
       closeAll();
       if (pipSource) pipSource.src.close();
+      if (pipT && pipT.source) pipT.source.close();
       try { if (venc.state !== 'closed') venc.close(); } catch { /* 閉じ済み */ }
     }
     muxer.finalize();
@@ -724,6 +754,20 @@
     g.restore();
     drawPipChrome(g, x, y, bw, bh, H, caption);
   }
+  // 左上の小窓に、タイムライン1本をそのまま描く。draw(g, bw, bh) で小窓の大きさの画面に描いてもらう
+  function drawPipTimeline(g, W, H, scale, caption, draw) {
+    const { x, y, bw, bh } = pipGeom(W, H, scale);
+    g.save();
+    g.fillStyle = '#000';
+    g.fillRect(x, y, bw, bh);
+    if (draw) {
+      g.beginPath(); g.rect(x, y, bw, bh); g.clip();
+      g.translate(x, y);
+      draw(g, bw, bh);
+    }
+    g.restore();
+    drawPipChrome(g, x, y, bw, bh, H, caption);
+  }
   // ffmpeg 用の画像（PNG の data URL と、重ねる位置）
   function badgePng(W, H, text) {
     const probe = document.createElement('canvas').getContext('2d');
@@ -805,7 +849,7 @@
     g.restore();
   }
 
-  window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
+  window.ClipJoinerOverlay = { drawBadge, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
 
   // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
   async function openFrameSource(file, startTime) {

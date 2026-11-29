@@ -52,8 +52,14 @@
       </div>
       <div class="mode-info" id="modeInfo"></div>
       <div class="overlay-toggles">
-        <label class="chk" title="右上に、いまの区間の伸縮率（0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> 倍率表示</label>
-        <label class="chk" title="左上に、元のソース動画を元の速さで小さく重ねます（全体表示のとき）"><input type="checkbox" id="ovPip"> 元動画</label>
+        <label class="chk" title="右上に、いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> クリップ尺の倍率表示</label>
+        <label class="chk" title="左上に小さく重ねます（全体表示のとき）。中身は隣で選べます：元の速さの元動画、またはタイムライン A / B / C"><input type="checkbox" id="ovPip"> 元動画</label>
+        <select id="pipTrackBar" title="左上に表示するもの：元の速さの元動画、またはタイムライン A / B / C（伸縮・静止・動きを入れた状態）" hidden>
+          <option value="orig">元の速さ</option>
+          <option value="A">タイムライン A</option>
+          <option value="B">タイムライン B</option>
+          <option value="C">タイムライン C</option>
+        </select>
         <select id="pipScaleBar" title="元動画の大きさ" hidden>
           <option value="0.5">1/4</option>
           <option value="0.3333" selected>1/9</option>
@@ -61,7 +67,7 @@
         </select>
       </div>
       <div class="pencil-bar" id="pencilBar">
-        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「実時間で録画」の動画に入ります（「コマ落ちなし」の書き出しには入りません）">✎ 鉛筆</button>
+        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画を録画」の動画に入ります（「通常レンダリング」には入りません）">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
           <div class="seg-toggle tool-toggle">
             <button id="toolPen" class="on" title="ペン">✎</button>
@@ -232,8 +238,8 @@
         <div class="row">
           <span class="lbl">方法</span>
           <select id="exportMethod">
-            <option value="offline">コマ落ちなし（1コマずつ変換）</option>
-            <option value="realtime">実時間で録画（操作どおりに録画）</option>
+            <option value="offline">通常レンダリング</option>
+            <option value="realtime">チェック動画を録画（操作通りに録画）</option>
           </select>
         </div>
         <div class="row">
@@ -310,7 +316,7 @@
           <button class="btn small" id="ffSaveBat">.bat で保存</button>
           <button class="btn small" id="ffSavePngs" hidden>重ね表示の画像を保存</button>
         </div>
-        <p class="note" id="ffOverlayNote" hidden>倍率表示・元動画の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
+        <p class="note" id="ffOverlayNote" hidden>クリップ尺の倍率表示・元動画の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
       </div>
     </div>
   </aside>
@@ -369,8 +375,17 @@
   <section class="prefs-sec">
     <h4>重ねて表示</h4>
 
-        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
-        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
+        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上にクリップ尺の倍率表示（尺0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元動画（小窓）</label>
+        <div class="row indent">
+          <span class="lbl">表示するもの</span>
+          <select id="pipTrack">
+            <option value="orig">元の速さの元動画（編集中のトラック）</option>
+            <option value="A">タイムライン A</option>
+            <option value="B">タイムライン B</option>
+            <option value="C">タイムライン C</option>
+          </select>
+        </div>
         <div class="row indent">
           <span class="lbl">大きさ</span>
           <select id="pipScale">
@@ -379,9 +394,9 @@
             <option value="0.25">画面の 1/16（縦横 1/4）</option>
           </select>
         </div>
-        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、書き出した動画にも入ります。</p>
+        <p class="note">「元の速さ」は、全体表示のときに編集中のトラックの同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。「タイムライン A / B / C」は、そのタイムラインを伸縮・静止・動き・反転を入れたとおりに表示します（メインの画面で非表示にしたタイムラインも表示できます）。チェックがオンのときは、書き出した動画にも入ります。</p>
       
-    <p class="note">動画ビュー上のバーにある「倍率表示」「元動画」のチェックと連動しています。</p>
+    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「元動画」のチェックと連動しています。</p>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
@@ -405,7 +420,7 @@
     <p class="note"><b>checkEditor</b> — アニメーションのチェックバック用に、短い動画をつないだり切り離したりして確認するためのツールです。</p>
     <ul class="note about-list">
       <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
-      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、コマ落ちなしの書き出しなど一部の機能が使えない場合があります。</li>
+      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、通常レンダリングなど一部の機能が使えない場合があります。</li>
       <li><b>ライセンス：</b>MIT License（<a href="LICENSE" target="_blank" rel="noopener">全文</a>）。</li>
       <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）</li>
     </ul>
