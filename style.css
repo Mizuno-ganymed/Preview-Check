@@ -347,7 +347,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts,
 .live-recording .clips-panel .panel-title label, .live-recording [data-tab-body="clip"],
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #undoBtn, .live-recording #redoBtn,
-.live-recording .top-actions label, .live-recording #saveProjectBtn { pointer-events: none; opacity: .45; }
+.live-recording .project-actions { pointer-events: none; opacity: .45; }
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }
 
@@ -382,3 +382,9 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .help-panel-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; cursor: move; user-select: none; background: var(--panel-2); border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
 .help-panel iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .help-panel.dragging iframe { pointer-events: none; }
+
+/* タイトル横のプロジェクト操作 */
+.project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
+#newProjDialog { max-width: 520px; }
+.dlg-text { margin: 0 0 10px; line-height: 1.6; }
+.dlg-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }

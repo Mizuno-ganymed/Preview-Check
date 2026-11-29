@@ -10,17 +10,19 @@
 <header class="topbar">
   <div class="brand">
     <span>Clip Joiner <span class="sub">動画連結・タイミング編集</span></span>
+    <div class="project-actions">
+      <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
+      <button class="btn small" id="saveProjectBtn" title="編集内容をJSONで保存">プロジェクト保存</button>
+      <label class="btn small" title="保存したJSONを読み込み（同じ名前の動画に適用）">
+        プロジェクト読込
+        <input type="file" id="projectInput" accept="application/json,.json" hidden>
+      </label>
+    </div>
     <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（ffmpeg で直接書き出せるようになります）">アプリとしてインストール</button>
   </div>
   <div class="top-actions">
     <button class="btn" id="undoBtn" title="元に戻す (Ctrl+z)">↶</button>
     <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+z)">↷</button>
-    <span class="sep"></span>
-    <button class="btn" id="saveProjectBtn" title="編集内容をJSONで保存">プロジェクト保存</button>
-    <label class="btn" title="保存したJSONを読み込み（同じ名前の動画に適用）">
-      プロジェクト読込
-      <input type="file" id="projectInput" accept="application/json,.json" hidden>
-    </label>
     <span class="sep"></span>
     <button class="btn" id="helpBtn">ショートカット</button>
   </div>
@@ -358,6 +360,17 @@
     </div>
   </section>
 </main>
+
+<dialog id="newProjDialog">
+  <h3>新規プロジェクト</h3>
+  <p class="dlg-text">いまのクリップと編集内容（トリム・キー・伸縮率・静止・鉛筆の書き込み）を閉じて、新しいプロジェクトを始めます。出力サイズや構図ガイドなどの設定はそのまま残ります。</p>
+  <p class="dlg-text muted">間違えたときは、元に戻す（Ctrl+Z）でクリップと編集内容を戻せます。ページを閉じると戻せなくなるので、残したい場合は保存してください。</p>
+  <form method="dialog" class="dlg-actions">
+    <button class="btn primary" value="save">保存してから新規作成</button>
+    <button class="btn" value="discard">保存せずに新規作成</button>
+    <button class="btn" value="cancel" autofocus>キャンセル</button>
+  </form>
+</dialog>
 
 <dialog id="helpDialog">
   <h3>キーボードショートカット</h3>

@@ -2389,8 +2389,42 @@
     if (!f) return;
     try { loadProject(JSON.parse(await f.text())); } catch (err) { showMessage('読み込みに失敗しました: ' + err.message); }
   });
-  $('#saveProjectBtn').addEventListener('click', () => {
-    download(new Blob([JSON.stringify(projectJSON(), null, 2)], { type: 'application/json' }), 'clip-joiner-project.json');
+  function saveProject() {
+    return download(new Blob([JSON.stringify(projectJSON(), null, 2)], { type: 'application/json' }), 'clip-joiner-project.json');
+  }
+  $('#saveProjectBtn').addEventListener('click', saveProject);
+  // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
+  function resetProject() {
+    stop();
+    if (pipClip && pipClip.pipVideo) pipClip.pipVideo.pause();
+    if (clips.length) commit();
+    clips = [];
+    Object.assign(state, { selectedId: null, selectedKeyId: null, selectedSeg: 0, progT: 0, pieceIdx: -1, pendingPlay: false });
+    activeVideo = null;
+    pipClip = null;
+    pendingProject = null;
+    if (anno.hasInk) clearAnnotations();
+    if (state.mode !== 'source') setMode('source');
+    applyOutputSize();
+    refreshAll();
+    drawFrame(null);
+  }
+  $('#newProjectBtn').addEventListener('click', () => {
+    if (blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中は新規プロジェクトにできません'); return; }
+    if (!clips.length) { resetProject(); toast('新規プロジェクトを始めました'); return; }
+    const d = $('#newProjDialog');
+    d.returnValue = 'cancel';
+    d.showModal();
+  });
+  $('#newProjDialog').addEventListener('close', async () => {
+    const v = $('#newProjDialog').returnValue;
+    if (v === 'save') {
+      const ok = await saveProject();
+      if (ok === false) { toast('保存されなかったため、新規作成をやめました'); return; }
+    } else if (v !== 'discard') return;
+    resetProject();
+    toast('新規プロジェクトを始めました（Ctrl+Z でクリップを戻せます）');
   });
   $('#undoBtn').addEventListener('click', undo);
   $('#redoBtn').addEventListener('click', redo);
@@ -2930,7 +2964,7 @@
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
-    if ($('#helpDialog').open) return;
+    if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     const k = CODE_KEYS[e.code] || e.key;
