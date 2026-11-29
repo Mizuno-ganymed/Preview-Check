@@ -21,10 +21,7 @@
     <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（ffmpeg で直接書き出せるようになります）">アプリとしてインストール</button>
   </div>
   <div class="top-actions">
-    <button class="btn" id="undoBtn" title="元に戻す (Ctrl+z)">↶</button>
-    <button class="btn" id="redoBtn" title="やり直し (Ctrl+Shift+z)">↷</button>
-    <span class="sep"></span>
-    <button class="btn" id="helpBtn">ショートカット</button>
+    <button class="btn" id="prefsBtn" title="重ねて表示・ffmpeg の場所・キーボードショートカット">⚙ 環境設定</button>
   </div>
 </header>
 
@@ -154,20 +151,6 @@
         <div class="chk guide-row"><input type="checkbox" data-guide="safe" aria-label="セーフエリア（90% / 80%）"><a class="guide-help" href="guide-help.html#safe" target="cjGuideHelp" title="セーフエリア（90% / 80%）の説明を別ウインドウで開く">セーフエリア（90% / 80%）</a></div>
       </div>
       <div class="group">
-        <div class="group-title">重ねて表示</div>
-        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
-        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
-        <div class="row indent">
-          <span class="lbl">大きさ</span>
-          <select id="pipScale">
-            <option value="0.5">画面の 1/4（縦横 1/2）</option>
-            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
-            <option value="0.25">画面の 1/16（縦横 1/4）</option>
-          </select>
-        </div>
-        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
-      </div>
-      <div class="group">
         <div class="group-title"><a class="guide-help" href="guide-help.html#mask" target="cjGuideHelp" title="アスペクト比マスクの説明を別ウインドウで開く">アスペクト比マスク</a></div>
         <select id="maskRatio">
           <option value="0">なし</option>
@@ -275,12 +258,10 @@
           <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
         </div>
         <div id="directForm" hidden>
-          <label class="field-label" for="ffPath">ffmpeg の場所</label>
-          <input type="text" id="ffPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: /opt/homebrew/bin/ffmpeg　C:\ffmpeg\bin\ffmpeg.exe">
-          <div class="row">
-            <button class="btn small" id="ffDetect">自動で探す</button>
-            <button class="btn small" id="ffCheck">確認</button>
-            <span id="ffVersion" class="muted path-status"></span>
+          <label class="field-label">ffmpeg の場所（環境設定で指定）</label>
+          <div class="ff-current">
+            <span id="ffPathShow" class="path-status muted">未設定</span>
+            <button class="btn small" id="ffOpenPrefs">環境設定で指定</button>
           </div>
           <label class="field-label" for="srcDir">元動画のあるフォルダ</label>
           <input type="text" id="srcDir" class="path" spellcheck="false" autocomplete="off" placeholder="例: ~/Movies/素材　D:\素材">
@@ -360,6 +341,46 @@
     </div>
   </section>
 </main>
+
+<dialog id="prefsDialog" class="prefs">
+  <div class="prefs-head">
+    <h3>環境設定</h3>
+    <form method="dialog"><button class="btn small" value="close">閉じる</button></form>
+  </div>
+  <section class="prefs-sec">
+    <h4>重ねて表示</h4>
+
+        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上に倍率表示（0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元のソース動画</label>
+        <div class="row indent">
+          <span class="lbl">大きさ</span>
+          <select id="pipScale">
+            <option value="0.5">画面の 1/4（縦横 1/2）</option>
+            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
+            <option value="0.25">画面の 1/16（縦横 1/4）</option>
+          </select>
+        </div>
+        <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
+      
+    <p class="note">動画ビュー上のバーにある「倍率表示」「元動画」のチェックと連動しています。</p>
+  </section>
+  <section class="prefs-sec" id="prefsFfmpeg">
+    <h4>ffmpeg</h4>
+    <p class="note" id="ffPrefsNote">「書き出し」タブの「ffmpeg で直接書き出し」で使う ffmpeg の場所です。Claude デスクトップアプリでこのツールをアプリとしてインストールしたときに使えます。</p>
+    <label class="field-label" for="ffPath">ffmpeg の場所</label>
+    <input type="text" id="ffPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: /opt/homebrew/bin/ffmpeg　C:\ffmpeg\bin\ffmpeg.exe">
+    <div class="row">
+      <button class="btn small" id="ffDetect">自動で探す</button>
+      <button class="btn small" id="ffCheck">確認</button>
+      <span id="ffVersion" class="muted path-status"></span>
+    </div>
+  </section>
+  <section class="prefs-sec">
+    <h4>キーボードショートカット</h4>
+    <p class="note">元に戻す <kbd>Ctrl</kbd>+<kbd>z</kbd>、やり直し <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>、再生 <kbd>Space</kbd> など。</p>
+    <button class="btn small" id="openShortcuts">ショートカット一覧を開く</button>
+  </section>
+</dialog>
 
 <dialog id="newProjDialog">
   <h3>新規プロジェクト</h3>

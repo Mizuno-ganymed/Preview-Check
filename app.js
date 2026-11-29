@@ -1875,8 +1875,6 @@
     renderProgramTimeline();
     if (!opts.skipInspector) renderInspector();
     renderAllTimes();
-    $('#undoBtn').disabled = !undoStack.length;
-    $('#redoBtn').disabled = !redoStack.length;
   }
 
   // ====================================================================
@@ -2426,9 +2424,15 @@
     resetProject();
     toast('新規プロジェクトを始めました（Ctrl+Z でクリップを戻せます）');
   });
-  $('#undoBtn').addEventListener('click', undo);
-  $('#redoBtn').addEventListener('click', redo);
-  $('#helpBtn').addEventListener('click', () => $('#helpDialog').showModal());
+  // 環境設定（重ねて表示・ffmpeg の場所・ショートカット）
+  function openPrefs(focusId) {
+    const d = $('#prefsDialog');
+    if (!d.open) d.showModal();
+    if (focusId) { const t = $(focusId); if (t && !t.disabled) { t.focus(); t.scrollIntoView({ block: 'center' }); } }
+  }
+  $('#prefsBtn').addEventListener('click', () => openPrefs());
+  $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
+  $('#openShortcuts').addEventListener('click', () => $('#helpDialog').showModal());
 
   $('#modeSource').addEventListener('click', () => setMode('source'));
   $('#modeProgram').addEventListener('click', () => setMode('program'));
@@ -2696,6 +2700,14 @@
     const v = $('#ffVersion');
     v.textContent = text;
     v.className = 'muted path-status' + (ok === true ? ' ok' : ok === false ? ' ng' : '');
+    updateFfPathShow(ok);
+  }
+  // 書き出しタブに、環境設定で指定した ffmpeg の場所を表示する
+  function updateFfPathShow(ok) {
+    const p = $('#ffPath').value.trim();
+    const el2 = $('#ffPathShow');
+    el2.textContent = p || '未設定（環境設定で指定してください）';
+    el2.className = 'path-status ' + (!p ? 'ng' : ok === true ? 'ok' : ok === false ? 'ng' : 'muted');
   }
   async function checkFfmpeg() {
     const path = await expandHome($('#ffPath').value.trim());
@@ -2911,12 +2923,16 @@
     if (hosted) {
       try { desktop = await window.claude.use('desktop'); } catch { desktop = null; }
     }
-    if (desktop && desktop.childProcess && desktop.fs) {
+    const ffDesktop = !!(desktop && desktop.childProcess && desktop.fs);
+    for (const id of ['#ffPath', '#ffDetect', '#ffCheck']) $(id).disabled = !ffDesktop;
+    if (!ffDesktop) $('#ffPrefsNote').textContent = 'ffmpeg の場所は、Claude デスクトップアプリでこのツールをアプリとしてインストールし、そのアプリから開いたときに指定できます（ffmpeg で直接書き出すときに使います）。いまの環境では、「書き出し」タブの「ffmpeg コマンドで書き出し」をお使いください。';
+    if (ffDesktop) {
       $('#directUnavailable').hidden = true;
       $('#directForm').hidden = false;
       try { direct.platform = await desktop.os.platform(); } catch { /* 不明 */ }
       const prefs = loadDirectPrefs();
       if (prefs.ffPath) $('#ffPath').value = prefs.ffPath;
+      updateFfPathShow();
       if (prefs.srcDir) $('#srcDir').value = prefs.srcDir;
       if (desktop.app && desktop.app.dock) desktop.app.dock.setIcon(drawAppIcon()).catch(() => {});
       return;
@@ -2938,6 +2954,7 @@
   $('#ffDetect').addEventListener('click', detectFfmpeg);
   $('#ffCheck').addEventListener('click', checkFfmpeg);
   $('#ffPath').addEventListener('change', () => { setVersion(''); saveDirectPrefs(); });
+  $('#ffPath').addEventListener('input', () => updateFfPathShow());
   $('#srcDir').addEventListener('change', () => { if (desktop && desktop.fs) checkSources(); });
   $('#ffRun').addEventListener('click', runDirect);
   $('#ffCancel').addEventListener('click', cancelDirect);
