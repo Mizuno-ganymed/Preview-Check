@@ -49,7 +49,8 @@
     return e;
   }
   let toastTimer = 0;
-  // anchor を渡すと、そのボタンの並び（アイコン）の上に出す（アイコンに重ならないように）
+  // anchor（押したボタン）を渡すと、そのボタンの並び（アイコン）の真上に出す。
+  // どのボタンを押しても同じ位置になるよう、並び全体の中央にそろえる（アイコンには重ねない）
   function toast(msg, anchor) {
     let t = $('.toast');
     if (!t) { t = el('div', { class: 'toast' }); document.body.append(t); }
@@ -58,10 +59,10 @@
     t.style.left = t.style.top = '';
     if (anchor && anchor.isConnected) {
       const group = anchor.closest('.acts, .pc-acts') || anchor;
-      const g = group.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+      const g = group.getBoundingClientRect();
       t.classList.add('anchored');
       const w = t.offsetWidth, h = t.offsetHeight;
-      const x = clamp(b.left + b.width / 2 - w / 2, 8, window.innerWidth - w - 8);
+      const x = clamp(g.left + g.width / 2 - w / 2, 8, window.innerWidth - w - 8);
       const y = g.top - h - 8 >= 4 ? g.top - h - 8 : g.bottom + 8; // 上に入らなければ下
       t.style.left = x + 'px';
       t.style.top = y + 'px';
@@ -793,11 +794,11 @@
     if (!c.flipH && !c.flipV) return '';
     return `transform:scale(${c.flipH ? -1 : 1},${c.flipV ? -1 : 1});`;
   }
-  function toggleClipAudio(c) {
+  function toggleClipAudio(c, anchor) {
     commit();
     c.muted = !c.muted;
     updateClipGain(c);
-    toast(`${c.name}：${c.muted ? '音声off' : '音声on'}`);
+    toast(`${c.name}：${c.muted ? '音声off' : '音声on'}`, anchor);
     refreshAll();
   }
 
@@ -1402,11 +1403,12 @@
     state.selectedSeg = 0;
     refreshAll();
   }
-  function removeClip(id) {
+  function removeClip(id, anchor) {
     const c = clipById.get(id);
     if (!c) return;
     stop();
     commit();
+    toast(`${c.name}：削除しました（Ctrl+Z で戻せます）`, anchor);
     const idx = clips.indexOf(c);
     clips = clips.filter((x) => x !== c);
     c.video.pause();
@@ -1414,21 +1416,25 @@
     applyOutputSize();
     refreshAll();
   }
-  function moveClip(id, toIndex) {
+  // anchor（押したボタン）を渡したときは、移動したことをボタンの上に表示する
+  function moveClip(id, toIndex, anchor) {
     const c = clipById.get(id);
     const from = clips.indexOf(c);
     if (from < 0) return;
+    const to = clamp(toIndex > from ? toIndex - 1 : toIndex, 0, clips.length - 1);
+    if (to === from) return;
     commit();
+    if (anchor) toast(`${c.name}：${to + 1} 番目に移動しました`, anchor);
     clips.splice(from, 1);
-    if (toIndex > from) toIndex--;
-    clips.splice(clamp(toIndex, 0, clips.length), 0, c);
+    clips.splice(to, 0, c);
     applyOutputSize();
     refreshAll();
   }
-  function duplicateClip(id) {
+  function duplicateClip(id, anchor) {
     const src = clipById.get(id);
     if (!src) return;
     commit();
+    toast(`${src.name}：複製しました（すぐ後ろに追加）`, anchor);
     const c = createClip(src.file);
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
@@ -1475,16 +1481,16 @@
         ),
         el('div', { class: 'acts' },
           el('div', { class: 'acts-row' },
-            el('button', { title: '上へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1); } }, '↑'),
-            el('button', { title: '下へ', onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2); } }, '↓'),
-            el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id); } }, '⧉'),
-            el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id); } }, '✕')),
+            el('button', { title: '上へ', disabled: i === 0, onclick: (e) => { e.stopPropagation(); moveClip(c.id, i - 1, e.currentTarget); } }, '↑'),
+            el('button', { title: '下へ', disabled: i === clips.length - 1, onclick: (e) => { e.stopPropagation(); moveClip(c.id, i + 2, e.currentTarget); } }, '↓'),
+            el('button', { title: '複製', onclick: (e) => { e.stopPropagation(); duplicateClip(c.id, e.currentTarget); } }, '⧉'),
+            el('button', { title: '削除', onclick: (e) => { e.stopPropagation(); removeClip(c.id, e.currentTarget); } }, '✕')),
           el('div', { class: 'acts-row' },
             el('button', { class: c.flipH ? 'on' : '', title: c.flipH ? '左右反転を戻す' : '左右反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipH', e.currentTarget); } }, '⇋'),
             el('button', { class: c.flipV ? 'on' : '', title: c.flipV ? '上下反転を戻す' : '上下反転', onclick: (e) => { e.stopPropagation(); toggleFlip(c, 'flipV', e.currentTarget); } }, '⇅'),
             c.hasAudio === false
               ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
-              : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c); } }, '♪')),
+              : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c, e.currentTarget); } }, '♪')),
         ),
       );
       li.addEventListener('click', () => {
@@ -2113,15 +2119,15 @@
       };
       const last = clips.length - 1;
       const acts = el('div', { class: 'pc-acts' },
-        B('左へ', '←', () => moveClip(c.id, ci - 1), { disabled: ci <= 0 }),
-        B('右へ', '→', () => moveClip(c.id, ci + 2), { disabled: ci >= last }),
-        B('複製', '⧉', () => duplicateClip(c.id)),
-        B('削除', '✕', () => removeClip(c.id)),
+        B('左へ', '←', (b) => moveClip(c.id, ci - 1, b), { disabled: ci <= 0 }),
+        B('右へ', '→', (b) => moveClip(c.id, ci + 2, b), { disabled: ci >= last }),
+        B('複製', '⧉', (b) => duplicateClip(c.id, b)),
+        B('削除', '✕', (b) => removeClip(c.id, b)),
         B(c.flipH ? '左右反転を戻す' : '左右反転', '⇋', (b) => toggleFlip(c, 'flipH', b), { cls: c.flipH ? 'on' : '' }),
         B(c.flipV ? '上下反転を戻す' : '上下反転', '⇅', (b) => toggleFlip(c, 'flipV', b), { cls: c.flipV ? 'on' : '' }),
         c.hasAudio === false
           ? B('音声none（この動画には音声が入っていません）', '♪', () => {}, { cls: 'audio-off', disabled: true })
-          : B(c.muted ? '音声on' : '音声off', '♪', () => toggleClipAudio(c), { cls: c.muted ? 'audio-off' : '' }));
+          : B(c.muted ? '音声on' : '音声off', '♪', (b) => toggleClipAudio(c, b), { cls: c.muted ? 'audio-off' : '' }));
       acts.addEventListener('pointerdown', (e) => startClipReorder(e, c, block)); // ボタンの間はドラッグで並べ替え
       block.append(acts);
       block.addEventListener('pointerenter', () => placeTlActs(block, acts));
