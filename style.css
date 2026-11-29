@@ -370,3 +370,15 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .guide-help:hover { color: #9cc0ff; border-bottom-color: #9cc0ff; }
 .guide-help.small-link { font-size: 11.5px; font-weight: 400; color: var(--muted); border-bottom-style: dotted; cursor: pointer; }
 .indent-chk { padding-left: 22px; font-size: 12px; }
+
+/* 説明ウインドウ（新しいウインドウを開けない環境のとき、ツールの上に出す） */
+.help-panel {
+  position: fixed; top: 70px; right: 24px; width: min(760px, calc(100vw - 32px)); height: min(80vh, 820px);
+  min-width: 320px; min-height: 240px; resize: both; overflow: hidden; z-index: 500;
+  display: flex; flex-direction: column; background: var(--panel); border: 1px solid #4a5164; border-radius: 10px;
+  box-shadow: 0 12px 40px #000c;
+}
+.help-panel[hidden] { display: none; }
+.help-panel-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; cursor: move; user-select: none; background: var(--panel-2); border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+.help-panel iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+.help-panel.dragging iframe { pointer-events: none; }

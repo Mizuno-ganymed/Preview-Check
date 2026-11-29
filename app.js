@@ -2458,11 +2458,62 @@
   }
 
   $('#exportBtn').addEventListener('click', startExport);
-  // 構図ガイドの説明：ガイド名を押すと別ウインドウで開く（同じウインドウを使い回す）
+  // 構図ガイドの説明：ガイド名を押すと、ツールとは別のウインドウで開く（同じウインドウを使い回す）。
+  // ブラウザやアプリが新しいウインドウを開かせないときは、ツールの上に動かせる説明ウインドウを出す。
+  let helpWin = null;
+  function openGuideHelp(url) {
+    const W = Math.min(1040, (window.screen && screen.availWidth) || 1040);
+    const H = Math.min(880, (window.screen && screen.availHeight) || 880);
+    // ツールのウインドウの右側に並べる（画面からはみ出さない範囲で）
+    const sx = window.screenX || 0, sy = window.screenY || 0;
+    const availW = (window.screen && screen.availWidth) || W;
+    const left = Math.max(0, Math.min(availW - W, sx + (window.outerWidth || W) - Math.round(W * 0.6)));
+    const top = Math.max(0, sy + 40);
+    let w = null;
+    try {
+      w = window.open(url, 'cjGuideHelp', `popup=yes,width=${W},height=${H},left=${left},top=${top},resizable=yes,scrollbars=yes`);
+    } catch { w = null; }
+    if (w) {
+      helpWin = w;
+      try { w.focus(); } catch { /* 無視 */ }
+      return true;
+    }
+    showHelpPanel(url);
+    return true;
+  }
+  // ツールの上に出す説明ウインドウ（ドラッグで移動、右下で大きさを変更）
+  function showHelpPanel(url) {
+    let p = $('#helpPanel');
+    if (!p) {
+      p = el('div', { id: 'helpPanel', class: 'help-panel', role: 'dialog', 'aria-label': '構図ガイドの説明' },
+        el('div', { class: 'help-panel-bar' },
+          el('span', {}, '構図ガイドの説明'),
+          el('button', { class: 'btn small', title: '閉じる', onclick: () => { p.hidden = true; } }, '✕')),
+        el('iframe', { title: '構図ガイドの説明' }));
+      document.body.append(p);
+      const bar = p.querySelector('.help-panel-bar');
+      bar.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        const r = p.getBoundingClientRect();
+        const ox = e.clientX - r.left, oy = e.clientY - r.top;
+        p.classList.add('dragging');
+        const move = (ev) => {
+          p.style.left = clamp(ev.clientX - ox, 0, window.innerWidth - 80) + 'px';
+          p.style.top = clamp(ev.clientY - oy, 0, window.innerHeight - 40) + 'px';
+          p.style.right = 'auto';
+        };
+        const up = () => { p.classList.remove('dragging'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
+    }
+    const frame = p.querySelector('iframe');
+    if (frame.getAttribute('src') !== url) frame.setAttribute('src', url);
+    p.hidden = false;
+  }
   $$('.guide-help').forEach((a) => a.addEventListener('click', (e) => {
-    if (hosted) return; // 公開ページではリンクとして開く（新しいタブ／ウインドウ）
-    const w = window.open(a.href, 'cjGuideHelp', 'width=1040,height=880,resizable=yes,scrollbars=yes');
-    if (w) { e.preventDefault(); try { w.focus(); } catch { /* 無視 */ } }
+    e.preventDefault();
+    openGuideHelp(a.href);
   }));
   function setOverlay(key, on) {
     settings[key] = on;
