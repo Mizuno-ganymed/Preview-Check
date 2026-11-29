@@ -136,6 +136,7 @@
    *  startSpeed    : イン点から最初のキーまでの区間の速度
    *  keys[]        : { id, t, speed（このキーから次の区切りまでの速度）, hold（このキーで静止する秒数） }
    *  holdStart/End : 先頭・末尾の静止秒数
+   *  tf / tfKeys   : 動き（位置・スケール・回転）のアニメーション（tfAt 参照）
    */
   function createClip(file) {
     const url = URL.createObjectURL(file);
@@ -152,6 +153,7 @@
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
       muted: false, volume: 1,
       flipH: false, flipV: false, // 左右反転・上下反転
+      tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
       hasAudio: null,            // true / false（音声トラックなし）/ null（不明）
@@ -235,6 +237,49 @@
   }
 
   // ====================================================================
+  // 動き（位置・スケール・回転）のアニメーション
+  // ====================================================================
+  /*
+   *  c.tf     : キーがないときの値
+   *  c.tfKeys : [{ id, t, x, y, s, r, ease }]
+   *     t    : クリップの頭からの時間（完成後の秒。静止や伸縮も含めた、全体タイムライン上の時間）
+   *     x, y : 画面の中心からのずれ（画面の幅・高さに対する割合。0.1 = 幅の10%右 / 高さの10%下）
+   *     s    : 倍率（1 = 100%）   r : 回転（度、時計回り）
+   *     ease : このキーの前後をなめらかに動かす（イーズイン・アウト）
+   *  キーとキーの間は補間する。最初のキーより前・最後のキーより後は、そのキーの値のまま。
+   *  プレビュー（全体表示）、実時間で録画、コマ落ちなしの書き出し、ffmpeg のすべてに入る。
+   */
+  const TF_PROPS = ['x', 'y', 's', 'r'];
+  const tfDefault = () => ({ x: 0, y: 0, s: 1, r: 0 });
+  const tfPick = (k) => ({ x: k.x, y: k.y, s: k.s, r: k.r });
+  const tfTool = { on: false, sig: '' }; // プレビューをドラッグして動かすツール
+  let tfVersion = 0;                      // 動きを変えるたびに増やす（表示の更新用）
+  function tfSorted(c) { return c.tfKeys.slice().sort((a, b) => a.t - b.t); }
+  // 0→1 の補間カーブ。a, b は始点・終点での傾き（1 = 直線のまま、0 = なめらかに止まる）
+  function easeCurve(u, a, b) {
+    const u2 = u * u, u3 = u2 * u;
+    return a * (u3 - 2 * u2 + u) + (3 * u2 - 2 * u3) + b * (u3 - u2);
+  }
+  function tfAt(c, t) {
+    const ks = tfSorted(c);
+    if (!ks.length) return { ...c.tf };
+    if (t <= ks[0].t) return tfPick(ks[0]);
+    if (t >= ks[ks.length - 1].t) return tfPick(ks[ks.length - 1]);
+    let i = 0;
+    while (t >= ks[i + 1].t) i++;
+    const k0 = ks[i], k1 = ks[i + 1];
+    const f = easeCurve((t - k0.t) / (k1.t - k0.t), k0.ease ? 0 : 1, k1.ease ? 0 : 1);
+    const o = {};
+    for (const p of TF_PROPS) o[p] = k0[p] + (k1[p] - k0[p]) * f;
+    return o;
+  }
+  const tfIdentity = (v) => Math.abs(v.x) < 1e-6 && Math.abs(v.y) < 1e-6 && Math.abs(v.s - 1) < 1e-6 && Math.abs(v.r) < 1e-6;
+  function clipHasTf(c) { return c.tfKeys.length ? c.tfKeys.some((k) => !tfIdentity(k)) : !tfIdentity(c.tf); }
+  // 描画・書き出し用：動きがないクリップは null（変形しない）
+  function tfForDraw(c, tLocal) { return c && clipHasTf(c) ? tfAt(c, tLocal) : null; }
+  function tfKeyNear(c, t) { return c.tfKeys.find((k) => Math.abs(k.t - t) < 0.5 / settings.fps) || null; }
+
+  // ====================================================================
   // 全体（連結後のタイムライン）の構築
   // ====================================================================
   let pieces = [];
@@ -262,6 +307,11 @@
       if (t < pieces[i].outStart + pieces[i].outDur - EPS) return i;
     }
     return pieces.length - 1;
+  }
+  // クリップが全体の中で始まる時刻（全体に入っていなければ null）
+  function clipStartOut(c) {
+    const p = pieces.find((q) => q.clip === c);
+    return p ? p.outStart : null;
   }
   function srcTimeInPiece(p, t) {
     if (p.type === 'hold') return p.src;
@@ -318,30 +368,66 @@
 
   function drawOverlay() {
     octx.clearRect(0, 0, overlay.width, overlay.height);
-    if (!guides.enabled) return;
     const dpr = window.devicePixelRatio || 1;
+    if (guides.enabled) {
+      octx.save();
+      octx.scale(dpr, dpr);
+      window.drawCompositionGuides(octx, { x: 0, y: 0, w: overlay.width / dpr, h: overlay.height / dpr }, guides);
+      octx.restore();
+    }
+    if (tfTool.on) drawTfBox(dpr);
+  }
+  // 動きツールで動かすクリップ（再生位置のクリップ）と、その頭からの時間
+  function tfToolTarget() {
+    if (state.mode !== 'program') return null;
+    const p = pieces[state.pieceIdx];
+    if (!p) return null;
+    const st = clipStartOut(p.clip);
+    if (st == null) return null;
+    return { clip: p.clip, t: clamp(state.progT - st, 0, clipOutDuration(p.clip)) };
+  }
+  // 動きツールの枠（画面に収めた映像の板の位置）。ガイドと同じく画面に重ねるだけで、録画や書き出しには入らない
+  function drawTfBox(dpr) {
+    const tg = tfToolTarget();
+    if (!tg) return;
+    const v = tfAt(tg.clip, tg.t);
+    const W = screen.width, H = screen.height;
+    const k = overlay.width / W;
+    const cx = (W / 2 + v.x * W) * k, cy = (H / 2 + v.y * H) * k;
+    const a = (v.r * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+    const pt = (dx, dy) => [cx + v.s * k * (dx * cos - dy * sin), cy + v.s * k * (dx * sin + dy * cos)];
+    const pts = [pt(-W / 2, -H / 2), pt(W / 2, -H / 2), pt(W / 2, H / 2), pt(-W / 2, H / 2)];
     octx.save();
-    octx.scale(dpr, dpr);
-    window.drawCompositionGuides(octx, { x: 0, y: 0, w: overlay.width / dpr, h: overlay.height / dpr }, guides);
+    octx.lineWidth = 1.5 * dpr;
+    octx.strokeStyle = '#4fd1c5';
+    octx.setLineDash([6 * dpr, 4 * dpr]);
+    octx.beginPath();
+    pts.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y)));
+    octx.closePath();
+    octx.stroke();
+    octx.setLineDash([]);
+    // 中心と、上の向き
+    const [tx, ty] = pt(0, -H / 2);
+    octx.beginPath();
+    octx.moveTo(cx - 8 * dpr, cy); octx.lineTo(cx + 8 * dpr, cy);
+    octx.moveTo(cx, cy - 8 * dpr); octx.lineTo(cx, cy + 8 * dpr);
+    octx.moveTo(cx, cy); octx.lineTo(cx + (tx - cx) * 0.25, cy + (ty - cy) * 0.25);
+    octx.stroke();
     octx.restore();
   }
 
   function drawImageFit(img, vw, vh, clip) {
     const W = screen.width, H = screen.height;
-    const scale = settings.fit === 'cover' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
-    const dw = vw * scale, dh = vh * scale;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
-    if (clip && (clip.flipH || clip.flipV)) {
-      // クリップごとの左右反転・上下反転
-      sctx.save();
-      sctx.translate(W / 2, H / 2);
-      sctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1);
-      sctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
-      sctx.restore();
-      return;
+    // 全体表示では、クリップの動き（位置・スケール・回転）を入れる
+    let tf = null;
+    if (clip && state.mode === 'program') {
+      const st = clipStartOut(clip);
+      if (st != null) tf = tfForDraw(clip, state.progT - st);
     }
-    sctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    // 左右反転・上下反転と動きは、書き出しと同じ描き方（webcodecs-export.js の drawLayer）
+    window.ClipJoinerOverlay.drawLayer(sctx, W, H, img, vw, vh, 0, settings.fit, !!(clip && clip.flipH), !!(clip && clip.flipV), tf);
   }
   function drawFrame(video) {
     if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height); return; }
@@ -571,6 +657,7 @@
     stage.classList.toggle('eraser', anno.on && anno.tool === 'eraser');
   }
   function setPencil(on) {
+    if (on && tfTool.on) setTfTool(false, true);
     anno.on = on;
     $('#pencilBtn').classList.toggle('on', on);
     $('#pencilTools').hidden = !on;
@@ -751,6 +838,7 @@
     if (state.mode === mode) return;
     if (mode !== 'program' && blockedWhileRec()) return;
     stop();
+    if (mode !== 'program' && tfTool.on) setTfTool(false, true); // 動きツールは全体表示だけ
     state.mode = mode;
     $('#modeSource').classList.toggle('active', mode === 'source');
     $('#modeProgram').classList.toggle('active', mode === 'program');
@@ -888,7 +976,11 @@
     if (state.mode === 'source') {
       const c = selectedClip();
       if (c) seekSource(vTime(c.video) + dt);
-    } else seekProgram(state.progT + dt);
+    } else {
+      seekProgram(state.progT + dt);
+      const p = pieces[state.pieceIdx];
+      if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+    }
   }
 
   // メインループ
@@ -905,6 +997,12 @@
       drawFrame(activeVideo);
     }
     renderPlayheads();
+    if (tfTool.on) {
+      const tg = tfToolTarget();
+      const sig = tg ? `${tg.clip.id}|${tg.t.toFixed(4)}|${tfVersion}|${overlay.width}x${overlay.height}` : '';
+      if (sig !== tfTool.sig) { tfTool.sig = sig; drawOverlay(); }
+    }
+    renderTfPanel(false);
     updateStageStatus(now);
     if (state.exporting && state.exporting.running) updateExportProgress();
     if (mic.stream) updateMicMeters();
@@ -921,6 +1019,7 @@
       clips: clips.map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
         muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map((k) => ({ ...k })),
+        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })),
       })),
     });
   }
@@ -930,10 +1029,13 @@
       const c = clipById.get(d.id);
       if (!c) continue;
       Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, flipH: !!d.flipH, flipV: !!d.flipV, keys: d.keys });
+      c.tf = d.tf ? { ...d.tf } : tfDefault();
+      c.tfKeys = d.tfKeys || [];
       updateClipGain(c);
     }
     clips = s.order.map((id) => clipById.get(id)).filter(Boolean);
     if (!selectedClip()) state.selectedId = clips[0] ? clips[0].id : null;
+    tfVersion++;
     refreshAll();
   }
   /** 変更の直前に呼ぶ */
@@ -1318,6 +1420,7 @@
     Object.assign(c, {
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, keys: src.keys.map((k) => ({ ...k, id: uid() })),
+      tf: { ...src.tf }, tfKeys: src.tfKeys.map((k) => ({ ...k, id: uid() })),
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
@@ -1354,7 +1457,8 @@
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : c.failed ? '読み込めません' : '読み込み中…',
             audioBadge(c),
             c.flipH ? el('span', { class: 'badge-flip', title: '左右反転' }, '⇋') : null,
-            c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null),
+            c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null,
+            c.ready && clipHasTf(c) ? el('span', { class: 'badge-flip', title: c.tfKeys.length ? `動き（キー ${c.tfKeys.length}）` : '動き（位置・スケール・回転）' }, '✥') : null),
         ),
         el('div', { class: 'acts' },
           el('div', { class: 'acts-row' },
@@ -1538,6 +1642,8 @@
     const vol = el('input', { type: 'range', min: 0, max: 2, step: 0.05, value: c.volume });
     vol.addEventListener('input', () => { c.volume = +vol.value; updateClipGain(c); });
     vol.addEventListener('change', () => { refreshAll(); });
+    box.append(el('div', { class: 'group', id: 'tfGroup' }));
+    renderTfPanel(true);
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '向き'),
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: () => toggleFlip(c, 'flipH') }), '左右反転'),
@@ -1555,6 +1661,239 @@
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
       el('p', { class: 'note' }, '伸縮率を変えた区間の音声は、ピッチを保ったまま伸び縮みします。静止中は無音です。'),
     ));
+  }
+
+  // ====================================================================
+  // 動き（位置・スケール・回転）の編集
+  // ====================================================================
+  // 編集するクリップ（選択中）と、その頭からの時間
+  function tfEditTarget() {
+    const c = selectedClip();
+    if (!c || !c.ready) return null;
+    const start = clipStartOut(c);
+    if (start == null) return null;
+    const dur = clipOutDuration(c);
+    let t;
+    if (state.mode === 'program') {
+      t = state.progT - start;
+      // 再生位置がこのクリップの外（全体表示で別のクリップを見ている）
+      if (t < -EPS || t > dur + EPS) return { c, t: clamp(t, 0, dur), dur, start, outside: true };
+    } else {
+      // ソース表示：いまのソース位置が全体のどこになるか（使わない部分なら頭か終わり）
+      const srcT = vTime(c.video);
+      const p = pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT <= q.srcEnd + EPS);
+      t = p ? p.outStart + (srcT - p.srcStart) / p.speed - start : srcT < c.in ? 0 : dur;
+    }
+    return { c, t: clamp(t, 0, dur), dur, start };
+  }
+  // 編集の前に：録画中は止める。ソース表示なら全体表示の同じ位置へ切り替える（動きは全体表示で見えるため）
+  function tfBegin() {
+    if (blockedWhileRec()) return null;
+    const tg = tfEditTarget();
+    if (!tg || tg.outside) return null;
+    stop();
+    if (state.mode !== 'program') { setMode('program'); seekProgram(tg.start + tg.t); }
+    return tg;
+  }
+  // 値を書き込む。キーがなければクリップ全体の値、キーがあれば現在位置のキー（なければ作る）
+  function writeTf(c, t, vals) {
+    if (!c.tfKeys.length) { Object.assign(c.tf, vals); return; }
+    let k = tfKeyNear(c, t);
+    if (!k) { k = { id: uid(), t: round3(t), ...tfAt(c, t), ease: false }; c.tfKeys.push(k); }
+    Object.assign(k, vals);
+  }
+  function tfChanged() {
+    tfVersion++;
+    renderTfPanel(true);
+    renderProgramTimeline();
+    renderClipList();
+  }
+  function setTfValues(c, vals) {
+    const tg = tfBegin();
+    if (!tg || tg.c !== c) return;
+    commit();
+    writeTf(c, tg.t, vals);
+    tfChanged();
+  }
+  function addTfKey(c) {
+    const tg = tfBegin();
+    if (!tg || tg.c !== c) return;
+    if (tfKeyNear(c, tg.t)) { toast('この位置にはもうキーがあります'); return; }
+    commit();
+    c.tfKeys.push({ id: uid(), t: round3(tg.t), ...tfAt(c, tg.t), ease: false });
+    toast(`動きのキーを打ちました（クリップの頭から ${fmt(tg.t)}）`);
+    tfChanged();
+  }
+  function deleteTfKey(c, id) {
+    if (blockedWhileRec()) return;
+    const k = c.tfKeys.find((x) => x.id === id);
+    if (!k) return;
+    commit();
+    c.tfKeys = c.tfKeys.filter((x) => x !== k);
+    if (!c.tfKeys.length) c.tf = tfPick(k); // 最後のキーを消したら、その値のまま止める
+    tfChanged();
+  }
+  function resetTf(c) {
+    if (blockedWhileRec()) return;
+    if (!c.tfKeys.length && tfIdentity(c.tf)) return;
+    commit();
+    c.tf = tfDefault();
+    c.tfKeys = [];
+    toast(`${c.name}：動きをリセットしました`);
+    tfChanged();
+  }
+  function seekTfTime(c, t) {
+    const start = clipStartOut(c);
+    if (start == null) return;
+    stop();
+    if (state.mode !== 'program') setMode('program');
+    seekProgram(start + t);
+    if (state.selectedId !== c.id) { state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+  }
+  function stepTfKey(c, t, dir) {
+    const ks = tfSorted(c);
+    const half = 0.5 / settings.fps;
+    const k = dir < 0 ? ks.filter((x) => x.t < t - half).pop() : ks.find((x) => x.t > t + half);
+    if (k) seekTfTime(c, k.t);
+  }
+
+  let tfPanelSig = '';
+  function renderTfPanel(force) {
+    const box = $('#tfGroup');
+    if (!box) return;
+    const tg = tfEditTarget();
+    const fps = settings.fps;
+    const sig = tg ? `${tg.c.id}|${tg.outside ? 'out' : Math.round(tg.t * fps * 2)}|${tfVersion}|${state.mode}|${tfTool.on}|${screen.width}x${screen.height}` : 'none';
+    if (!force) {
+      if (sig === tfPanelSig) return;
+      // 入力中・押している最中は作り直さない
+      if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox') return;
+      if (box.matches(':active')) return;
+    }
+    tfPanelSig = sig;
+    box.innerHTML = '';
+    box.append(el('div', { class: 'group-title' }, '動き（位置・スケール・回転）',
+      tg ? el('button', { class: 'btn small', title: 'このクリップの動きをすべて消して、元の位置・大きさに戻す', onclick: () => resetTf(tg.c) }, 'リセット') : null));
+    if (!tg) { box.append(el('p', { class: 'note' }, '読み込みが終わると編集できます。')); return; }
+    if (tg.outside) {
+      box.append(el('p', { class: 'note' }, '再生位置が、このクリップの外にあります。'),
+        el('button', { class: 'btn small', onclick: () => seekTfTime(tg.c, 0) }, 'このクリップの頭へ移動して編集'));
+      return;
+    }
+    const { c, t, dur } = tg;
+    const W = screen.width, H = screen.height;
+    const v = tfAt(c, t);
+    const key = tfKeyNear(c, t);
+    const ks = tfSorted(c);
+    const half = 0.5 / fps;
+    const hasPrev = ks.some((x) => x.t < t - half), hasNext = ks.some((x) => x.t > t + half);
+    const r1 = (n) => Math.round(n * 10) / 10;
+    const inp = (val, opt) => numInput(val, { width: 68, ...opt });
+    box.append(
+      el('div', { class: 'row tf-now' }, el('span', { class: 'lbl' }, '現在位置'),
+        el('span', {}, `クリップの頭から ${fmt(t)}`),
+        key ? el('span', { class: 'tf-onkey', title: 'この位置にキーがあります' }, '◆ キー') : ks.length ? el('span', { class: 'muted' }, '（キーの間）') : null),
+      el('div', { class: 'row' }, el('span', { class: 'lbl', title: '画面の中心からのずれ（出力の解像度の px）。右・下がプラス' }, '位置'),
+        'X', inp(r1(v.x * W), { step: 1, onchange: (n) => setTfValues(c, { x: n / W }) }),
+        'Y', inp(r1(v.y * H), { step: 1, onchange: (n) => setTfValues(c, { y: n / H }) }), el('span', { class: 'muted' }, 'px')),
+      el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'スケール'),
+        inp(r1(v.s * 100), { step: 1, min: 1, onchange: (n) => setTfValues(c, { s: clamp(n / 100, 0.01, 20) }) }), el('span', { class: 'muted' }, '%')),
+      el('div', { class: 'row' }, el('span', { class: 'lbl', title: '時計回りがプラス' }, '回転'),
+        inp(r1(v.r), { step: 1, onchange: (n) => setTfValues(c, { r: n }) }), el('span', { class: 'muted' }, '°')),
+      el('div', { class: 'row tf-keybar' },
+        el('button', { class: 'btn small', title: '前の動きのキーへ', disabled: !hasPrev, onclick: () => stepTfKey(c, t, -1) }, '◀◆'),
+        key
+          ? el('button', { class: 'btn small on', title: 'この位置の動きのキーを削除', onclick: () => deleteTfKey(c, key.id) }, '◆ キーを削除')
+          : el('button', { class: 'btn small', title: '現在位置に、いまの値で動きのキーを打つ', onclick: () => addTfKey(c) }, '◆ キーを打つ'),
+        el('button', { class: 'btn small', title: '次の動きのキーへ', disabled: !hasNext, onclick: () => stepTfKey(c, t, 1) }, '◆▶'),
+        el('button', { class: 'btn small' + (tfTool.on ? ' on' : ''), title: 'プレビューをドラッグして動かす（t）', onclick: () => setTfTool(!tfTool.on) }, '✥ 画面で動かす')),
+    );
+    if (ks.length) {
+      const ul = el('ul', { class: 'key-list' });
+      for (const k of ks) {
+        const outside = k.t > dur + EPS;
+        ul.append(el('li', {
+          class: (k === key ? 'sel' : '') + (outside ? ' out-range' : ''),
+          title: (outside ? 'クリップが短くなったため、このキーの位置は使われていません' : 'クリックでこのキーへ移動') + `\n位置 X ${Math.round(k.x * W)} Y ${Math.round(k.y * H)} px ／ スケール ${r1(k.s * 100)}% ／ 回転 ${r1(k.r)}°`,
+          onclick: (e) => { if (!e.target.closest('input,button,label')) seekTfTime(c, Math.min(k.t, dur)); },
+        },
+        el('span', { class: 'dia', style: 'color:var(--tf)' }, '◆'),
+        el('span', { class: 'grow' }, fmt(k.t)),
+        el('span', { class: 'muted tf-vals' }, `${r1(k.s * 100)}%  ${r1(k.r)}°`),
+        el('label', { class: 'chk', title: 'このキーの前後をなめらかに動かす（イーズイン・アウト）' },
+          el('input', { type: 'checkbox', checked: !!k.ease, onchange: (e) => { if (blockedWhileRec()) { e.target.checked = !!k.ease; return; } commit(); k.ease = e.target.checked; tfChanged(); } }), 'なめらか'),
+        el('button', { class: 'btn small danger', title: '削除', onclick: () => deleteTfKey(c, k.id) }, '✕')));
+      }
+      box.append(ul);
+    }
+    box.append(el('p', { class: 'note' },
+      'キーがないときは、値を変えるとクリップ全体にかかります。「◆ キーを打つ」と、キーとキーの間が動くアニメーションになります（キーがあるときに値を変えると、現在位置のキーが自動で作られます）。',
+      el('br'),
+      '「✥ 画面で動かす」をオンにすると、プレビューのドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転できます。全体表示と書き出し（ブラウザ・ffmpeg）に反映されます。全体タイムラインの ◆ はドラッグで時間をずらせます。'));
+  }
+
+  // 動きツール：プレビューをドラッグしてクリップを動かす
+  function setTfTool(on, quiet) {
+    if (on && blockedWhileRec()) return;
+    if (on && anno.on) setPencil(false);
+    tfTool.on = on;
+    if (on && state.mode !== 'program') setMode('program');
+    $('#tfToolBtn').classList.toggle('on', on);
+    $('#tfToolHint').hidden = !on;
+    stage.classList.toggle('tf-tool', on);
+    tfTool.sig = '';
+    drawOverlay();
+    renderTfPanel(true);
+    if (!quiet) toast(on ? '動き：ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転（t で終了）' : '動きツールを終了しました');
+  }
+  function startTfDrag(e) {
+    if (blockedWhileRec()) return;
+    if (state.mode !== 'program') setMode('program');
+    buildPieces();
+    const tg = tfToolTarget();
+    if (!tg) return;
+    stop();
+    const c = tg.clip;
+    if (state.selectedId !== c.id) { state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+    const r = screen.getBoundingClientRect();
+    const W = screen.width, H = screen.height;
+    const v0 = tfAt(c, tg.t);
+    const mode = e.shiftKey ? 'scale' : e.altKey ? 'rotate' : 'move';
+    const x0 = e.clientX, y0 = e.clientY;
+    const cx = r.left + (0.5 + v0.x) * r.width, cy = r.top + (0.5 + v0.y) * r.height;
+    let prevA = Math.atan2(y0 - cy, x0 - cx), acc = 0;
+    let committed = false;
+    stage.classList.add('tf-dragging');
+    drag(e, (ev) => {
+      if (!committed) { commit(); committed = true; }
+      let vals, label;
+      if (mode === 'move') {
+        vals = { x: v0.x + (ev.clientX - x0) / r.width, y: v0.y + (ev.clientY - y0) / r.height };
+        label = `位置 X ${Math.round(vals.x * W)}  Y ${Math.round(vals.y * H)} px`;
+      } else if (mode === 'scale') {
+        // 右・上へ動かすと大きく、左・下へ動かすと小さく
+        const s = clamp(v0.s * Math.pow(2, (ev.clientX - x0 - (ev.clientY - y0)) / 200), 0.01, 20);
+        vals = { s };
+        label = `スケール ${(s * 100).toFixed(1)}%`;
+      } else {
+        const a = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+        let da = a - prevA;
+        if (da > Math.PI) da -= 2 * Math.PI;
+        if (da < -Math.PI) da += 2 * Math.PI;
+        acc += da;
+        prevA = a;
+        let rr = v0.r + (acc * 180) / Math.PI;
+        if (ev.shiftKey) rr = Math.round(rr / 15) * 15; // Shift で15°刻み
+        vals = { r: rr };
+        label = `回転 ${rr.toFixed(1)}°`;
+      }
+      writeTf(c, tg.t, vals);
+      tfVersion++;
+      showTip(ev.clientX, ev.clientY, label);
+    }, () => {
+      stage.classList.remove('tf-dragging');
+      if (committed) tfChanged();
+    });
   }
 
   function selectKey(c, keyId, seekTo) {
@@ -1739,11 +2078,48 @@
       if (!byClip.has(p.clip)) byClip.set(p.clip, []);
       byClip.get(p.clip).push(p);
     }
+    const curTf = tfToolTarget();
     for (const [c, ps] of byClip) {
       const start = ps[0].outStart;
       const end = ps[ps.length - 1].outStart + ps[ps.length - 1].outDur;
-      const block = el('div', { class: 'pclip' + (c.id === state.selectedId ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` },
-        el('div', { class: 'label' }, `${clips.indexOf(c) + 1}. ${c.name}`));
+      const ci = clips.indexOf(c);
+      const block = el('div', { class: 'pclip' + (c.id === state.selectedId ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
+      block._clip = c;
+      // クリップ名の帯：ドラッグで並べ替え（動かさずに離すと、その位置へ移動）
+      const head = el('div', { class: 'pc-head', title: `${ci + 1}. ${c.name}\nドラッグで並べ替え（クリックでその位置へ移動）` },
+        el('span', { class: 'label' }, `${ci + 1}. ${c.name}`));
+      head.addEventListener('pointerdown', (e) => startClipReorder(e, c, block));
+      const body = el('div', { class: 'pc-body' });
+      block.append(head, body);
+      // マウスを乗せると出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）
+      const B = (title, text, fn, opts = {}) => {
+        const b = el('button', { class: opts.cls || '', title, disabled: !!opts.disabled }, text);
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        b.addEventListener('click', (e) => { e.stopPropagation(); if (!blockedWhileRec()) fn(); });
+        return b;
+      };
+      const last = clips.length - 1;
+      const acts = el('div', { class: 'pc-acts' + ((start + end) / 2 > totalDur / 2 ? ' right' : '') },
+        B('左へ', '←', () => moveClip(c.id, ci - 1), { disabled: ci <= 0 }),
+        B('右へ', '→', () => moveClip(c.id, ci + 2), { disabled: ci >= last }),
+        B('複製', '⧉', () => duplicateClip(c.id)),
+        B('削除', '✕', () => removeClip(c.id)),
+        B(c.flipH ? '左右反転を戻す' : '左右反転', '⇋', () => toggleFlip(c, 'flipH'), { cls: c.flipH ? 'on' : '' }),
+        B(c.flipV ? '上下反転を戻す' : '上下反転', '⇅', () => toggleFlip(c, 'flipV'), { cls: c.flipV ? 'on' : '' }),
+        c.hasAudio === false
+          ? B('音声none（この動画には音声が入っていません）', '♪', () => {}, { cls: 'audio-off', disabled: true })
+          : B(c.muted ? '音声on' : '音声off', '♪', () => toggleClipAudio(c), { cls: c.muted ? 'audio-off' : '' }));
+      acts.addEventListener('pointerdown', (e) => startClipReorder(e, c, block)); // ボタンの間はドラッグで並べ替え
+      block.append(acts);
+      // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
+      const dur = end - start;
+      for (const k of c.tfKeys) {
+        if (k.t > dur + EPS) continue;
+        const on = curTf && curTf.clip === c && Math.abs(curTf.t - k.t) < 0.5 / settings.fps;
+        const d = el('div', { class: 'tfk' + (on ? ' sel' : ''), style: `left:${pct(k.t, dur)}`, title: `動きのキー ${fmt(k.t)}（クリックで移動・ドラッグで時間をずらす）` });
+        d.addEventListener('pointerdown', (e) => startTfKeyDrag(e, c, k, dur));
+        block.append(d);
+      }
       for (const p of ps) {
         const cls = p.type === 'hold' ? ' hold' : Math.abs(p.speed - 1) < 0.005 ? '' : p.speed < 1 ? ' slow' : ' fast';
         const pe = el('div', { class: 'piece' + cls, style: `left:${pct(p.outStart - start, end - start)};width:${pct(p.outDur, end - start)}` },
@@ -1752,7 +2128,7 @@
         const grip = el('div', { class: 'grip' });
         grip.addEventListener('pointerdown', (e) => startPieceDrag(e, p, grip));
         pe.append(grip);
-        block.append(pe);
+        body.append(pe);
       }
       progTrack.append(block);
     }
@@ -1802,20 +2178,102 @@
     }, () => { grip.classList.remove('active'); refreshAll(); });
   }
 
+  // 全体タイムラインの位置へ移動（そのクリップを選択）
+  function progSeekAt(x) {
+    seekProgram(progTimeFromX(x));
+    const p = pieces[state.pieceIdx];
+    if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+  }
   progTl.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.grip')) return;
+    if (e.target.closest('.grip, .pc-head, .pc-acts, .tfk')) return;
     buildPieces();
     if (!totalDur) return;
     stop();
     if (state.mode !== 'program') setMode('program');
-    const seekAt = (x) => {
-      seekProgram(progTimeFromX(x));
-      const p = pieces[state.pieceIdx];
-      if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
-    };
-    seekAt(e.clientX);
-    drag(e, (ev) => seekAt(ev.clientX));
+    progSeekAt(e.clientX);
+    drag(e, (ev) => progSeekAt(ev.clientX));
   });
+
+  // クリップ名の帯をドラッグして、クリップの順番を変える（クリップ一覧の順番も変わる）
+  function startClipReorder(e, c, block) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    buildPieces();
+    const x0 = e.clientX;
+    const tr = progTrack.getBoundingClientRect();
+    const all = $$('#progTrack .pclip').map((b) => { const r = b.getBoundingClientRect(); return { clip: b._clip, left: r.left, right: r.right, mid: (r.left + r.right) / 2 }; });
+    const others = all.filter((o) => o.clip !== c);
+    const endX = Math.max(...all.map((o) => o.right));
+    let moved = false, blocked = false, target = null;
+    const mark = el('div', { class: 'drop-mark' });
+    drag(e, (ev) => {
+      if (blocked) return;
+      if (!moved) {
+        if (Math.abs(ev.clientX - x0) < 5) return;
+        if (blockedWhileRec()) { blocked = true; return; }
+        moved = true;
+        stop();
+        block.classList.add('dragging');
+        progTrack.append(mark);
+      }
+      block.style.transform = `translateX(${ev.clientX - x0}px)`;
+      target = others.find((o) => ev.clientX < o.mid) || null;
+      mark.style.left = ((target ? target.left : endX) - tr.left) + 'px';
+      showTip(ev.clientX, tr.top, target ? `「${target.clip.name}」の前へ` : '最後へ');
+    }, () => {
+      mark.remove();
+      block.classList.remove('dragging');
+      block.style.transform = '';
+      if (blocked) return;
+      if (!moved) {
+        // クリックだけ：その位置へ移動
+        stop();
+        if (state.mode !== 'program') setMode('program');
+        progSeekAt(x0);
+        return;
+      }
+      const from = clips.indexOf(c);
+      const to = target ? clips.indexOf(target.clip) : clips.length;
+      if (to === from || to === from + 1) { renderProgramTimeline(); return; }
+      moveClip(c.id, to);
+      // 並べ替えたクリップの頭へ
+      buildPieces();
+      const st = clipStartOut(c);
+      if (st != null) {
+        if (state.mode !== 'program') setMode('program');
+        seekProgram(st);
+      }
+      state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+      refreshAll();
+      toast(`${c.name} を ${clips.indexOf(c) + 1} 番目に移動しました`);
+    });
+  }
+
+  // 全体タイムラインの ◆（動きのキー）：クリックでその位置へ、ドラッグで時間をずらす（フレーム単位）
+  function startTfKeyDrag(e, c, k, dur) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const x0 = e.clientX, t0 = k.t;
+    seekTfTime(c, Math.min(k.t, dur));
+    let moved = false, blocked = false;
+    drag(e, (ev) => {
+      if (blocked) return;
+      if (!moved) {
+        if (Math.abs(ev.clientX - x0) < 3) return;
+        if (blockedWhileRec()) { blocked = true; return; }
+        commit();
+        moved = true;
+      }
+      const fps = settings.fps;
+      const t = clamp(Math.round((t0 + (ev.clientX - x0) / pxPerSec) * fps) / fps, 0, dur);
+      k.t = round3(t);
+      tfVersion++;
+      seekTfTime(c, k.t);
+      renderProgramTimeline();
+      showTip(ev.clientX, progTl.getBoundingClientRect().top, `動きのキー ${fmt(k.t)}`);
+    }, () => { if (moved) tfChanged(); });
+  }
 
   // プレビュー画面を左ボタンで左右にドラッグ：0.5秒単位でスクラブ
   //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 0.5 秒進む（右）/ 戻る（左）
@@ -1823,6 +2281,7 @@
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && anno.on) { startStroke(e); return; }
+    if (e.button === 0 && tfTool.on && !liveRec()) { startTfDrag(e); return; }
     if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
     let base;
     if (state.mode === 'source') {
@@ -2002,6 +2461,7 @@
         bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
         overlay: { badge: settings.badge, pip: settings.pip, pipScale: settings.pipScale, pipCaption: '元の速さ' },
         badgeText: badgeTextForPiece,
+        tfAt: tfForDraw,
       }, ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = text;
@@ -2207,6 +2667,64 @@
     parts.push(r);
     return parts.filter((p) => Math.abs(p - 1) > 1e-6).map((p) => `atempo=${ffNum(p)}`).join(',');
   }
+  /*
+   * 動き（位置・スケール・回転）を ffmpeg の perspective フィルタで入れる。
+   *   画面に収めた W×H の映像を1枚の板として、その四隅を動かした先へ送る（拡大縮小・回転・移動は四隅の移動で表せる）。
+   *   まわりに黒い縁を足してから変形し、元の大きさに切り抜く（板の外側を黒で埋めるため）。
+   *   off: この区間がクリップの頭から何秒目に始まるか。区間の中のフレーム番号（in。1から数える）から時間を出す。
+   * 式の中では ld(0) = クリップの頭からの時間、ld(1) = 補間の進み具合、ld(2) = 倍率、ld(3) = 回転（ラジアン）。
+   * 変わらない値は数字のまま入れて、式を短くする。
+   */
+  function ffTfFilter(c, off, D, W, H, fps) {
+    if (!clipHasTf(c)) return '';
+    const ks = tfSorted(c);
+    const prop = (p) => {
+      if (!ks.length) return ffNum(c.tf[p]);
+      // この区間にかかわるキーだけを使う（式を短くするため）
+      let a = 0, b = ks.length - 1;
+      while (a < b && ks[a + 1].t <= off) a++;
+      while (b > a && ks[b - 1].t >= off + D) b--;
+      const sub = ks.slice(a, b + 1);
+      if (sub.every((k) => Math.abs(k[p] - sub[0][p]) < 1e-9)) return ffNum(sub[0][p]);
+      let e = ffNum(sub[sub.length - 1][p]);
+      for (let i = sub.length - 2; i >= 0; i--) {
+        const k0 = sub[i], k1 = sub[i + 1], dt = k1.t - k0.t;
+        if (dt <= 1e-9) continue;
+        const u = 'ld(1)';
+        // easeCurve と同じ曲線
+        const f = !k0.ease && !k1.ease ? u
+          : k0.ease && k1.ease ? `${u}*${u}*(3-2*${u})`
+          : k0.ease ? `${u}*${u}*(2-${u})`
+          : `${u}*(1+${u}-${u}*${u})`;
+        e = `if(lt(ld(0),${ffNum(k1.t)}),(st(1,(ld(0)-${ffNum(k0.t)})/${ffNum(dt)});${ffNum(k0[p])}+(${ffNum(k1[p] - k0[p])})*${f}),${e})`;
+      }
+      return `if(lt(ld(0),${ffNum(sub[0].t)}),${ffNum(sub[0][p])},${e})`;
+    };
+    const m = 2, PW = W + 2 * m, PH = H + 2 * m;
+    const isNum = (e) => /^-?[\d.]+(e-?\d+)?$/.test(e);
+    const px = prop('x'), py = prop('y'), ps = prop('s'), pr = prop('r');
+    let setup = `st(0,${ffNum(off)}+(in-1)/${fps})`;
+    let S = ps;
+    if (!isNum(ps)) { setup += `;st(2,${ps})`; S = 'ld(2)'; }
+    // 回転：変わらなければ cos・sin を数字で
+    let rx, ry;
+    if (isNum(pr)) {
+      const a = (Number(pr) * Math.PI) / 180, co = Math.cos(a), si = Math.sin(a);
+      rx = (dx, dy) => ffNum(dx * co - dy * si);
+      ry = (dx, dy) => ffNum(dx * si + dy * co);
+    } else {
+      setup += `;st(3,(${pr})*PI/180)`;
+      rx = (dx, dy) => `(${ffNum(dx)}*cos(ld(3))-(${ffNum(dy)})*sin(ld(3)))`;
+      ry = (dx, dy) => `(${ffNum(dx)}*sin(ld(3))+(${ffNum(dy)})*cos(ld(3)))`;
+    }
+    const corner = (dx, dy) => [
+      `'${setup};${ffNum(PW / 2)}+(${px})*${W}+${S}*(${rx(dx, dy)})'`,
+      `'${setup};${ffNum(PH / 2)}+(${py})*${H}+${S}*(${ry(dx, dy)})'`,
+    ];
+    const [x0, y0] = corner(-PW / 2, -PH / 2), [x1, y1] = corner(PW / 2, -PH / 2);
+    const [x2, y2] = corner(-PW / 2, PH / 2), [x3, y3] = corner(PW / 2, PH / 2);
+    return `pad=${PW}:${PH}:${m}:${m}:color=black,perspective=x0=${x0}:y0=${y0}:x1=${x1}:y1=${y1}:x2=${x2}:y2=${y2}:x3=${x3}:y3=${y3}:sense=destination:eval=frame,crop=${W}:${H}:${m}:${m},`;
+  }
   function quoteArg(s, win) {
     return win ? `"${s.replace(/"/g, '""')}"` : `'${s.replace(/'/g, `'\\''`)}'`;
   }
@@ -2279,11 +2797,12 @@
       const D = ffNum(p.outDur);
       const flip = (c.flipH ? 'hflip,' : '') + (c.flipV ? 'vflip,' : ''); // 左右反転・上下反転
       const useAudio = withAudio && clipAudible(c);
+      const tf = ffTfFilter(c, p.outStart - firstOut.get(c), p.outDur, W, H, fps); // 動き（位置・スケール・回転）
       const silence = `aevalsrc=0:c=stereo:s=48000:d=${D},${aFmt}[a${k}]`;
       const vOut = ov ? `b${k}` : `v${k}`;
       if (p.type === 'play') {
         const i = input('-ss', ffNum(p.srcStart), '-t', ffNum(p.srcEnd - p.srcStart), '-i', file);
-        filters.push(`[${i}:v]${flip}setpts=(PTS-STARTPTS-0.0005/TB)/${ffNum(p.speed)},${post},trim=duration=${D}[${vOut}]`);
+        filters.push(`[${i}:v]${flip}setpts=(PTS-STARTPTS-0.0005/TB)/${ffNum(p.speed)},${post},${tf}trim=duration=${D}[${vOut}]`);
         if (useAudio) {
           const at = atempoChain(p.speed);
           filters.push(`[${i}:a]asetpts=PTS-STARTPTS${at ? ',' + at : ''},${aFmt},apad,atrim=duration=${D}[a${k}]`);
@@ -2293,7 +2812,7 @@
         const t0 = Math.max(0, p.src - 0.5);
         // src ちょうどのフレームまで読む（ブラウザの書き出しと同じフレームで止める）
         const i = input('-ss', ffNum(t0), '-t', ffNum(p.src - t0 + 0.001), '-i', file);
-        filters.push(`[${i}:v]reverse,trim=end_frame=1,${flip}setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${D},${post},trim=duration=${D}[${vOut}]`);
+        filters.push(`[${i}:v]reverse,trim=end_frame=1,${flip}setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${D},${post},${tf}trim=duration=${D}[${vOut}]`);
         if (withAudio) filters.push(silence);
       }
       if (ov) {
@@ -2338,9 +2857,46 @@
     args.push('-movflags', '+faststart', output);
     return args;
   }
+  /*
+   * コマンドが長すぎるとき（動きのキーが多いなど）は、フィルタの部分をファイルにして -filter_complex_script で渡す。
+   *   Windows のコマンドプロンプトは1行 8191 文字まで、プログラムの起動は 32767 文字までのため。
+   * ファイルは1行が長くなりすぎないように改行を入れる。改行を入れてよいのは、フィルタの区切り（; ,）の後と、
+   * 式（' ' で囲んだ部分）の中だけ（ffmpeg は式の中の空白・改行を読み飛ばす）。
+   */
+  const FF_SCRIPT_NAME = 'clipjoiner_filter.txt';
+  function useFilterScript(args, limit) {
+    const i = args.indexOf('-filter_complex');
+    if (i < 0 || args.join(' ').length <= limit) return null;
+    const fc = args[i + 1];
+    const out = args.slice();
+    out.splice(i, 2, '-filter_complex_script', FF_SCRIPT_NAME);
+    return { args: out, i, text: splitFilterLines(fc, 2000).join('\n') + '\n' };
+  }
+  function splitFilterLines(fc, max) {
+    const lines = [];
+    let cur = '', inQ = false;
+    for (const ch of fc) {
+      cur += ch;
+      if (ch === "'") inQ = !inQ;
+      const canBreak = inQ ? /[,;*+(]/.test(ch) : ch === ';' || ch === ',';
+      if (canBreak && (cur.length >= max || (!inQ && ch === ';'))) { lines.push(cur); cur = ''; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
   function buildFfmpeg(win, overlay = null) {
-    const args = ffmpegArgs({ overlay });
-    if (!args) return '';
+    const res = buildFfmpegFull(win, overlay);
+    return res ? res.cmd : '';
+  }
+  function buildFfmpegFull(win, overlay = null, limit = Infinity) {
+    let args = ffmpegArgs({ overlay });
+    if (!args) return null;
+    const script = useFilterScript(args, limit);
+    if (script) args = script.args;
+    const cmd = cmdFromArgs(args, win);
+    return { cmd, script: script ? script.text : null };
+  }
+  function cmdFromArgs(args, win) {
     const parts = args.map((a, i) => {
       if (args[i - 1] === '-i') return quoteArg(a, win);
       return /^[\w.:+\-\/=]+$/.test(a) ? a : `"${a}"`;
@@ -2550,6 +3106,7 @@
     $(id).addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
   }
   $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
+  $('#tfToolBtn').addEventListener('click', () => setTfTool(!tfTool.on));
   $('#penClear').addEventListener('click', clearAnnotations);
   $('#penUndo').addEventListener('click', undoAnno);
   $('#penRedo').addEventListener('click', redoAnno);
@@ -2576,7 +3133,9 @@
     const plan = ffOverlayPlan();
     const sh = buildFfmpeg(false, plan);
     if (!sh) { toast('クリップがありません'); return; }
-    lastFf = { sh, bat: buildFfmpeg(true, plan), files: plan ? plan.files : [] };
+    // .bat は1行 8191 文字までなので、長いときはフィルタをファイルに分ける
+    const bat = buildFfmpegFull(true, plan, 7600);
+    lastFf = { sh, bat: bat.cmd, batScript: bat.script, files: plan ? plan.files : [] };
     const ta = $('#ffmpegOut');
     ta.value = sh;
     ta.classList.remove('hidden');
@@ -2602,8 +3161,14 @@
       const tmp = f.name.replace(/\.png$/, '.b64');
       lines.push('(', ...b64lines(b64of(f.dataUrl)).map((l) => 'echo ' + l), `) > "${tmp}"`, `certutil -f -decode "${tmp}" "${f.name}" >nul`, `del "${tmp}"`);
     }
+    if (lastFf.batScript) {
+      // フィルタのファイル（1行ずつ echo で書き出す。式には ^ & | < > を使っていない）
+      lines.push(`type nul > "${FF_SCRIPT_NAME}"`);
+      for (const l of lastFf.batScript.trimEnd().split('\n')) lines.push(`>>"${FF_SCRIPT_NAME}" echo ${l.replace(/%/g, '%%')}`);
+    }
     lines.push(lastFf.bat.replace(/%/g, '%%'));
     for (const f of lastFf.files) lines.push(`del "${f.name}"`);
+    if (lastFf.batScript) lines.push(`del "${FF_SCRIPT_NAME}"`);
     lines.push('pause');
     return lines.join('\r\n') + '\r\n';
   }
@@ -2811,7 +3376,26 @@
       }
     }
     const cleanup = () => { if (tmpDir) desktop.fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {}); };
-    const args = ffmpegArgs({ resolve: (c) => joinPath(dir, c.name), output: out, progress: true, overlay: plan, overlayPath: (n) => joinPath(tmpDir, n) });
+    let args = ffmpegArgs({ resolve: (c) => joinPath(dir, c.name), output: out, progress: true, overlay: plan, overlayPath: (n) => joinPath(tmpDir, n) });
+    // 長すぎるとき（Windows はプログラムの起動が 32767 文字まで）は、フィルタをファイルにして渡す
+    const script = useFilterScript(args, 30000);
+    if (script) {
+      try {
+        if (!tmpDir) {
+          tmpDir = joinPath(await desktop.os.tmpdir(), `clipjoiner_${Date.now()}`);
+          await desktop.fs.mkdir(tmpDir, { recursive: true });
+        }
+        const p = joinPath(tmpDir, FF_SCRIPT_NAME);
+        await desktop.fs.writeFile(p, new TextEncoder().encode(script.text));
+        args = script.args;
+        args[script.i + 1] = p;
+      } catch (e) {
+        cleanup();
+        showPermissionHelp(e);
+        showMessage('ffmpeg に渡すフィルタのファイルを用意できませんでした: ' + explainDesktopError(e));
+        return;
+      }
+    }
     const total = totalDur;
     const log = $('#ffLog');
     log.textContent = '';
@@ -2951,7 +3535,7 @@
   });
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyZ: 'z', KeyY: 'y', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyZ: 'z', KeyY: 'y', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -2989,6 +3573,7 @@
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
+      case 't': e.preventDefault(); setTfTool(!tfTool.on); break;
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
@@ -3027,7 +3612,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 起動
   syncSettingsUI();

@@ -574,15 +574,8 @@
         g.fillRect(0, 0, W, H);
         if (img) {
           const [iw, ih] = source.size(img);
-          const rot = source.rotation;
-          const rw = rot % 180 ? ih : iw, rh = rot % 180 ? iw : ih;
-          const sc = job.fit === 'cover' ? Math.max(W / rw, H / rh) : Math.min(W / rw, H / rh);
-          g.save();
-          g.translate(W / 2, H / 2);
-          if (clip.flipH || clip.flipV) g.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1);
-          if (rot) g.rotate((rot * Math.PI) / 180);
-          g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
-          g.restore();
+          const tf = job.tfAt ? job.tfAt(clip, t - firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
+          drawLayer(g, W, H, img, iw, ih, source.rotation, job.fit, clip.flipH, clip.flipV, tf);
         }
         if (ov.pip) {
           // 元の速さ（1倍）のまま、クリップの頭でそろえた位置
@@ -733,7 +726,32 @@
     drawPipChrome(cv.getContext('2d'), 0, 0, gm.bw, gm.bh, H, caption);
     return { dataUrl: cv.toDataURL('image/png'), ...gm };
   }
-  window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng };
+  /*
+   * クリップの映像を W×H の画面に描く（プレビューと書き出しで共通）。
+   *   fit  : 'contain'（全体を収める）/ 'cover'（画面を埋める）
+   *   flip : 左右反転・上下反転（映像の中での向き）
+   *   tf   : 動き { x, y（画面の幅・高さに対する中心からのずれ）, s（倍率）, r（度、時計回り） } または null
+   * 動きは「画面に収めた映像」を1枚の板として、画面の中心を基準に 拡大縮小 → 回転 → 移動 する。
+   * 「画面を埋める」のときは、はみ出した部分を切り取った板を動かす（ffmpeg の書き出しと同じ）。
+   */
+  function drawLayer(g, W, H, img, iw, ih, rot, fit, flipH, flipV, tf) {
+    rot = rot || 0;
+    const rw = rot % 180 ? ih : iw, rh = rot % 180 ? iw : ih;
+    const sc = fit === 'cover' ? Math.max(W / rw, H / rh) : Math.min(W / rw, H / rh);
+    g.save();
+    if (tf) {
+      g.translate(W / 2 + tf.x * W, H / 2 + tf.y * H);
+      if (tf.r) g.rotate((tf.r * Math.PI) / 180);
+      g.scale(tf.s, tf.s);
+      if (fit === 'cover') { g.beginPath(); g.rect(-W / 2, -H / 2, W, H); g.clip(); }
+    } else g.translate(W / 2, H / 2);
+    if (flipH || flipV) g.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    if (rot) g.rotate((rot * Math.PI) / 180);
+    g.drawImage(img, (-iw * sc) / 2, (-ih * sc) / 2, iw * sc, ih * sc);
+    g.restore();
+  }
+
+  window.ClipJoinerOverlay = { drawBadge, drawPip, pipGeom, badgePng, pipChromePng, drawLayer };
 
   // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
   async function openFrameSource(file, startTime) {

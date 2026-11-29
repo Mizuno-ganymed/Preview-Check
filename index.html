@@ -77,6 +77,10 @@
           <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button>
         </div>
       </div>
+      <div class="tf-bar">
+        <button class="btn small" id="tfToolBtn" title="動き：プレビューをドラッグしてクリップを動かす（t）。ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転。値とキーは「クリップ」タブの「動き」で編集できます">✥ 動き</button>
+        <span class="tf-hint" id="tfToolHint" hidden>ドラッグ：移動 ／ Shift：拡大縮小 ／ Alt：回転</span>
+      </div>
     </div>
     <div class="stage" id="stage">
       <canvas id="screen"></canvas>
@@ -324,8 +328,8 @@
         <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
         <span class="tl-legend">
-          区間の右端をドラッグすると、その区間の長さ（＝伸縮率）を伸び縮みできます
-          <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止
+          クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更
+          <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー
         </span>
       </div>
       <div class="prog-tl" id="progTl">
