@@ -986,7 +986,6 @@
           if ('mozHasAudio' in v) c.hasAudio = !!v.mozHasAudio;
           else if (v.audioTracks && 'length' in v.audioTracks) c.hasAudio = v.audioTracks.length > 0;
         }
-        if (pendingProject) applyProjectTo(c);
         const wantPlay = state.pendingPlay; // 読み込み前に押された再生（下の selectClip で消えないように先に覚える）
         if (!selectedClip()) selectClip(c.id);
         else if (c.id === state.selectedId) selectClip(c.id);
@@ -2350,64 +2349,6 @@
   }
 
   // ====================================================================
-  // プロジェクト保存・読込
-  // ====================================================================
-  let pendingProject = null;
-  function projectJSON() {
-    return {
-      app: 'clip-joiner', version: 1,
-      settings: { ...settings }, guides: { ...guides },
-      clips: clips.map((c) => ({
-        name: c.name, size: c.size, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
-        muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map(({ t, speed, hold }) => ({ t, speed, hold })),
-      })),
-    };
-  }
-  function applyEdits(c, d) {
-    Object.assign(c, {
-      in: clamp(d.in ?? 0, 0, c.duration || 1e9), out: clamp(d.out ?? c.duration, 0, c.duration || 1e9),
-      startSpeed: d.startSpeed ?? 1, holdStart: d.holdStart ?? 0, holdEnd: d.holdEnd ?? 0,
-      muted: !!d.muted, volume: d.volume ?? 1, flipH: !!d.flipH, flipV: !!d.flipV,
-      keys: (d.keys || []).map((k) => ({ id: uid(), t: k.t, speed: k.speed ?? 1, hold: k.hold ?? 0 })),
-    });
-    if (c.out <= c.in) c.out = c.duration;
-    updateClipGain(c);
-  }
-  function applyProjectTo(c) {
-    const p = pendingProject;
-    if (!p) return;
-    const used = p._used || (p._used = new Set());
-    const idx = p.clips.findIndex((d, i) => !used.has(i) && d.name === c.name && (!d.size || d.size === c.size));
-    if (idx < 0) return;
-    used.add(idx);
-    applyEdits(c, p.clips[idx]);
-    c._projOrder = idx;
-    reorderByProject();
-  }
-  function reorderByProject() {
-    const withOrder = clips.filter((c) => c._projOrder != null);
-    if (!withOrder.length) return;
-    const others = clips.filter((c) => c._projOrder == null);
-    clips = [...withOrder.sort((a, b) => a._projOrder - b._projOrder), ...others];
-  }
-  function loadProject(obj) {
-    if (!obj || obj.app !== 'clip-joiner') { showMessage('Clip Joiner のプロジェクトファイルではありません。'); return; }
-    commit();
-    Object.assign(settings, obj.settings || {});
-    Object.assign(guides, obj.guides || {});
-    syncSettingsUI();
-    pendingProject = obj;
-    clips.forEach((c) => { delete c._projOrder; });
-    for (const c of clips) if (c.ready) applyProjectTo(c);
-    const missing = obj.clips.filter((_, i) => !(obj._used && obj._used.has(i))).map((d) => d.name);
-    applyOutputSize();
-    refreshAll();
-    if (missing.length) {
-      showMessage(`プロジェクトを読み込みました。\n次の動画を「＋ 動画を追加」で追加すると、編集内容が自動で適用されます:\n\n・${missing.join('\n・')}`);
-    } else toast('プロジェクトを読み込みました');
-  }
-
-  // ====================================================================
   // UI 結線
   // ====================================================================
   function setTab(name) {
@@ -2417,16 +2358,6 @@
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
-  $('#projectInput').addEventListener('change', async (e) => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    try { loadProject(JSON.parse(await f.text())); } catch (err) { showMessage('読み込みに失敗しました: ' + err.message); }
-  });
-  function saveProject() {
-    return download(new Blob([JSON.stringify(projectJSON(), null, 2)], { type: 'application/json' }), 'clip-joiner-project.json');
-  }
-  $('#saveProjectBtn').addEventListener('click', saveProject);
   // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
   function resetProject() {
     stop();
@@ -2436,7 +2367,6 @@
     Object.assign(state, { selectedId: null, selectedKeyId: null, selectedSeg: 0, progT: 0, pieceIdx: -1, pendingPlay: false });
     activeVideo = null;
     pipClip = null;
-    pendingProject = null;
     if (anno.hasInk) clearAnnotations();
     if (state.mode !== 'source') setMode('source');
     applyOutputSize();
@@ -2451,12 +2381,8 @@
     d.returnValue = 'cancel';
     d.showModal();
   });
-  $('#newProjDialog').addEventListener('close', async () => {
-    const v = $('#newProjDialog').returnValue;
-    if (v === 'save') {
-      const ok = await saveProject();
-      if (ok === false) { toast('保存されなかったため、新規作成をやめました'); return; }
-    } else if (v !== 'discard') return;
+  $('#newProjDialog').addEventListener('close', () => {
+    if ($('#newProjDialog').returnValue !== 'discard') return;
     resetProject();
     toast('新規プロジェクトを始めました（Ctrl+Z でクリップを戻せます）');
   });
