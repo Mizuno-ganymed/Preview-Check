@@ -160,26 +160,28 @@
 
 このツールは短い動画をつないで確認するチェックバック用なので、プロジェクトの保存・読込の機能はありません。
 
-## 公開（Cloudflare Pages）
+## 公開（Cloudflare Workers）
 
-いま公開しているURL：**<https://preview-check.kouitimizuno.workers.dev/>**（Cloudflare の Workers として公開。`main` に変更を入れると自動で反映されます）
+いま公開しているURL：**<https://preview-check.kouitimizuno.workers.dev/>**
 
-ビルドの必要がない静的なサイトなので、リポジトリの中身をそのまま配信するだけで動きます。Cloudflare Pages を GitHub につなぐと、`main` に変更を入れるたびに自動で公開し直されます。
+ビルドの必要がない静的なサイトなので、リポジトリの中身をそのまま配信するだけで動きます。Cloudflare の Worker（名前：`preview-check`）を GitHub につなぐと（Workers Builds）、`main` に変更を入れるたびに自動で公開し直されます。
 
-1. [Cloudflare](https://dash.cloudflare.com/) にログインし、**Workers & Pages** → **作成（Create）** → **Pages** → **Git に接続（Connect to Git）** を選びます。
-2. GitHub と連携し、このリポジトリ（`Mizuno-ganymed/Preview-Check`）を選びます。非公開のリポジトリでもかまいません。
-3. ビルドの設定は次のとおりにします。
-   - 本番ブランチ（Production branch）：`main`
-   - フレームワーク（Framework preset）：なし（None）
-   - ビルドコマンド（Build command）：空欄
-   - 出力ディレクトリ（Build output directory）：`/`（空欄でも可）
-4. **保存してデプロイ（Save and Deploy）** を押すと、`https://プロジェクト名.pages.dev` で公開されます（プロジェクト名は手順2の画面で変えられます。例：`checkeditor` → `https://checkeditor.pages.dev`）。
-5. 独自のドメインを使うときは、プロジェクトの **カスタムドメイン（Custom domains）** から追加します。
+### GitHub とつなぐ（最初の1回）
 
-- `main` 以外のブランチに変更を入れると、本番とは別のお試し用 URL に公開されます（本番には影響しません）。
-- `_headers` は Cloudflare Pages 用の設定です（基本的なセキュリティヘッダー、ライセンスをブラウザで読めるようにする設定など）。
-- 公開したサイトは普通のウェブページなので、書き出しのときに保存先を選べます（Chrome / Edge）。`index.html` と同じフォルダのファイルをすべて配信してください。
-- Cloudflare の画面の名前や手順は変わることがあります。見つからないときは、Cloudflare のヘルプで「Pages Git integration」を探してください。
+1. [Cloudflare](https://dash.cloudflare.com/) の **Workers & Pages** で、Worker **preview-check** を開きます。
+2. **Settings（設定）** → **Builds（ビルド）** → **Connect（接続）** を選び、GitHub の `Mizuno-ganymed/Preview-Check` を選びます。
+3. 設定は次のとおりにします。
+   - Git branch（ブランチ）：`main`
+   - Build command（ビルドコマンド）：空欄
+   - Deploy command（デプロイコマンド）：`npx wrangler deploy`（最初から入っているもの）
+   - Root directory（ルートディレクトリ）：空欄（リポジトリの一番上）
+4. 保存したら、`main` に変更を入れると（PR のマージなど）自動でビルドと公開が行われます。進み具合とログは、Worker の **Deployments（デプロイ）** タブの下の **View build history** で見られます。
+
+- 公開の設定はリポジトリの `wrangler.jsonc` にあります。`name` は Cloudflare の Worker の名前（`preview-check`）と同じにしてください（違うとビルドが失敗します）。
+- 公開しないファイル（`.git`、`README.md`、`wrangler.jsonc` など）は `.assetsignore` に書いています。
+- `_headers` はレスポンスヘッダーの設定です（基本的なセキュリティヘッダー、ライセンスをブラウザで読めるようにする設定など）。
+- ダッシュボードでファイルをアップロードして公開した Worker は、GitHub とつながっていないため、`main` を変えても更新されません（デプロイの一覧でコミットメッセージが空になります）。上の手順で GitHub とつないでください。
+- Cloudflare の画面の名前や手順は変わることがあります。見つからないときは、Cloudflare のヘルプで「Workers Builds」を探してください。
 
 ## ライセンス
 
@@ -195,7 +197,8 @@
 - `shortcuts.html` — キーボードショートカット一覧（環境設定や `?` キーから別ウインドウで開く）
 - `webcodecs-export.js` — コマ落ちしない書き出し（WebCodecs）と、プレビュー・書き出し共通の重ね合わせの描画
 - `favicon.svg` — アイコン
-- `_headers` — Cloudflare Pages 用のレスポンスヘッダー
+- `_headers` — 公開サイト（Cloudflare）のレスポンスヘッダー
+- `wrangler.jsonc`・`.assetsignore` — Cloudflare Workers での公開の設定（公開するファイルと、しないファイル）
 - `LICENSE` — ライセンス（MIT）
 - `vendor/` — 使用しているライブラリ
   - `mp4box.all.min.js` — [mp4box.js](https://github.com/gpac/mp4box.js) 0.5.2（BSD-3-Clause、`vendor/LICENSE.mp4box`）：MP4 / MOV の読み込み

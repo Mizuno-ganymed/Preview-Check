@@ -1,0 +1,12 @@
+// Cloudflare Workers の設定（GitHub の main に変更が入ると、Workers Builds がこの設定で公開し直す）
+// ・name は Cloudflare のダッシュボードの Worker の名前と同じにする（違うとビルドが失敗する）
+// ・ビルドは不要。リポジトリの中身（index.html など）をそのまま静的ファイルとして配信する
+// ・配信しないファイルは .assetsignore に書く。レスポンスヘッダーは _headers
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "preview-check",
+  "compatibility_date": "2026-11-29",
+  "assets": {
+    "directory": "./"
+  }
+}
