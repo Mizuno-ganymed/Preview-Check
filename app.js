@@ -4183,6 +4183,21 @@
   // テスト・デバッグ用
   window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
+  // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
+  (function checkBrowser() {
+    const missing = [];
+    if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) missing.push('コマ落ちなしの書き出し');
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) missing.push('実時間で録画');
+    if (!missing.length) return;
+    try { if (localStorage.getItem('checkEditor.browserNote') === '1') return; } catch { /* 覚えられない環境 */ }
+    $('#browserNoteText').textContent = `このブラウザでは ${missing.join('・')} が使えません。すべての機能を使うには、パソコンの Chrome または Edge（最新版）で開いてください。`;
+    $('#browserNote').hidden = false;
+    $('#browserNoteClose').addEventListener('click', () => {
+      $('#browserNote').hidden = true;
+      try { localStorage.setItem('checkEditor.browserNote', '1'); } catch { /* 覚えられない環境 */ }
+    });
+  })();
+
   // 起動
   syncSettingsUI();
   applyOutputSize();

@@ -158,6 +158,29 @@
 
 このツールは短い動画をつないで確認するチェックバック用なので、プロジェクトの保存・読込の機能はありません。
 
+## 公開（Cloudflare Pages）
+
+ビルドの必要がない静的なサイトなので、リポジトリの中身をそのまま配信するだけで動きます。Cloudflare Pages を GitHub につなぐと、`main` に変更を入れるたびに自動で公開し直されます。
+
+1. [Cloudflare](https://dash.cloudflare.com/) にログインし、**Workers & Pages** → **作成（Create）** → **Pages** → **Git に接続（Connect to Git）** を選びます。
+2. GitHub と連携し、このリポジトリ（`Mizuno-ganymed/Preview-Check`）を選びます。非公開のリポジトリでもかまいません。
+3. ビルドの設定は次のとおりにします。
+   - 本番ブランチ（Production branch）：`main`
+   - フレームワーク（Framework preset）：なし（None）
+   - ビルドコマンド（Build command）：空欄
+   - 出力ディレクトリ（Build output directory）：`/`（空欄でも可）
+4. **保存してデプロイ（Save and Deploy）** を押すと、`https://プロジェクト名.pages.dev` で公開されます（プロジェクト名は手順2の画面で変えられます。例：`checkeditor` → `https://checkeditor.pages.dev`）。
+5. 独自のドメインを使うときは、プロジェクトの **カスタムドメイン（Custom domains）** から追加します。
+
+- `main` 以外のブランチに変更を入れると、本番とは別のお試し用 URL に公開されます（本番には影響しません）。
+- `_headers` は Cloudflare Pages 用の設定です（基本的なセキュリティヘッダー、ライセンスをブラウザで読めるようにする設定など）。
+- 公開したサイトは普通のウェブページなので、書き出しのときに保存先を選べます（Chrome / Edge）。`index.html` と同じフォルダのファイルをすべて配信してください。
+- Cloudflare の画面の名前や手順は変わることがあります。見つからないときは、Cloudflare のヘルプで「Pages Git integration」を探してください。
+
+## ライセンス
+
+[MIT License](LICENSE) です。同梱しているライブラリは、それぞれのライセンスに従います（`vendor/LICENSE.mp4box`、`vendor/LICENSE.mp4-muxer`）。画面右上の「⚙ 環境設定」の「このツールについて」からも確認できます。
+
 ## ファイル構成
 
 - `index.html` — 画面
@@ -166,7 +189,10 @@
 - `guides.js` — 構図ガイドの描画
 - `guide-help.html` — 構図ガイドの説明ページ（ガイド名から別ウインドウで開く）
 - `shortcuts.html` — キーボードショートカット一覧（環境設定や `?` キーから別ウインドウで開く）
-- `webcodecs-export.js` — コマ落ちしない書き出し（WebCodecs）
+- `webcodecs-export.js` — コマ落ちしない書き出し（WebCodecs）と、プレビュー・書き出し共通の重ね合わせの描画
+- `favicon.svg` — アイコン
+- `_headers` — Cloudflare Pages 用のレスポンスヘッダー
+- `LICENSE` — ライセンス（MIT）
 - `vendor/` — 使用しているライブラリ
   - `mp4box.all.min.js` — [mp4box.js](https://github.com/gpac/mp4box.js) 0.5.2（BSD-3-Clause、`vendor/LICENSE.mp4box`）：MP4 / MOV の読み込み
   - `mp4-muxer.js` — [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) 5.2.2（MIT、`vendor/LICENSE.mp4-muxer`）：MP4 への書き込み
