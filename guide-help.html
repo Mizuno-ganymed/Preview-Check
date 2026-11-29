@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>構図ガイドの説明</title>
+<style>
+/* VOICE  work：映像制作の手引き。読みやすさ優先
+   IDEA   撮影現場で配る構図カード（図が主役、要点は短く）
+   PICTURE 各ガイドの線を、実際のツールと同じ描画で例の場面に重ねた図
+   COLOUR 白地・墨・ツールと同じ青をアクセントに。夜は暗い地
+   TYPE   システムの日本語ゴシック
+   LAYOUT 左に目次、右に本文。狭い画面では目次を上に */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #14161b);
+  --ink: light-dark(#1b1f27, #e6e8ee);
+  --muted: light-dark(#5a6273, #9aa2b3);
+  --line: light-dark(#e3e7ee, #2b303b);
+  --panel: light-dark(#f5f7fa, #1c1f26);
+  --accent: light-dark(#2f6fe4, #6ea0ff);
+  --red: light-dark(#d62839, #ff6b6b);
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.7 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; overflow-x: clip; }
+.page { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1200px; margin: 0 auto; }
+nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow: auto; padding: 28px 18px 28px 24px; border-right: 1px solid var(--line); }
+nav h2 { font-size: 14px; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+nav a { display: block; padding: 6px 10px; border-radius: 7px; color: var(--ink); text-decoration: none; font-size: 14.5px; }
+nav a:hover { background: var(--panel); }
+nav a.on { background: var(--accent); color: #fff; }
+main { padding: 32px clamp(18px, 4vw, 48px) 80px; }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 10px; }
+.lead { color: var(--muted); margin: 0 0 26px; max-width: 70ch; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; }
+td a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.scroll { overflow-x: auto; }
+section { padding-top: 40px; margin-top: 30px; border-top: 1px solid var(--line); scroll-margin-top: 10px; }
+section h2 { font-size: 27px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+section .sum { margin: 0 0 18px; font-size: 17px; }
+.fig { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+.fig canvas { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; display: block; background: #222; }
+.fig figcaption { font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+.facts h3 { font-size: 15px; margin: 0 0 4px; color: var(--accent); }
+.facts p, .facts ul { margin: 0 0 14px; }
+.facts ul { padding-left: 1.2em; }
+.facts li { margin: 2px 0; }
+.tool { background: var(--panel); border-radius: 10px; padding: 12px 14px; font-size: 14.5px; margin-top: 4px; }
+.tool b { color: var(--accent); }
+.eyes td, .eyes th { font-variant-numeric: tabular-nums; }
+.eye { color: var(--red); font-weight: 700; }
+.back { font-size: 13px; color: var(--muted); text-decoration: none; }
+@media (max-width: 860px) {
+  .page { grid-template-columns: minmax(0, 1fr); }
+  nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px max(5vw, 16px); display: flex; flex-wrap: wrap; gap: 4px; }
+  nav h2 { width: 100%; margin-bottom: 4px; }
+  nav a { padding: 4px 8px; font-size: 13.5px; }
+  main { padding: 22px max(5vw, 16px) 60px; }
+  .fig { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  h1 { font-size: 28px; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <nav id="toc">
+    <h2>構図ガイド</h2>
+    <a href="#overview">早見表</a>
+    <a href="#thirds">三分割</a>
+    <a href="#phi">ファイグリッド</a>
+    <a href="#diagonals">対角線</a>
+    <a href="#center">中心十字</a>
+    <a href="#triangles">黄金三角形</a>
+    <a href="#dynamic">ダイナミックシンメトリー</a>
+    <a href="#spiral">黄金螺旋</a>
+    <a href="#grid">均等グリッド</a>
+    <a href="#safe">セーフエリア</a>
+    <a href="#mask">アスペクト比マスク</a>
+  </nav>
+  <main>
+    <h1>構図ガイドの説明</h1>
+    <p class="lead">構図ガイドは、主役をどこに置くと安定して見えるか、視線がどう流れるかの目安線です。決まりではなく、迷ったときの出発点として使います。図の白い線は、Clip Joiner のプレビューに重なる線と同じものです。ガイドは書き出す動画には入りません（<b>g</b> キーで表示・非表示）。</p>
+
+    <section id="overview" style="border-top:0;margin-top:0;padding-top:0">
+      <h2>早見表</h2>
+      <p class="sum">迷ったら三分割から始め、画に合わないときに他を試すと選びやすくなります。表示するガイドは1〜2種類に絞るのがおすすめです。</p>
+      <div class="scroll"><table>
+        <thead><tr><th>ガイド</th><th>印象</th><th>向いている場面</th></tr></thead>
+        <tbody>
+          <tr><td><a href="#thirds">三分割</a></td><td>安定・自然</td><td>人物、風景、ほとんどの場面の基本</td></tr>
+          <tr><td><a href="#phi">ファイグリッド</a></td><td>落ち着き・上品</td><td>主役を中央寄りにしたいとき、インタビュー</td></tr>
+          <tr><td><a href="#diagonals">対角線</a></td><td>奥行き・勢い</td><td>道・川・階段・動きのあるカット</td></tr>
+          <tr><td><a href="#center">中心十字</a></td><td>対称・正面・力強さ</td><td>左右対称の建物、正面の人物、商品カット</td></tr>
+          <tr><td><a href="#triangles">黄金三角形</a></td><td>斜めの緊張感</td><td>斜めの要素と主役を組み合わせたいとき</td></tr>
+          <tr><td><a href="#dynamic">ダイナミックシンメトリー</a></td><td>動き・リズム</td><td>人物の動き、スポーツ、街のスナップ</td></tr>
+          <tr><td><a href="#spiral">黄金螺旋</a></td><td>流れ・誘導</td><td>要素の多い風景、料理、建築</td></tr>
+          <tr><td><a href="#grid">均等グリッド</a></td><td>（確認用）</td><td>水平・垂直の確認、カット間の位置合わせ</td></tr>
+          <tr><td><a href="#safe">セーフエリア</a></td><td>（確認用）</td><td>テロップの配置、端が切れる環境への対策</td></tr>
+          <tr><td><a href="#mask">アスペクト比マスク</a></td><td>（確認用）</td><td>縦動画・シネスコなどに切り抜くときの構図確認</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="thirds">
+      <h2>三分割</h2>
+      <p class="sum">画面を縦横3等分し、線の上か4つの交点に主役を置く、最も基本の構図です。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="thirds" width="1280" height="720"></canvas><figcaption>人物の目を右上の交点に、地平線を下の線に合わせた例。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>主役を真ん中から外すと、空いた側に余白と動きが生まれ、画面が単調になりません。4つの交点は「パワーポイント」と呼ばれ、視線が自然に集まります。</p>
+          <h3>使い方のコツ</h3><ul><li>人物は目の高さを上の横線に合わせる</li><li>地平線は上か下の横線へ。空を見せたいなら下、地面なら上</li><li>人物が向いている側に余白を空ける</li></ul>
+          <div class="tool"><b>このツールでは</b>：「構図ガイド」タブの「三分割」。交点には小さな丸が付きます。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="phi">
+      <h2>ファイグリッド</h2>
+      <p class="sum">三分割の線を黄金比（1 : 0.618 : 1）で引き直した、中央寄りの格子です。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="phi" width="1280" height="720"></canvas><figcaption>線は端から約38%と62%。三分割（33%・67%）より内側に来ます。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>黄金比は、古くから美しい比率とされてきた約 1 : 1.618 の比です。三分割より線が中央に寄るので、主役を外しすぎない、落ち着いた配置になります。</p>
+          <h3>使い方のコツ</h3><ul><li>三分割だと主役が端に寄りすぎると感じたときに試す</li><li>インタビューや物撮りなど、静かな画に向く</li></ul>
+          <div class="tool"><b>このツールでは</b>：「ファイグリッド」。点線で表示されます。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="diagonals">
+      <h2>対角線</h2>
+      <p class="sum">四隅を結ぶ2本の線に、主役や斜めの要素を沿わせて、奥行きや勢いを出します。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="diagonals" width="1280" height="720"></canvas><figcaption>道を右上がりの対角線に沿わせ、人物を線の上に置いた例。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>水平・垂直の線は静けさを、斜めの線は動きを感じさせます。画面いっぱいの対角線に要素をそろえると、視線が奥や先へ流れます。</p>
+          <h3>使い方のコツ</h3><ul><li>道・川・階段・手すり・影などの斜めの線を対角線に重ねる</li><li>左下から右上は「上る」、左上から右下は「下る」印象になりやすい</li></ul>
+          <div class="tool"><b>このツールでは</b>：「対角線」。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="center">
+      <h2>中心十字</h2>
+      <p class="sum">画面の真ん中を示す線です。左右対称の構図（シンメトリー）や、正面からの力強いカットに使います。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="center" width="1280" height="720"></canvas><figcaption>左右対称の場面で、人物を中心に置いた例。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>中央に置くと動きは少なくなりますが、そのぶん安定・正面性・緊張感が強く出ます。三分割とは反対の効果で、意図して使うと印象的になります。</p>
+          <h3>使い方のコツ</h3><ul><li>建物や道を左右対称に映すときは、中心線と対称軸をぴったり合わせる</li><li>少しでもずれると「失敗」に見えやすいので、中心十字で確認する</li></ul>
+          <div class="tool"><b>このツールでは</b>：「中心十字」。中央に小さな十字と、細い点線が出ます。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="triangles">
+      <h2>黄金三角形</h2>
+      <p class="sum">対角線1本と、残りの2つの角からその対角線へ直角に引いた線で、画面を4つの三角形に分けます。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="triangles" width="1280" height="720"></canvas><figcaption>直角に交わる点（右上）に人物を置き、道を対角線に沿わせた例。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>対角線の勢いに、それと直角の線を組み合わせて、斜めの画面を引き締めます。直角に交わる2点が主役の置き場所の候補です。</p>
+          <h3>使い方のコツ</h3><ul><li>斜めの大きな要素（道・稜線）を対角線に、主役を交点に置く</li><li>三角形のひとつに空や余白をまとめると、画面が整理される</li></ul>
+          <div class="tool"><b>このツールでは</b>：「黄金三角形」。下の「ダイナミックシンメトリー」は、これを左右両方に広げた形です。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="dynamic">
+      <h2>ダイナミックシンメトリー</h2>
+      <p class="sum">画面そのものの縦横比から線を引き、対角線と逆対角線が交わる4つの「アイ」に主役を置く構図法です。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="dynamic" width="1280" height="720"></canvas><figcaption>実線が対角線、破線が逆対角線、丸がアイ。人物の目を右上のアイに置き、アイを通る縦横線も表示した例。</figcaption></figure>
+        <div class="facts">
+          <h3>線の引き方</h3><ul><li>① 四隅を結ぶ対角線を2本</li><li>② 残りの角から、対角線へ直角に逆対角線を4本（画面の端まで伸ばす）</li><li>③ 対角線と逆対角線が交わる4点が<span class="eye">アイ</span></li></ul>
+          <h3>使い方のコツ</h3><ul><li>主役（人物の目、主題）をアイのどれかに置く</li><li>腕・道・視線など斜めの要素を、対角線・逆対角線か、それと平行な線にそろえる</li><li>柱や水平線を、アイを通る縦線・横線にそろえると全体がまとまる</li></ul>
+          <div class="tool"><b>このツールでは</b>：「ダイナミックシンメトリー」と、その下の「アイを通る縦線・横線も表示」。アスペクト比マスクを使うと、マスク内の比率で線を引きます。</div>
+        </div>
+      </div>
+      <h3 style="margin:22px 0 6px;font-size:17px">縦横比ごとのアイの位置（画面の左上を0%として）</h3>
+      <div class="scroll"><table class="eyes" id="eyeTable">
+        <thead><tr><th>縦横比</th><th>アイの横位置</th><th>アイの縦位置</th><th>参考：三分割</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p style="font-size:14px;color:var(--muted);margin-top:8px">横長の画面ほど、アイは三分割より角寄りに来ます。正方形では4つのアイが中央で重なります。20世紀初めにジェイ・ハンビッジが体系化した方法で、絵画や写真で使われています。</p>
+    </section>
+
+    <section id="spiral">
+      <h2>黄金螺旋</h2>
+      <p class="sum">黄金比で区切った四角をたどる渦巻きです。渦の中心に主役を置き、渦の流れで視線を導きます。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="spiral" width="1280" height="720"></canvas><figcaption>渦の中心（右下寄り）に人物を置いた例。薄い四角は螺旋のもとになる黄金比の区切り。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>大きな弧から小さな弧へと、視線が画面をぐるりと回って中心に行き着きます。要素が多い画でも、流れを作ってまとめやすくなります。</p>
+          <h3>使い方のコツ</h3><ul><li>主役の位置に合わせて渦の向きを回す</li><li>雲・道・人の並びなど、曲線の流れを渦に沿わせる</li><li>線がきっちり合わなくても、流れの方向が合えば十分</li></ul>
+          <div class="tool"><b>このツールでは</b>：「黄金螺旋」と「螺旋の向き」（渦の中心：右下・左下・右上・左上）。縦長の画面では螺旋も縦向きになります。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="grid">
+      <h2>均等グリッド</h2>
+      <p class="sum">画面を好きな数で等分した格子です。構図そのものより、位置や水平の確認に使います。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="grid" width="1280" height="720"></canvas><figcaption>4×4 の格子。地平線が格子の線に平行かで、傾きを確かめられます。</figcaption></figure>
+        <div class="facts">
+          <h3>使い方のコツ</h3><ul><li>地平線や机の線が格子と平行か（傾いていないか）を確認する</li><li>複数のカットで人物の目の高さや位置をそろえる</li><li>細かすぎると見づらいので、4×4〜6×6 くらいがおすすめ</li></ul>
+          <div class="tool"><b>このツールでは</b>：「均等グリッド」と「分割」（2〜24）。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="safe">
+      <h2>セーフエリア</h2>
+      <p class="sum">外側から 90%（アクションセーフ）と 80%（タイトルセーフ）の枠です。テロップや大事な被写体をこの内側に収めます。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="safe" width="1280" height="720"></canvas><figcaption>テロップを 80% の枠の内側に置いた例。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>テレビやプロジェクター、SNS のアプリでは、画面の端が切れたり、ボタンやコメントで隠れたりします。大事なものを内側に収めておくと、どこで見ても欠けません。</p>
+          <h3>使い方のコツ</h3><ul><li>文字（テロップ・ロゴ）は 80% の内側</li><li>人物の顔や動きは 90% の内側</li><li>縦動画は、アプリの文字やボタンが下と右に出やすいので、さらに余裕を見る</li></ul>
+          <div class="tool"><b>このツールでは</b>：「セーフエリア（90% / 80%）」。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="mask">
+      <h2>アスペクト比マスク</h2>
+      <p class="sum">2.39:1（シネスコ）や 9:16（縦動画）などに切り抜いたときの範囲を残し、外側を暗くします。</p>
+      <div class="fig">
+        <figure style="margin:0"><canvas data-scene="mask" width="1280" height="720"></canvas><figcaption>16:9 の素材に 9:16 のマスクと三分割を重ねた例。ガイドはマスク内の枠に合わせて引かれます。</figcaption></figure>
+        <div class="facts">
+          <h3>考え方</h3><p>横長で撮った素材を縦動画や映画風の横長に使うとき、どこが残るかを撮影や編集の段階で確かめられます。</p>
+          <h3>使い方のコツ</h3><ul><li>主役がマスクの中に収まっているかを確認する</li><li>他のガイドと組み合わせると、切り抜き後の構図を確認できる</li></ul>
+          <div class="tool"><b>このツールでは</b>：「構図ガイド」タブの「アスペクト比マスク」で比率を選びます（なし・2.39:1・1.85:1・16:9・4:3・1:1・4:5・9:16）。</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="guides.js"></script>
+<script>
+{
+  const G = window.CompositionGeometry;
+  const base = { thirds: false, phi: false, diagonals: false, center: false, triangles: false, spiral: false, spiralOrient: 0,
+    dynamic: false, dsGrid: false, grid: false, gridCols: 4, gridRows: 4, safe: false, maskRatio: 0, color: '#ffffff', opacity: 0.95, width: 2.4 };
+
+  // 例の場面：空・地面・道・木・人物（目の位置 head が主役の位置）
+  function scene(g, W, H, s) {
+    const horizon = H * (s.horizon ?? 0.66);
+    const sky = g.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, '#5b8fd8'); sky.addColorStop(1, '#bcd7f2');
+    g.fillStyle = sky; g.fillRect(0, 0, W, horizon);
+    const ground = g.createLinearGradient(0, horizon, 0, H);
+    ground.addColorStop(0, '#7fa86a'); ground.addColorStop(1, '#4e7a45');
+    g.fillStyle = ground; g.fillRect(0, horizon, W, H - horizon);
+    // 遠くの山
+    g.fillStyle = 'rgba(70,110,150,0.45)';
+    g.beginPath(); g.moveTo(0, horizon);
+    for (let i = 0; i <= 8; i++) g.lineTo((W * i) / 8, horizon - H * (0.05 + 0.04 * Math.sin(i * 1.7 + (s.seed || 0))));
+    g.lineTo(W, horizon); g.closePath(); g.fill();
+    if (s.road) {
+      // 左下から右上へ伸びる道
+      g.fillStyle = '#c9b68f';
+      g.beginPath();
+      g.moveTo(-W * 0.02, H * 1.0); g.lineTo(W * 0.2, H * 1.0);
+      g.lineTo(W * 1.02, -H * 0.02); g.lineTo(W * 0.96, -H * 0.02);
+      g.closePath(); g.fill();
+    }
+    if (s.trees) {
+      for (const tx of [0.18, 0.82]) tree(g, W * tx, horizon + H * 0.02, H * 0.32);
+    }
+    if (s.head) person(g, W * s.head[0], H * s.head[1], H * (s.size || 0.42));
+    if (s.title) {
+      const p = 0.1;
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      g.fillRect(W * (p + 0.02), H * 0.72, W * 0.5, H * 0.13);
+      g.fillStyle = '#fff'; g.font = `700 ${Math.round(H * 0.07)}px system-ui, "Hiragino Sans", sans-serif`;
+      g.textBaseline = 'middle'; g.fillText('テロップは内側に', W * (p + 0.04), H * 0.785);
+    }
+  }
+  function tree(g, x, y, h) {
+    g.fillStyle = '#6b4a2f'; g.fillRect(x - h * 0.04, y - h * 0.35, h * 0.08, h * 0.35);
+    g.fillStyle = '#2f6b3a'; g.beginPath(); g.ellipse(x, y - h * 0.6, h * 0.22, h * 0.36, 0, 0, Math.PI * 2); g.fill();
+  }
+  // 人物：目の位置 (x, y) を基準に、全身の高さ h
+  function person(g, x, y, h) {
+    const head = h * 0.12;
+    g.save();
+    g.fillStyle = '#2a2f3a';
+    g.beginPath(); g.arc(x, y + head * 0.15, head, 0, Math.PI * 2); g.fill();
+    g.beginPath();
+    g.moveTo(x - head * 1.6, y + head * 1.3);
+    g.quadraticCurveTo(x, y + head * 0.6, x + head * 1.6, y + head * 1.3);
+    g.lineTo(x + head * 1.3, y + h * 0.62); g.lineTo(x - head * 1.3, y + h * 0.62); g.closePath(); g.fill();
+    g.fillStyle = '#d62839'; // 目の位置（主役の位置）
+    g.beginPath(); g.arc(x, y, Math.max(3, head * 0.22), 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  const W0 = 1280, H0 = 720, frame = { x: 0, y: 0, w: W0, h: H0 };
+  const dyn = G.dynamicGeometry(frame);
+  const eyeTR = dyn.eyes.find((e) => e[0] > W0 / 2 && e[1] < H0 / 2); // 右上のアイ
+  const spEye = G.spiralEye(frame, 0);
+  const scenes = {
+    thirds: { scene: { horizon: 2 / 3, head: [2 / 3, 1 / 3] }, guides: { thirds: true } },
+    phi: { scene: { horizon: 0.618, head: [0.618, 0.382] }, guides: { phi: true } },
+    diagonals: { scene: { horizon: 0.55, road: true, head: [0.7, 0.3 - 0.02], size: 0.36 }, guides: { diagonals: true } },
+    center: { scene: { horizon: 0.62, trees: true, head: [0.5, 0.42] }, guides: { center: true } },
+    triangles: { scene: { horizon: 0.55, road: true, head: [eyeTR[0] / W0, eyeTR[1] / H0], size: 0.36 }, guides: { triangles: true } },
+    dynamic: { scene: { horizon: 0.76, head: [eyeTR[0] / W0, eyeTR[1] / H0], size: 0.5, seed: 2 }, guides: { dynamic: true, dsGrid: true } },
+    spiral: { scene: { horizon: 0.6, head: [spEye[0] / W0, spEye[1] / H0 - 0.05], size: 0.36, seed: 4 }, guides: { spiral: true } },
+    grid: { scene: { horizon: 0.75, head: [0.75, 0.5], size: 0.36, seed: 1 }, guides: { grid: true } },
+    safe: { scene: { horizon: 0.62, head: [0.68, 0.32], title: true }, guides: { safe: true } },
+    mask: { scene: { horizon: 0.62, head: [0.5, 0.4], trees: true }, guides: { thirds: true, maskRatio: 0.5625 } },
+  };
+  for (const cv of document.querySelectorAll('canvas[data-scene]')) {
+    const def = scenes[cv.dataset.scene];
+    const g = cv.getContext('2d');
+    scene(g, cv.width, cv.height, def.scene);
+    window.drawCompositionGuides(g, { x: 0, y: 0, w: cv.width, h: cv.height }, { ...base, ...def.guides });
+  }
+
+  // 縦横比ごとのアイの位置
+  const ratios = [['16:9', 16, 9], ['3:2', 3, 2], ['4:3', 4, 3], ['1:1', 1, 1], ['4:5（縦）', 4, 5], ['9:16（縦）', 9, 16], ['2.39:1', 2.39, 1]];
+  const tb = document.querySelector('#eyeTable tbody');
+  for (const [label, w, h] of ratios) {
+    const ge = G.dynamicGeometry({ x: 0, y: 0, w, h });
+    const xs = [...new Set(ge.eyes.map((e) => Math.round((e[0] / w) * 100)))].sort((a, b) => a - b);
+    const ys = [...new Set(ge.eyes.map((e) => Math.round((e[1] / h) * 100)))].sort((a, b) => a - b);
+    const tr = document.createElement('tr');
+    for (const t of [label, xs.map((v) => v + '%').join(' / '), ys.map((v) => v + '%').join(' / '), '33% / 67%']) {
+      const td = document.createElement('td'); td.textContent = t; tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+
+  // 目次：表示中の項目を強調。ハッシュで開いたときはその項目へ
+  const links = [...document.querySelectorAll('#toc a')];
+  const mark = () => {
+    let cur = 'overview';
+    for (const sec of document.querySelectorAll('section')) if (sec.getBoundingClientRect().top < 120) cur = sec.id;
+    links.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + cur));
+  };
+  document.addEventListener('scroll', mark, { passive: true });
+  window.addEventListener('hashchange', mark);
+  mark();
+}
+</script>
+</body>
+</html>

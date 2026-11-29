@@ -125,6 +125,7 @@
   const guides = {
     enabled: true,
     thirds: true, phi: false, diagonals: false, center: false, triangles: false, spiral: false,
+    dynamic: false, dsGrid: false,
     spiralOrient: 0, grid: false, gridCols: 4, gridRows: 4, safe: false,
     maskRatio: 0, color: '#ffffff', opacity: 0.7, width: 1,
   };
@@ -2457,6 +2458,12 @@
   }
 
   $('#exportBtn').addEventListener('click', startExport);
+  // 構図ガイドの説明：ガイド名を押すと別ウインドウで開く（同じウインドウを使い回す）
+  $$('.guide-help').forEach((a) => a.addEventListener('click', (e) => {
+    if (hosted) return; // 公開ページではリンクとして開く（新しいタブ／ウインドウ）
+    const w = window.open(a.href, 'cjGuideHelp', 'width=1040,height=880,resizable=yes,scrollbars=yes');
+    if (w) { e.preventDefault(); try { w.focus(); } catch { /* 無視 */ } }
+  }));
   function setOverlay(key, on) {
     settings[key] = on;
     $(key === 'badge' ? '#ovBadge' : '#ovPip').checked = on;

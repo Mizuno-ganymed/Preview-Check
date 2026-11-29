@@ -124,13 +124,16 @@
 
     <div class="tab-body hidden" data-tab-body="guides">
       <div class="group">
-        <div class="group-title">ガイド</div>
-        <label class="chk"><input type="checkbox" data-guide="thirds" checked> 三分割</label>
-        <label class="chk"><input type="checkbox" data-guide="phi"> ファイグリッド（黄金比 1:0.618:1）</label>
-        <label class="chk"><input type="checkbox" data-guide="diagonals"> 対角線</label>
-        <label class="chk"><input type="checkbox" data-guide="center"> 中心十字</label>
-        <label class="chk"><input type="checkbox" data-guide="triangles"> 黄金三角形</label>
-        <label class="chk"><input type="checkbox" data-guide="spiral"> 黄金螺旋</label>
+        <div class="group-title">ガイド <a class="guide-help small-link" href="guide-help.html" target="cjGuideHelp">すべての説明を開く</a></div>
+        <p class="note">ガイド名を押すと、考え方・図・使い方が別ウインドウで開きます。表示のオン・オフは左のチェックで切り替えます。</p>
+        <div class="chk guide-row"><input type="checkbox" data-guide="thirds" checked aria-label="三分割"><a class="guide-help" href="guide-help.html#thirds" target="cjGuideHelp" title="三分割の説明を別ウインドウで開く">三分割</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="phi" aria-label="ファイグリッド（黄金比 1:0.618:1）"><a class="guide-help" href="guide-help.html#phi" target="cjGuideHelp" title="ファイグリッド（黄金比 1:0.618:1）の説明を別ウインドウで開く">ファイグリッド（黄金比 1:0.618:1）</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="diagonals" aria-label="対角線"><a class="guide-help" href="guide-help.html#diagonals" target="cjGuideHelp" title="対角線の説明を別ウインドウで開く">対角線</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="center" aria-label="中心十字"><a class="guide-help" href="guide-help.html#center" target="cjGuideHelp" title="中心十字の説明を別ウインドウで開く">中心十字</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="triangles" aria-label="黄金三角形"><a class="guide-help" href="guide-help.html#triangles" target="cjGuideHelp" title="黄金三角形の説明を別ウインドウで開く">黄金三角形</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="dynamic" aria-label="ダイナミックシンメトリー"><a class="guide-help" href="guide-help.html#dynamic" target="cjGuideHelp" title="ダイナミックシンメトリーの説明を別ウインドウで開く">ダイナミックシンメトリー</a></div>
+        <label class="chk indent-chk"><input type="checkbox" data-guide="dsGrid"> アイを通る縦線・横線も表示</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="spiral" aria-label="黄金螺旋"><a class="guide-help" href="guide-help.html#spiral" target="cjGuideHelp" title="黄金螺旋の説明を別ウインドウで開く">黄金螺旋</a></div>
         <div class="row indent">
           <span class="lbl">螺旋の向き</span>
           <select id="spiralOrient">
@@ -140,13 +143,13 @@
             <option value="3">渦の中心：左上</option>
           </select>
         </div>
-        <label class="chk"><input type="checkbox" data-guide="grid"> 均等グリッド</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="grid" aria-label="均等グリッド"><a class="guide-help" href="guide-help.html#grid" target="cjGuideHelp" title="均等グリッドの説明を別ウインドウで開く">均等グリッド</a></div>
         <div class="row indent">
           <span class="lbl">分割</span>
           <input type="number" id="gridCols" min="2" max="24" value="4" class="num"> ×
           <input type="number" id="gridRows" min="2" max="24" value="4" class="num">
         </div>
-        <label class="chk"><input type="checkbox" data-guide="safe"> セーフエリア（90% / 80%）</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="safe" aria-label="セーフエリア（90% / 80%）"><a class="guide-help" href="guide-help.html#safe" target="cjGuideHelp" title="セーフエリア（90% / 80%）の説明を別ウインドウで開く">セーフエリア（90% / 80%）</a></div>
       </div>
       <div class="group">
         <div class="group-title">重ねて表示</div>
@@ -163,7 +166,7 @@
         <p class="note">元動画は、全体表示のときに同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。チェックがオンのときは、ブラウザでの書き出しにも ffmpeg での書き出しにも入ります。</p>
       </div>
       <div class="group">
-        <div class="group-title">アスペクト比マスク</div>
+        <div class="group-title"><a class="guide-help" href="guide-help.html#mask" target="cjGuideHelp" title="アスペクト比マスクの説明を別ウインドウで開く">アスペクト比マスク</a></div>
         <select id="maskRatio">
           <option value="0">なし</option>
           <option value="2.39">2.39:1 シネスコ</option>

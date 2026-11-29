@@ -363,3 +363,10 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
   box-shadow: 0 2px 8px #0008;
 }
 #pipScaleBar { padding: 1px 4px; font-size: 12px; }
+
+/* 構図ガイド：ガイド名は説明へのリンク */
+.guide-row { gap: 6px; }
+.guide-help { color: var(--text); text-decoration: none; border-bottom: 1px dotted #6b7385; cursor: help; }
+.guide-help:hover { color: #9cc0ff; border-bottom-color: #9cc0ff; }
+.guide-help.small-link { font-size: 11.5px; font-weight: 400; color: var(--muted); border-bottom-style: dotted; cursor: pointer; }
+.indent-chk { padding-left: 22px; font-size: 12px; }
