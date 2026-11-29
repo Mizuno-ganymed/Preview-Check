@@ -773,5 +773,55 @@
     g.restore();
   }
 
-  window.ClipJoinerOffline = { supported, render, openFrameSource, drawSourceFrame, _internal: { demux, timeStretch } };
+  /*
+   * サムネイルを素早く出すため、指定した各時刻の直前のキーフレームだけをデコードする（時刻はずれてよい仮の画像）。
+   * キーフレームは単独でデコードできるので、長い動画でも数枚のデコードで済む。
+   *   onImage(j, frame, src): times[j] 用の画像（frame は呼び出しのあと閉じる）
+   * WebCodecs が使えない・読めない形式なら false を返す。
+   */
+  async function keyframeImages(file, times, onImage) {
+    if (typeof VideoDecoder === 'undefined') return false;
+    const d = await demux(file);
+    const cfg = { codec: d.codec, codedWidth: d.width, codedHeight: d.height };
+    if (d.description) cfg.description = d.description;
+    const sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
+    if (!sup.supported) return false;
+    const keyOf = (t) => {
+      let k = -1;
+      for (let i = 0; i < d.samples.length; i++) {
+        if (d.samples[i].key && (k < 0 || d.samples[i].ts <= t + 1e-6)) k = i;
+        if (d.samples[i].ts > t + 1e-6 && k >= 0) break;
+      }
+      return k;
+    };
+    const groups = new Map(); // キーフレームの番号 → それを使う times の番号
+    times.forEach((t, j) => {
+      const k = keyOf(t);
+      if (k < 0) return;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(j);
+    });
+    let out = [], error = null;
+    const decoder = new VideoDecoder({ output: (f) => out.push(f), error: (e) => { error = e; } });
+    decoder.configure(cfg);
+    const src = { rotation: d.rotation || 0, size: (img) => [img.displayWidth, img.displayHeight] };
+    try {
+      for (const [k, js] of groups) {
+        const smp = d.samples[k];
+        decoder.decode(new EncodedVideoChunk({ type: 'key', timestamp: Math.round(smp.ts * US), duration: Math.max(1, Math.round((smp.dur || 0) * US)), data: await d.reader(smp) }));
+        await decoder.flush();
+        if (error) throw error;
+        const f = out.shift();
+        for (const x of out) x.close();
+        out = [];
+        if (!f) continue;
+        try { for (const j of js) onImage(j, f, src); } finally { f.close(); }
+      }
+    } finally {
+      try { if (decoder.state !== 'closed') decoder.close(); } catch { /* 既に閉じている */ }
+    }
+    return true;
+  }
+
+  window.ClipJoinerOffline = { supported, render, openFrameSource, drawSourceFrame, keyframeImages, _internal: { demux, timeStretch } };
 })();

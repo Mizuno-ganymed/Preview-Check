@@ -264,6 +264,8 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .strip { position: absolute; left: 0; right: 0; top: 26px; bottom: 0; background: #0d0f13; border-radius: 6px; overflow: hidden; cursor: text; }
 .filmstrip { position: absolute; inset: 0; display: flex; }
 .filmstrip div { flex: 1; background: center/cover no-repeat; opacity: .85; }
+.filmstrip div.pending { background: linear-gradient(90deg, #1b1f27, #232833, #1b1f27); background-size: 200% 100%; animation: film-wait 1.2s linear infinite; border-right: 1px solid #0006; }
+@keyframes film-wait { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .shade { position: absolute; top: 0; bottom: 0; background: #000b; pointer-events: none; }
 .shade.left { left: 0; }
 .shade.right { right: 0; }

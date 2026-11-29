@@ -1147,12 +1147,15 @@
   // サムネイル/フィルムストリップ生成
   const thumbQueue = [];
   let thumbBusy = false;
-  function makeThumbs(c) { thumbQueue.push(c); runThumbs(); }
+  // 仮のサムネイル（キーフレームだけ。軽い）はすぐ作り、正確なサムネイルは順番待ちで作る
+  function makeThumbs(c) { quickThumbs(c); thumbQueue.push(c); runThumbs(); }
   async function runThumbs() {
     if (thumbBusy) return;
     thumbBusy = true;
     while (thumbQueue.length) {
-      const c = thumbQueue.shift();
+      // 選択中のクリップ（ソースタイムラインに出すもの）を先に作る
+      const si = thumbQueue.findIndex((x) => x.id === state.selectedId);
+      const c = thumbQueue.splice(si > 0 ? si : 0, 1)[0];
       try { await genThumbs(c); } catch (e) { console.warn(e); }
       renderClipList();
       if (c.id === state.selectedId) renderSourceTimeline();
@@ -1318,13 +1321,43 @@
       }
     }).catch(() => {}).finally(() => sc.decoding.delete(j));
   }
+  const THUMB_N = 14; // ソースタイムラインのコマ数
+  // できたサムネイルを、表示中のソースタイムラインにすぐ入れる
+  function showFilmThumb(c, i) {
+    const film = $('#filmstrip');
+    if (c.id !== state.selectedId || film.dataset.clip !== String(c.id)) return;
+    const cell = film.children[i];
+    if (cell) { cell.style.backgroundImage = `url(${c.thumbs[i]})`; cell.classList.remove('pending'); }
+  }
+  // まずキーフレームだけで仮のサムネイルを出す（すぐ表示するため）。そのあと正確な位置の画像で置き換える
+  async function quickThumbs(c) {
+    const O = window.ClipJoinerOffline;
+    if (!O || !O.keyframeImages || !c.width) return;
+    const N = THUMB_N;
+    const times = Array.from({ length: N }, (_, i) => Math.min(c.duration - 0.05, (c.duration * (i + 0.5)) / N));
+    const cv = document.createElement('canvas');
+    cv.height = 72;
+    cv.width = Math.round(72 * (c.width / c.height));
+    const g = cv.getContext('2d');
+    try {
+      await O.keyframeImages(c.file, times, (j, f, src) => {
+        if (c.thumbs[j]) return; // 正確な画像がもうある
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, cv.width, cv.height);
+        O.drawSourceFrame(g, f, src, cv.width, cv.height);
+        c.thumbs[j] = cv.toDataURL('image/jpeg', 0.6);
+        if (j === Math.floor(N / 5) && !c.thumb) { c.thumb = c.thumbs[j]; renderClipList(); }
+        showFilmThumb(c, j);
+      });
+    } catch (e) { /* 読めない形式は、正確な画像の作成だけにまかせる */ }
+  }
   function genThumbs(c) {
     return new Promise((resolve) => {
       const v = document.createElement('video');
       v.muted = true;
       v.preload = 'auto';
       v.src = c.url;
-      const N = 14;
+      const N = THUMB_N;
       const cv = document.createElement('canvas');
       const ar = (c.width || 16) / (c.height || 9);
       cv.height = 72;
@@ -1342,6 +1375,7 @@
           cx.drawImage(v, 0, 0, cv.width, cv.height);
           c.thumbs[i] = cv.toDataURL('image/jpeg', 0.6);
           if (i === Math.floor(N / 5)) c.thumb = c.thumbs[i];
+          showFilmThumb(c, i); // 全部できるのを待たずに、できた順に表示する
         } catch (e) { /* ignore */ }
         i++;
         next();
@@ -1955,10 +1989,16 @@
     }
     const d = c.duration;
     $('#srcTlInfo').textContent = `${c.name}  ｜  使用 ${fmt(c.in)} – ${fmt(c.out)}`;
-    if (film.dataset.clip !== String(c.id) || film.childElementCount !== c.thumbs.length) {
+    // コマの枠は先に全部作り、サムネイルはできたものから入れる（showFilmThumb）
+    const filled = c.thumbs.filter(Boolean).length;
+    if (film.dataset.clip !== String(c.id) || film.childElementCount !== THUMB_N || film.dataset.filled !== String(filled)) {
       film.dataset.clip = c.id;
+      film.dataset.filled = filled;
       film.innerHTML = '';
-      for (const u of c.thumbs) film.append(el('div', { style: `background-image:url(${u})` }));
+      for (let i = 0; i < THUMB_N; i++) {
+        const u = c.thumbs[i];
+        film.append(u ? el('div', { style: `background-image:url(${u})` }) : el('div', { class: 'pending' }));
+      }
     }
     for (const d of film.children) d.style.transform = flipCss(c).replace(/^transform:|;$/g, '') || '';
     $('#shadeL').style.width = pct(c.in, d);
