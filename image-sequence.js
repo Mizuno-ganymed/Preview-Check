@@ -53,6 +53,10 @@
     return { sequences, others };
   }
 
+  // 画像の配列から連番を作る（静止画・空白のクリップ用）
+  function makeSequence(files, name, fps) {
+    return { id: seqId++, name, files, first: 0, last: files.length - 1, missing: 0, size: files.reduce((s, f) => s + f.size, 0), fps };
+  }
   const frameIndex = (seq, t) => clamp(Math.floor(t * seq.fps + 1e-6), 0, seq.files.length - 1);
 
   // ------------------------------------------------------------------
@@ -193,5 +197,5 @@
     image() { return this.shown; }
   }
 
-  window.ImageSequence = { groupSequences, SeqVideo, decodeFrame, frameIndex, isPng };
+  window.ImageSequence = { groupSequences, makeSequence, SeqVideo, decodeFrame, frameIndex, isPng };
 })();

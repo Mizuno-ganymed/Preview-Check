@@ -240,6 +240,23 @@
       </div>
 
       <div class="group">
+        <div class="group-title">コマの保存・参考画</div>
+        <div class="row">
+          <span class="lbl">保存する絵</span>
+          <select id="frameWhat">
+            <option value="all">全体（重ねた結果）</option>
+            <option value="A">タイムライン A だけ（透明を残す）</option>
+            <option value="B">タイムライン B だけ（透明を残す）</option>
+            <option value="C">タイムライン C だけ（透明を残す）</option>
+            <option value="screen">画面のまま（倍率表示・小窓・鉛筆も入れる）</option>
+          </select>
+        </div>
+        <button class="btn block" id="saveFrameBtn" title="いまのコマを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのコマ）">いまのコマを PNG で保存</button>
+        <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
+        <p class="note">保存したコマを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
+      </div>
+
+      <div class="group">
         <div class="group-title">ブラウザで書き出し</div>
         <div class="row">
           <span class="lbl">方法</span>
@@ -442,6 +459,23 @@
     <button class="btn" value="cancel" autofocus>キャンセル</button>
   </form>
 </dialog>
+<dialog id="refDialog">
+  <h3>参考画を置く</h3>
+  <p class="dlg-text muted">修正参考の絵を、タイムラインのいまの位置に静止画として置きます。前にすき間があるときは、透明の「空白」でうめます。</p>
+  <label class="field-label" for="refFile">絵（PNG・JPEG・WebP）</label>
+  <input type="file" id="refFile" accept="image/png,image/jpeg,image/webp">
+  <div class="row"><span class="lbl">タイムライン</span>
+    <select id="refTrack"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select>
+  </div>
+  <div class="row"><span class="lbl">位置</span><span id="refStart"></span></div>
+  <div class="row"><span class="lbl">長さ</span><input type="number" id="refDur" class="num" min="0.04" step="0.1" value="2"> 秒 <span class="muted" id="refDurNote"></span></div>
+  <label class="chk"><input type="checkbox" id="refHalf" checked> このタイムラインを不透明度 50% にして重ねる</label>
+  <p class="note ng" id="refMsg"></p>
+  <div class="dlg-actions">
+    <button class="btn primary" id="refOk">置く</button>
+    <button class="btn" id="refCancel">キャンセル</button>
+  </div>
+</dialog>
 <dialog id="seqDialog">
   <h3>PNG 連番の読み込み</h3>
   <p class="dlg-text muted">ファイル名の末尾の番号でまとめて、1つの連番を1本のクリップにします。アルファチャンネル（透明）は、タイムラインを重ねたときにそのまま透けます。</p>
@@ -468,7 +502,7 @@
 </dialog>
 <dialog id="saveDialog">
   <h3>保存先</h3>
-  <p class="dlg-text muted">書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。</p>
+  <p class="dlg-text muted" id="saveDialogText">書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。</p>
   <label class="field-label" for="savePath">保存先のパス</label>
   <input type="text" id="savePath" class="path" spellcheck="false" autocomplete="off">
   <p class="note" id="saveMsg"></p>
