@@ -1802,7 +1802,7 @@
           el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
             el('i', { style: `width:${c.scrub ? (c.scrub.progress * 100).toFixed(0) : 0}%` }))),
         el('div', { class: 'meta' },
-          el('div', { class: 'name', title: c.name }, c.name),
+          el('div', { class: 'name', title: c.memo ? `${c.name}\n${c.memo}` : c.name }, c.name),
           el('div', { class: 'dur' },
             c.ready ? `${fmt(od)}${trimmed || c.keys.length ? `（元 ${fmt(c.duration)}）` : ''}` : c.failed ? '読み込めません' : '読み込み中…',
             audioBadge(c),
@@ -3237,7 +3237,7 @@
   //   ・空白の途中なら、空白を2つに分けて間に置く
   //   ・ほかのクリップの途中なら、そのクリップのあとに置く
   //   ・置いた直後が空白なら、その空白を置いた長さだけ縮める（後ろのクリップの時刻を変えないため）
-  async function placeReference(file, trackId, T, D, half) {
+  async function placeReference(file, trackId, T, D, half, memo) {
     const tr = trackById(trackId);
     const blank = await blankFile();
     buildPieces();
@@ -3267,6 +3267,7 @@
       at = list.length;
     }
     const s = makeStillClip(file, D, tr, false);
+    if (memo) s.memo = memo; // レイアウトカメラの指示文など
     list.splice(at, 0, s);
     const next = list[at + 1];
     if (next && next.gap) {
@@ -3280,6 +3281,49 @@
     if (state.mode !== 'program') setMode('program');
     seekProgram(T);
     toast(`参考画をタイムライン ${trackId} に置きました${note}`);
+  }
+
+  // ====================================================================
+  // レイアウトカメラ（layout-camera.html を画面いっぱいに重ねて開く）
+  //   いまのコマを渡し、修正案は placeReference でタイムラインに戻ってくる
+  // ====================================================================
+  let lcFrame = null;
+  function openLayoutCamera() {
+    if (blockedWhileRec()) return;
+    stop();
+    const what = $('#frameWhat').value === 'screen' ? 'all' : $('#frameWhat').value;
+    const r = renderFrame(what);
+    if (r.error) { showMessage(r.error); return; }
+    const T = refStartTime();
+    const [outW, outH] = outputSize();
+    const track = 'C';
+    const info = {
+      time: T, timeText: fmt(T), outW, outH, label: r.label, stamp: frameStamp(), track,
+      duration: refDefaultDuration(T, track).d,
+    };
+    const ov = $('#lcOverlay');
+    ov.hidden = false;
+    const send = () => { try { lcFrame.contentWindow.LayoutCamera.open(r.canvas, info); } catch (e) { console.error(e); } };
+    if (!lcFrame) {
+      lcFrame = el('iframe', { src: 'layout-camera.html', title: 'レイアウトカメラ', allow: 'clipboard-write' });
+      ov.append(lcFrame);
+      lcFrame.addEventListener('load', () => {
+        const w = lcFrame.contentWindow;
+        if (w.LayoutCamera) send(); else w.addEventListener('layoutcamera-ready', send, { once: true });
+      }, { once: true });
+    } else send();
+    lcFrame.focus();
+  }
+  function closeLayoutCamera() {
+    $('#lcOverlay').hidden = true;
+    stage.focus && document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  }
+  // レイアウトカメラから：画像を、保存先を聞いて保存する
+  async function saveBlobAs(blob, name) {
+    const target = await chooseSaveTarget('png', name);
+    if (!target) return false;
+    try { return (await saveToTarget(target, blob)) !== false; }
+    catch (e) { if (target.kind === 'path') showPermissionHelp(e); throw new Error(target.kind === 'path' ? explainDesktopError(e) : ((e && e.message) || e)); }
   }
 
   async function startOfflineExport(target) {
@@ -3789,6 +3833,9 @@
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   $('#saveFrameBtn').addEventListener('click', saveCurrentFrame);
   $('#placeRefBtn').addEventListener('click', openPlaceRef);
+  $('#layoutCamBtn').addEventListener('click', openLayoutCamera);
+  // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
+  if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; }
   $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
   function resetProject() {
@@ -4465,6 +4512,7 @@
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
     if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
+    if (!$('#lcOverlay').hidden) return; // レイアウトカメラを開いている間も
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     const k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
@@ -4537,7 +4585,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

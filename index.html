@@ -253,6 +253,8 @@
         </div>
         <button class="btn block" id="saveFrameBtn" title="いまのコマを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのコマ）">いまのコマを PNG で保存</button>
         <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
+        <button class="btn block primary" id="layoutCamBtn" title="いまのコマ（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
+        <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
         <p class="note">保存したコマを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
       </div>
 
@@ -445,7 +447,8 @@
       <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
       <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、通常レンダリングなど一部の機能が使えない場合があります。</li>
       <li><b>ライセンス：</b>MIT License（<a href="LICENSE" target="_blank" rel="noopener">全文</a>）。</li>
-      <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）</li>
+      <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）、three.js（MIT、<a href="vendor/three/LICENSE" target="_blank" rel="noopener">ライセンス</a>）、ONNX Runtime Web（MIT、<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a>）</li>
+      <li><b>AI モデル：</b>Depth Anything V2 Small（Apache-2.0、<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a>）。レイアウトカメラの奥行き推定に使い、このパソコンのブラウザの中で動かします。</li>
     </ul>
   </section>
 </dialog>
@@ -459,6 +462,7 @@
     <button class="btn" value="cancel" autofocus>キャンセル</button>
   </form>
 </dialog>
+<div class="lc-overlay" id="lcOverlay" hidden></div>
 <dialog id="refDialog">
   <h3>参考画を置く</h3>
   <p class="dlg-text muted">修正参考の絵を、タイムラインのいまの位置に静止画として置きます。前にすき間があるときは、透明の「空白」でうめます。</p>
