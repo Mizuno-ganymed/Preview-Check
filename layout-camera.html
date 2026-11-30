@@ -66,6 +66,11 @@ select,input[type=number]{font:inherit;font-size:16px;min-height:40px;border:1px
 .chk input{width:18px;height:18px;accent-color:var(--red)}
 .status{font-size:13px;color:var(--mute);margin:8px 0 0}
 .status.err{color:var(--red)}
+textarea{font:inherit;font-size:14px;width:100%;min-height:64px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);padding:6px 8px}
+input[type=text],input[type=password],input[type=url]{font:inherit;font-size:14px;min-height:38px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);padding:0 8px;width:100%}
+.field{display:grid;gap:4px;margin:6px 0}
+.field span{font-size:13px;color:var(--mute)}
+.warn{margin:0;padding:8px 10px;border:1px solid var(--red);border-radius:5px;font-size:13px}
 .read{margin:0;padding:10px 12px;background:var(--soft);border-radius:5px;font-size:14px;line-height:1.6;white-space:pre-line}
 .keys{font-size:13px;color:var(--mute);margin:6px 0 0}
 .credit{padding:12px 16px;font-size:12px;color:var(--mute);border-top:1px solid var(--line)}
@@ -117,6 +122,8 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <div class="row"><label for="backTrack">タイムライン</label><select id="backTrack" style="grid-column:2/4"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select></div>
       <div class="row"><label for="backDur">長さ（秒）</label><input type="number" id="backDur" min="0.04" step="0.1" value="2" style="grid-column:2/4"></div>
       <label class="chk"><input type="checkbox" id="backHalf" checked> 不透明度 50% にして重ねる</label>
+      <div class="row"><label for="aiProvider">修正案の作り方</label><select id="aiProvider" style="grid-column:2/4"></select></div>
+      <button class="btn" id="aiSettingsBtn" type="button" style="width:100%;margin:4px 0 8px" hidden>外部 AI の設定…</button>
       <button class="btn main" id="placeBack" type="button" style="width:100%">修正案をタイムラインに置く</button>
       <p class="status" id="backMsg">いまのカメラで撮った絵を、受け取ったコマと同じ位置に参考画として置きます。</p>
     </div>
@@ -178,6 +185,29 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
   </aside>
 </main>
 
+<dialog id="aiDlg">
+  <div class="dlg">
+    <h2 style="margin:0">外部 AI の設定（カスタム API）</h2>
+    <p class="warn">この方法では、<b>元の絵とカメラの下絵を、指定した URL に送ります</b>。作品の契約上、外部に出してよい絵だけに使ってください。</p>
+    <label class="field"><span>API の URL（POST で受け付けるもの。ブラウザから呼ぶので CORS の許可が必要です）</span><input type="url" id="aiUrl" placeholder="例：http://localhost:8188/checkeditor/angle　https://example.com/api/angle"></label>
+    <div class="row" style="grid-template-columns:7.5em 1fr 1fr"><label>認証ヘッダー</label><input type="text" id="aiHeader" placeholder="Authorization"><input type="text" id="aiPrefix" placeholder="Bearer"></div>
+    <label class="field"><span>API キー（このパソコンのブラウザにだけ保存します。空欄なら送りません）</span><input type="password" id="aiKey" autocomplete="off"></label>
+    <label class="field"><span>追加の指示（任意。AI への文章として一緒に送ります）</span><textarea id="aiPrompt" placeholder="例：線画のタッチを保ったまま、カメラの角度だけを変えてください"></textarea></label>
+    <label class="field"><span>待つ時間の上限（秒）</span><input type="number" id="aiTimeout" min="10" max="900" step="10" value="180"></label>
+    <label class="chk"><input type="checkbox" id="aiConsent"> 絵を外部に送ることを確認しました</label>
+    <p class="keys">送る内容と、返してほしい形は README の「外部の生成 AI につなぐ」に書いてあります。</p>
+    <p class="status" id="aiMsg"></p>
+    <div class="bar"><button class="btn" id="aiTest" type="button">つながるか試す</button><button class="btn main" id="aiSave" type="button">保存</button><button class="btn" id="aiCancel" type="button">閉じる</button></div>
+  </div>
+</dialog>
+<dialog id="aiResultDlg">
+  <div class="dlg">
+    <h2 style="margin:0" id="aiResultTitle">外部 AI の結果</h2>
+    <img id="aiResultImg" alt="外部 AI が作った修正案">
+    <p class="status" id="aiResultMsg"></p>
+    <div class="bar"><button class="btn main" id="aiAccept" type="button">この絵をタイムラインに置く</button><button class="btn" id="aiRetry" type="button">もう一度作る</button><button class="btn" id="aiReject" type="button">やめる</button></div>
+  </div>
+</dialog>
 <dialog id="dlg">
   <div class="dlg">
     <h2 style="margin:0">修正指示シート</h2>
@@ -741,6 +771,111 @@ function makeSample() {
   return { canvas: c, depth: { w: W, h: H, data } };
 }
 
+/* ---------- 修正案の作り方（使う AI の切り替え） ----------
+   provider = { name, external（絵を外に送るか）, make(ctx) → 修正案のキャンバス }
+     ctx = { original（受け取った絵）, guide（いまのカメラで撮った絵。透明あり）, camera（数値）, instruction（指示文の行）, outW, outH }
+   新しい AI を足すときは PROVIDERS に1つ加える（例：ComfyUI に直接つなぐ、各社の API につなぐ）。 */
+const AI_KEY = 'checkEditor.layoutCamera.ai';
+const aiConf = (() => { try { return { provider: 'depth', url: '', header: 'Authorization', prefix: 'Bearer', key: '', prompt: '', timeout: 180, consent: false, ...JSON.parse(localStorage.getItem(AI_KEY) || '{}') }; } catch { return { provider: 'depth', url: '', header: 'Authorization', prefix: 'Bearer', key: '', prompt: '', timeout: 180, consent: false }; } })();
+const saveAiConf = () => { try { localStorage.setItem(AI_KEY, JSON.stringify(aiConf)); } catch { /* 保存できない環境 */ } };
+const canvasToDataURL = c => c.toDataURL('image/png');
+async function blobToCanvas(blob, W, H) {
+  const b = await createImageBitmap(blob);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); const s = Math.min(W / b.width, H / b.height);
+  g.drawImage(b, (W - b.width * s) / 2, (H - b.height * s) / 2, b.width * s, b.height * s);
+  b.close && b.close();
+  return c;
+}
+const PROVIDERS = {
+  depth: {
+    name: '立体化した絵（ブラウザ内・すぐ）',
+    external: false,
+    async make(ctx) { return ctx.guide; },
+  },
+  http: {
+    name: '外部の生成 AI（カスタム API）',
+    external: true,
+    /* 送るもの（JSON）：
+         { version: 1, task: 'change-camera-angle',
+           image: 元の絵（PNG の data URL）, guide: いまのカメラで撮った下絵（PNG の data URL、絵のない所は透明）,
+           width, height（返してほしい大きさ）, camera: { yaw, pitch, roll, mm, origMM, x, y, z }, instruction: 指示文（行の配列）, prompt: 追加の指示 }
+       返してほしいもの：画像そのもの（Content-Type: image/png など）か、JSON { image: data URL または URL } */
+    async make(ctx, signal) {
+      if (!aiConf.url) throw new Error('API の URL を設定してください');
+      const headers = { 'Content-Type': 'application/json' };
+      if (aiConf.key) headers[aiConf.header || 'Authorization'] = (aiConf.prefix ? aiConf.prefix + ' ' : '') + aiConf.key;
+      const body = JSON.stringify({
+        version: 1, task: 'change-camera-angle',
+        image: canvasToDataURL(ctx.original), guide: canvasToDataURL(ctx.guide),
+        width: ctx.outW, height: ctx.outH, camera: ctx.camera, instruction: ctx.instruction, prompt: aiConf.prompt || '',
+      });
+      const res = await fetch(aiConf.url, { method: 'POST', headers, body, signal });
+      if (!res.ok) throw new Error(`API がエラーを返しました（${res.status}）`);
+      const type = res.headers.get('content-type') || '';
+      let blob;
+      if (type.startsWith('image/')) blob = await res.blob();
+      else {
+        const j = await res.json();
+        const src = j && (j.image || (j.images && j.images[0]));
+        if (!src) throw new Error('API の返事に画像（image）がありません');
+        blob = await (await fetch(src)).blob();
+      }
+      return blobToCanvas(blob, ctx.outW, ctx.outH);
+    },
+  },
+};
+const provider = () => PROVIDERS[aiConf.provider] || PROVIDERS.depth;
+// 通信の失敗をわかる言葉に
+const aiErrText = err => err.name === 'AbortError' ? '時間切れ' : err instanceof TypeError ? '接続できませんでした（URL、ネットワーク、API 側の CORS の許可を確認してください）' : (err.message || String(err));
+function syncAiUI() {
+  const sel = $('aiProvider');
+  if (!sel.options.length) for (const [id, p] of Object.entries(PROVIDERS)) sel.append(new Option(p.name, id));
+  sel.value = PROVIDERS[aiConf.provider] ? aiConf.provider : 'depth';
+  $('aiSettingsBtn').hidden = !provider().external;
+}
+function openAiSettings() {
+  $('aiUrl').value = aiConf.url; $('aiHeader').value = aiConf.header; $('aiPrefix').value = aiConf.prefix;
+  $('aiKey').value = aiConf.key; $('aiPrompt').value = aiConf.prompt; $('aiTimeout').value = aiConf.timeout; $('aiConsent').checked = aiConf.consent;
+  $('aiMsg').textContent = ''; $('aiMsg').classList.remove('err');
+  $('aiDlg').showModal();
+}
+function readAiSettings() {
+  Object.assign(aiConf, { url: $('aiUrl').value.trim(), header: $('aiHeader').value.trim() || 'Authorization', prefix: $('aiPrefix').value.trim(),
+    key: $('aiKey').value, prompt: $('aiPrompt').value, timeout: Math.max(10, +$('aiTimeout').value || 180), consent: $('aiConsent').checked });
+}
+$('aiProvider').addEventListener('change', e => {
+  aiConf.provider = e.target.value; saveAiConf(); syncAiUI();
+  if (provider().external && (!aiConf.url || !aiConf.consent)) openAiSettings();
+});
+$('aiSettingsBtn').addEventListener('click', openAiSettings);
+$('aiCancel').addEventListener('click', () => $('aiDlg').close());
+$('aiSave').addEventListener('click', () => { readAiSettings(); saveAiConf(); $('aiDlg').close(); });
+$('aiTest').addEventListener('click', async () => {
+  readAiSettings();
+  const m = $('aiMsg'); m.classList.remove('err');
+  if (!aiConf.url) { m.textContent = 'URL を入れてください'; m.classList.add('err'); return; }
+  m.textContent = '試しています…（小さな白い絵を送ります）';
+  try {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 36; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 36);
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 30000);
+    await PROVIDERS.http.make({ original: c, guide: c, camera: {}, instruction: [], outW: 64, outH: 36 }, ctl.signal);
+    clearTimeout(tm);
+    m.textContent = 'つながりました。画像が返ってきました。';
+  } catch (err) { m.textContent = 'つながりませんでした：' + aiErrText(err); m.classList.add('err'); }
+});
+syncAiUI();
+// 外部 AI の結果を見せて、使うかどうかを聞く
+function askAiResult(canvas) {
+  $('aiResultImg').src = canvas.toDataURL('image/png');
+  $('aiResultMsg').textContent = '';
+  $('aiResultDlg').showModal();
+  return new Promise(res => {
+    const done = v => { $('aiResultDlg').close(); $('aiAccept').onclick = $('aiRetry').onclick = $('aiReject').onclick = null; res(v); };
+    $('aiAccept').onclick = () => done('accept'); $('aiRetry').onclick = () => done('retry'); $('aiReject').onclick = () => done('reject');
+  });
+}
+
 /* ---------- checkEditor との受け渡し ---------- */
 let back = null; // 受け取ったコマ：{ time, outW, outH, label }
 // checkEditor から呼ぶ：いまのコマ（キャンバス）を開いて、奥行きを推定する
@@ -771,12 +906,35 @@ $('placeBack').addEventListener('click', async () => {
   const bg = scene.background; scene.background = null; renderer.setClearColor(0x000000, 0);
   const fr = renderFrame(back.outW);
   scene.background = bg;
-  const out = document.createElement('canvas'); out.width = back.outW; out.height = back.outH;
-  out.getContext('2d').drawImage(fr, 0, 0, out.width, out.height);
+  const guide = document.createElement('canvas'); guide.width = back.outW; guide.height = back.outH;
+  guide.getContext('2d').drawImage(fr, 0, 0, guide.width, guide.height);
+  // 選んだ方法で修正案を作る（外部 AI なら、送ってから結果を見て決める）
+  const prov = provider();
+  let out = guide;
+  if (prov.external) {
+    if (!aiConf.url || !aiConf.consent) { openAiSettings(); $('aiMsg').textContent = 'URL を入れて、「絵を外部に送ることを確認しました」にチェックしてください。'; return; }
+    const i = info();
+    const ctx = { original: src.canvas, guide, camera: { yaw: i.yaw, pitch: i.pitch, roll: i.roll, mm: i.mm, origMM: S.origMM, x: i.x, y: i.y, z: i.z }, instruction: instruction(), outW: back.outW, outH: back.outH };
+    for (;;) {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), aiConf.timeout * 1000);
+      busy('外部の AI で修正案を作っています…'); await paint();
+      try { out = await prov.make(ctx, ctl.signal); }
+      catch (err) {
+        busy(''); clearTimeout(tm);
+        $('backMsg').textContent = '外部の AI で作れませんでした：' + aiErrText(err) + '（「立体化した絵」に切り替えると、いまの絵を置けます）';
+        $('backMsg').classList.add('err');
+        return;
+      }
+      clearTimeout(tm); busy('');
+      const r = await askAiResult(out);
+      if (r === 'accept') break;
+      if (r === 'reject') return;
+    }
+  }
   const blob = await toBlob(out);
-  const name = `layout-camera_${back.label}_${back.stamp}.png`;
+  const name = `layout-camera${prov.external ? '-ai' : ''}_${back.label}_${back.stamp}.png`;
   const file = new File([blob], name, { type: 'image/png' });
-  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, instruction().join(' / '));
+  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / '));
   host.ClipJoiner.closeLayoutCamera();
 });
 $('lcClose').addEventListener('click', () => { if (host) host.ClipJoiner.closeLayoutCamera(); });
