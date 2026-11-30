@@ -462,6 +462,30 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 /* タイトル横のプロジェクト操作 */
 .project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
 #newProjDialog { max-width: 520px; }
+#seqDialog { width: min(560px, calc(100vw - 32px)); }
+/* レイアウトカメラ（別ページを画面いっぱいに重ねる） */
+.lc-overlay { position: fixed; inset: 0; z-index: 150; background: #0b0c0ff2; display: flex; }
+.lc-overlay[hidden] { display: none; }
+.lc-overlay iframe { flex: 1; border: 0; width: 100%; height: 100%; background: #141518; }
+#layoutCamBtn { margin-top: 6px; }
+#refDialog { width: min(520px, calc(100vw - 32px)); }
+#refDialog input[type=file] { width: 100%; margin-bottom: 8px; }
+#refMsg:empty { display: none; }
+#placeRefBtn { margin-top: 6px; }
+.badge-seq.still { border-color: #7fb8ff; color: #a9cfff; }
+.badge-seq.gap { border-color: #5c6373; color: #8a93a6; }
+.pclip.gap .pc-head { background: #1b1e25; }
+.pclip.gap .piece { background: repeating-linear-gradient(135deg, #15181e 0 6px, #1b1f27 6px 12px); }
+.pclip.gap .label { color: #6b7385; }
+.seq-list { margin: 0 0 10px; padding-left: 18px; max-height: 180px; overflow: auto; font-size: 12px; }
+.seq-list li { margin-bottom: 3px; overflow-wrap: anywhere; }
+.seq-warn { color: #ffcf4a; }
+.add-btns { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.clips-panel .panel-title { flex-wrap: wrap; row-gap: 6px; }
+.clips-panel .panel-title > span:first-child { white-space: nowrap; }
+.badge-seq { display: inline-block; font-size: 10px; line-height: 14px; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid #b08cff; color: #c9b3ff; }
+/* 透明のあるサムネイル（PNG 連番）はチェック柄の上に */
+.clip-item .thumb.alpha { background-color: #555; background-image: var(--thumb), conic-gradient(#777 25%, #555 0 50%, #777 0 75%, #555 0); background-size: cover, 10px 10px; }
 .browser-note { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #4a3a12; color: #ffe7a3; font-size: 12px; border-bottom: 1px solid #6b5418; }
 .browser-note[hidden] { display: none; }
 .browser-note span { flex: 1; }

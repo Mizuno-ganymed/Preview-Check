@@ -350,7 +350,24 @@
     close() { if (this.v) { this.v.removeAttribute('src'); this.v.load(); } }
   }
 
+  // PNG 連番：コマの画像をそのまま読む（アルファ付き）
+  class SeqFrameSource {
+    constructor(seq) { this.seq = seq; this.rotation = 0; this.slow = false; this.cur = null; this.curIdx = -1; }
+    async frameAt(t) {
+      const i = clamp(Math.floor(t * this.seq.fps + 1e-6), 0, this.seq.files.length - 1);
+      if (i !== this.curIdx) {
+        const b = await createImageBitmap(this.seq.files[i]);
+        if (this.cur) this.cur.close();
+        this.cur = b;
+        this.curIdx = i;
+      }
+      return this.cur;
+    }
+    size(img) { return [img.width, img.height]; }
+    close() { if (this.cur) this.cur.close(); this.cur = null; this.curIdx = -1; }
+  }
   async function openSource(clip, startTime, notes) {
+    if (clip.seq) return new SeqFrameSource(clip.seq);
     try {
       const d = await demux(clip.file);
       const s = new DecodedSource(d);

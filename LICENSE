@@ -27,3 +27,8 @@ each under its own license (see the files next to them):
 
 - mp4box.js 0.5.2 — BSD 3-Clause License (vendor/LICENSE.mp4box)
 - mp4-muxer 5.2.2 — MIT License (vendor/LICENSE.mp4-muxer)
+- three.js 0.170.0 — MIT License (vendor/three/LICENSE)
+- ONNX Runtime Web 1.31.1 — MIT License (vendor/ort/LICENSE)
+
+It also bundles the Depth Anything V2 Small depth estimation model (int8 quantized,
+split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE).

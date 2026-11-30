@@ -31,10 +31,16 @@
   <aside class="panel clips-panel">
     <div class="panel-title">
       <span>クリップ <span id="clipCount" class="muted"></span></span>
-      <label class="btn small primary" title="動画ファイルを追加（ドラッグ＆ドロップも可）">
-        ＋ 動画を追加
-        <input type="file" id="fileInput" accept="video/*" multiple hidden>
-      </label>
+      <span class="add-btns">
+        <label class="btn small primary" title="動画ファイル、または PNG 連番（複数選択）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
+          ＋ 動画を追加
+          <input type="file" id="fileInput" accept="video/*,image/png,.png" multiple hidden>
+        </label>
+        <label class="btn small" title="PNG 連番の入ったフォルダを選んで追加（アルファチャンネル付きも可）">
+          ＋ 連番フォルダ
+          <input type="file" id="seqDirInput" webkitdirectory multiple hidden>
+        </label>
+      </span>
     </div>
     <div class="track-tabs" id="trackTabs" role="tablist" aria-label="トラック"></div>
     <ol id="clipList" class="clip-list"></ol>
@@ -234,6 +240,25 @@
       </div>
 
       <div class="group">
+        <div class="group-title">コマの保存・参考画</div>
+        <div class="row">
+          <span class="lbl">保存する絵</span>
+          <select id="frameWhat">
+            <option value="all">全体（重ねた結果）</option>
+            <option value="A">タイムライン A だけ（透明を残す）</option>
+            <option value="B">タイムライン B だけ（透明を残す）</option>
+            <option value="C">タイムライン C だけ（透明を残す）</option>
+            <option value="screen">画面のまま（倍率表示・小窓・鉛筆も入れる）</option>
+          </select>
+        </div>
+        <button class="btn block" id="saveFrameBtn" title="いまのコマを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのコマ）">いまのコマを PNG で保存</button>
+        <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
+        <button class="btn block primary" id="layoutCamBtn" title="いまのコマ（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
+        <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
+        <p class="note">保存したコマを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
+      </div>
+
+      <div class="group">
         <div class="group-title">ブラウザで書き出し</div>
         <div class="row">
           <span class="lbl">方法</span>
@@ -422,7 +447,8 @@
       <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
       <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、通常レンダリングなど一部の機能が使えない場合があります。</li>
       <li><b>ライセンス：</b>MIT License（<a href="LICENSE" target="_blank" rel="noopener">全文</a>）。</li>
-      <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）</li>
+      <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）、three.js（MIT、<a href="vendor/three/LICENSE" target="_blank" rel="noopener">ライセンス</a>）、ONNX Runtime Web（MIT、<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a>）</li>
+      <li><b>AI モデル：</b>Depth Anything V2 Small（Apache-2.0、<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a>）。レイアウトカメラの奥行き推定に使い、このパソコンのブラウザの中で動かします。</li>
     </ul>
   </section>
 </dialog>
@@ -436,9 +462,51 @@
     <button class="btn" value="cancel" autofocus>キャンセル</button>
   </form>
 </dialog>
+<div class="lc-overlay" id="lcOverlay" hidden></div>
+<dialog id="refDialog">
+  <h3>参考画を置く</h3>
+  <p class="dlg-text muted">修正参考の絵を、タイムラインのいまの位置に静止画として置きます。前にすき間があるときは、透明の「空白」でうめます。</p>
+  <label class="field-label" for="refFile">絵（PNG・JPEG・WebP）</label>
+  <input type="file" id="refFile" accept="image/png,image/jpeg,image/webp">
+  <div class="row"><span class="lbl">タイムライン</span>
+    <select id="refTrack"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select>
+  </div>
+  <div class="row"><span class="lbl">位置</span><span id="refStart"></span></div>
+  <div class="row"><span class="lbl">長さ</span><input type="number" id="refDur" class="num" min="0.04" step="0.1" value="2"> 秒 <span class="muted" id="refDurNote"></span></div>
+  <label class="chk"><input type="checkbox" id="refHalf" checked> このタイムラインを不透明度 50% にして重ねる</label>
+  <p class="note ng" id="refMsg"></p>
+  <div class="dlg-actions">
+    <button class="btn primary" id="refOk">置く</button>
+    <button class="btn" id="refCancel">キャンセル</button>
+  </div>
+</dialog>
+<dialog id="seqDialog">
+  <h3>PNG 連番の読み込み</h3>
+  <p class="dlg-text muted">ファイル名の末尾の番号でまとめて、1つの連番を1本のクリップにします。アルファチャンネル（透明）は、タイムラインを重ねたときにそのまま透けます。</p>
+  <ul id="seqList" class="seq-list"></ul>
+  <div class="row">
+    <span class="lbl">コマの速さ</span>
+    <select id="seqFps">
+      <option value="8">8 fps</option>
+      <option value="12">12 fps</option>
+      <option value="15">15 fps</option>
+      <option value="24" selected>24 fps</option>
+      <option value="25">25 fps</option>
+      <option value="30">30 fps</option>
+      <option value="60">60 fps</option>
+      <option value="custom">そのほか…</option>
+    </select>
+    <input type="number" id="seqFpsCustom" class="num" min="1" max="240" step="0.001" value="24" hidden>
+    <span id="seqDur" class="muted"></span>
+  </div>
+  <form method="dialog" class="dlg-actions">
+    <button class="btn primary" value="ok">読み込む</button>
+    <button class="btn" value="cancel">キャンセル</button>
+  </form>
+</dialog>
 <dialog id="saveDialog">
   <h3>保存先</h3>
-  <p class="dlg-text muted">書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。</p>
+  <p class="dlg-text muted" id="saveDialogText">書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。</p>
   <label class="field-label" for="savePath">保存先のパス</label>
   <input type="text" id="savePath" class="path" spellcheck="false" autocomplete="off">
   <p class="note" id="saveMsg"></p>
@@ -450,6 +518,7 @@
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <script src="vendor/mp4box.all.min.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
+<script src="image-sequence.js"></script>
 <script src="webcodecs-export.js"></script>
 <script src="guides.js"></script>
 <script src="app.js"></script>

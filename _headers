@@ -12,6 +12,14 @@
   Content-Type: text/plain; charset=utf-8
 /vendor/LICENSE.*
   Content-Type: text/plain; charset=utf-8
+/vendor/*/LICENSE
+  Content-Type: text/plain; charset=utf-8
+/models/LICENSE
+  Content-Type: text/plain; charset=utf-8
+
+# AI モデル（レイアウトカメラの奥行き推定）も中身が変わらないので長めにキャッシュ
+/models/*
+  Cache-Control: public, max-age=604800
 
 # 同梱ライブラリは中身が変わらないので長めにキャッシュ
 /vendor/*
