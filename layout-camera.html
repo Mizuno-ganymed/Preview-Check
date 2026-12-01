@@ -120,7 +120,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <h2>checkEditor に戻す</h2>
       <p class="src-info" id="srcInfo"></p>
       <div class="row"><label for="backTrack">タイムライン</label><select id="backTrack" style="grid-column:2/4"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select></div>
-      <div class="row"><label for="backDur">長さ（秒）</label><input type="number" id="backDur" min="0.04" step="0.1" value="2" style="grid-column:2/4"></div>
+      <div class="row"><label for="backDur">長さ（コマ）</label><input type="number" id="backDur" min="1" step="1" value="48" style="grid-column:2/4"></div>
       <label class="chk"><input type="checkbox" id="backHalf" checked> 不透明度 50% にして重ねる</label>
       <div class="row"><label for="aiProvider">修正案の作り方</label><select id="aiProvider" style="grid-column:2/4"></select></div>
       <button class="btn" id="aiSettingsBtn" type="button" style="width:100%;margin:4px 0 8px" hidden>外部 AI の設定…</button>
@@ -891,17 +891,18 @@ async function openFromHost(canvas, info) {
   resetCam();
   $('srcInfo').textContent = `受け取ったコマ：${info.label}（全体の ${info.timeText}）`;
   $('backTrack').value = info.track || 'C';
-  $('backDur').value = info.duration;
+  $('backDur').value = Math.max(1, Math.round(info.duration * info.fps)); // コマ数
   $('backMsg').textContent = 'いまのカメラで撮った絵を、受け取ったコマと同じ位置に参考画として置きます。';
   $('backMsg').classList.remove('err');
   await runAI();
 }
-$('backTrack').addEventListener('change', () => { if (host && back) $('backDur').value = host.ClipJoiner.refDefaultDuration(back.time, $('backTrack').value).d; });
+$('backTrack').addEventListener('change', () => { if (host && back) $('backDur').value = Math.max(1, Math.round(host.ClipJoiner.refDefaultDuration(back.time, $('backTrack').value).d * back.fps)); });
 $('placeBack').addEventListener('click', async () => {
   if (!host || !back) return;
   stopAnim();
-  const D = parseFloat($('backDur').value);
-  if (!isFinite(D) || D <= 0) { $('backMsg').textContent = '長さを正しく入れてください'; $('backMsg').classList.add('err'); return; }
+  const N = Math.round(parseFloat($('backDur').value));
+  if (!isFinite(N) || N < 1) { $('backMsg').textContent = '長さ（コマ数）を正しく入れてください'; $('backMsg').classList.add('err'); return; }
+  const D = N / back.fps;
   // 撮影枠の部分を、checkEditor の出力と同じ大きさで描き出す。絵のない所（裏側の空洞など）は透明にして、元の絵が透けるようにする
   const bg = scene.background; scene.background = null; renderer.setClearColor(0x000000, 0);
   const fr = renderFrame(back.outW);
