@@ -653,6 +653,7 @@
           drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV);
         }
         if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p));
+        if (ov.frameNo && job.frameText && p) { const ft = job.frameText(p, t); if (ft) drawFrameNo(g, W, H, ft); }
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
         venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
         vf.close();
@@ -723,6 +724,17 @@
     g.textBaseline = 'middle';
     g.fillText(text, x + gm.bw / 2, y + gm.bh / 2 + gm.fs * 0.04);
     g.restore();
+  }
+  // 左下：クリップのフレーム番号（右上の倍率表示と同じ見た目で、少し小さく）
+  function drawFrameNo(g, W, H, text) {
+    const fs = Math.max(11, Math.round(H * 0.04));
+    const m = Math.round(Math.min(W, H) * 0.03);
+    g.save();
+    g.font = `700 ${fs}px ${FONT}`;
+    const pad = fs * 0.45;
+    const bw = Math.ceil(g.measureText(text).width + pad * 2), bh = Math.ceil(fs + pad * 1.2);
+    g.restore();
+    drawBadgeAt(g, m, H - m - bh, { bw, bh, fs }, text);
   }
   function drawBadge(g, W, H, text) {
     const gm = badgeGeom(g, W, H, text);
@@ -866,7 +878,7 @@
     g.restore();
   }
 
-  window.ClipJoinerOverlay = { drawBadge, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
+  window.ClipJoinerOverlay = { drawBadge, drawFrameNo, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
 
   // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
   async function openFrameSource(file, startTime) {
@@ -938,5 +950,11 @@
     return true;
   }
 
-  window.ClipJoinerOffline = { supported, render, openFrameSource, drawSourceFrame, keyframeImages, _internal: { demux, timeStretch } };
+  // 動画ファイルの各フレームの表示時刻（秒、小さい順）。フレーム番号の表示に使う
+  async function frameTimes(file) {
+    const d = await demux(file);
+    const ts = Float64Array.from(d.samples.map((s) => s.ts)).sort();
+    return ts;
+  }
+  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, drawSourceFrame, keyframeImages, _internal: { demux, timeStretch } };
 })();

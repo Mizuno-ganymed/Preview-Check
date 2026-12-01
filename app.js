@@ -148,6 +148,7 @@
     fit: 'contain', fps: 30,
     noAudio: false,            // 完成動画から音声をすべて削除
     badge: true,               // 右上に伸縮率を表示
+    frameNo: true,             // 左下にクリップのフレーム番号を表示
     pip: false,                // 左上に元のソース動画（最初は非表示）
     pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
     pipTrack: 'orig',          // 左上に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
@@ -723,6 +724,53 @@
       const t = currentBadgeText();
       if (t) O.drawBadge(sctx, W, H, t);
     }
+    if (settings.frameNo) {
+      const t = currentFrameText();
+      if (t) O.drawFrameNo(sctx, W, H, t);
+    }
+  }
+  // ====================================================================
+  // クリップのフレーム番号（左下）
+  //   動画：ファイルの各フレームの時刻（frameTimes）から、いま映っているのが何コマ目かを出す（ソースの fps のまま正確）
+  //   PNG 連番：何枚目か。ファイル名の番号が違うときは、それも出す
+  // ====================================================================
+  async function loadFrameTimes(c) {
+    if (c.seq || c.frameTimes || !window.ClipJoinerOffline || !window.ClipJoinerOffline.frameTimes) return;
+    try { c.frameTimes = await window.ClipJoinerOffline.frameTimes(c.file); }
+    catch { c.frameTimes = null; c.frameTimesFailed = true; }
+  }
+  function frameLabel(c, srcT) {
+    if (!c || c.gap) return null;
+    if (c.still) return '静止画';
+    let name = c.name.replace(/\.[^.]+$/, '').replace(/[_\-. ]*#+$/, '');
+    if (name.length > 24) name = name.slice(0, 23) + '…';
+    if (c.seq) {
+      const S = window.ImageSequence;
+      const i = S.frameIndex(c.seq, srcT), n = c.seq.files.length;
+      const num = c.seq.nums ? c.seq.nums[i] : null;
+      const file = num != null && num !== i + 1 ? `（#${String(num).padStart(c.seq.digits, '0')}）` : '';
+      return `${name}  ${i + 1} / ${n}${file}`;
+    }
+    const ft = c.frameTimes;
+    if (ft && ft.length) {
+      // srcT 以前で最も新しいフレーム（書き出しと同じ選び方）
+      let lo = 0, hi = ft.length;
+      const t = srcT + 0.0005;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (ft[m] <= t) lo = m + 1; else hi = m; }
+      return `${name}  ${Math.max(1, lo)} / ${ft.length}`;
+    }
+    if (!c.frameTimesFailed) return null; // 調べている途中
+    // フレームの時刻が分からない形式：出力の fps で数える
+    const fps = settings.fps;
+    return `${name}  ${Math.floor(srcT * fps + 1e-3) + 1} / ${Math.round(c.duration * fps)}（${fps}fps 換算）`;
+  }
+  function currentFrameText() {
+    if (state.mode === 'program') {
+      const p = pieces[state.pieceIdx];
+      return p ? frameLabel(p.clip, srcTimeInPiece(p, state.progT)) : null;
+    }
+    const c = selectedClip();
+    return c && c.ready ? frameLabel(c, vTime(c.video)) : null;
   }
 
   // ====================================================================
@@ -1371,6 +1419,7 @@
         applyOutputSize();
         refreshAll();
         makeThumbs(c);
+        loadFrameTimes(c);
         preloadPips();
         if (wantPlay && c.ready && (state.mode === 'program' || c.id === state.selectedId)) { state.pendingPlay = false; play(); }
         else if (wantPlay && !(c.failed && c.id === state.selectedId)) state.pendingPlay = true;
@@ -1759,6 +1808,7 @@
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       tf: { ...src.tf }, tfKeys: src.tfKeys.map((k) => ({ ...k, id: uid() })),
+      frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed,
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
@@ -3351,11 +3401,12 @@
         totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
         bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
         overlay: {
-          badge: settings.badge, pip: settings.pip, pipScale: settings.pipScale,
+          badge: settings.badge, frameNo: settings.frameNo, pip: settings.pip, pipScale: settings.pipScale,
           pipCaption: pipTrackId() ? `タイムライン ${pipTrackId()}` : '元の速さ',
           pipPieces: pipTrackId() ? trackById(pipTrackId()).pieces.slice() : null, // 小窓にタイムラインを出すとき
         },
         badgeText: badgeTextForPiece,
+        frameText: (p, t) => frameLabel(p.clip, srcTimeInPiece(p, t)),
         tfAt: tfForDraw,
       }, ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
@@ -4012,7 +4063,7 @@
   }));
   function setOverlay(key, on) {
     settings[key] = on;
-    $(key === 'badge' ? '#ovBadge' : '#ovPip').checked = on;
+    $({ badge: '#ovBadge', pip: '#ovPip', frameNo: '#ovFrame' }[key]).checked = on;
     const mirror = document.querySelector(`[data-ov="${key}"]`);
     if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
@@ -4020,6 +4071,7 @@
     if (activeVideo) drawFrame(activeVideo);
   }
   $('#ovBadge').addEventListener('change', (e) => setOverlay('badge', e.target.checked));
+  $('#ovFrame').addEventListener('change', (e) => setOverlay('frameNo', e.target.checked));
   $('#ovPip').addEventListener('change', (e) => setOverlay('pip', e.target.checked));
   $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
   // 元動画の大きさ：構図ガイドタブと、ツールバーの「元動画」の隣の両方から選べる
@@ -4585,7 +4637,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
