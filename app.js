@@ -1246,6 +1246,44 @@
     }
   }
 
+  /*
+   * コマ送り（dir = +1 / -1）
+   *   ソース表示：そのクリップの実際の次・前のコマへ（動画はファイルのフレームの時刻、PNG 連番は1枚ずつ）。
+   *              出力の fps とは関係なく、60fps の素材でも1コマずつ、24fps でも止まらずに進む
+   *   全体表示  ：完成動画の1コマ（出力の fps）ずつ。早送りの区間では元のコマが飛ぶのが正しい動き
+   */
+  function stepFrame(dir) {
+    if (state.exporting && state.exporting.offline) return;
+    const fps = settings.fps;
+    if (state.mode !== 'source') {
+      // 出力のコマの区切りにそろえてから進む（端数がたまって進まない・飛ぶのを防ぐ）
+      const f = Math.round(state.progT * fps);
+      step((f + dir) / fps - state.progT);
+      return;
+    }
+    const c = selectedClip();
+    if (!c || !c.ready) return;
+    stop();
+    const t = vTime(c.video);
+    let target;
+    if (c.seq) {
+      const S = window.ImageSequence;
+      const j = clamp(S.frameIndex(c.seq, t) + dir, 0, c.seq.files.length - 1);
+      target = j / c.seq.fps;
+    } else if (c.frameTimes && c.frameTimes.length) {
+      const ft = c.frameTimes;
+      let lo = 0, hi = ft.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (ft[m] <= t + 0.0005) lo = m + 1; else hi = m; }
+      const j = clamp(lo - 1 + dir, 0, ft.length - 1);
+      // そのコマの表示時刻のわずか後（次のコマより前）にシークする
+      const next = j + 1 < ft.length ? ft[j + 1] : ft[j] + 1 / fps;
+      target = Math.min(ft[j] + 0.0005, (ft[j] + next) / 2);
+    } else {
+      target = t + dir / fps; // フレームの時刻が分からない形式は、出力の fps で
+    }
+    seekSource(target);
+  }
+
   // メインループ
   function loop(now) {
     if (state.mode === 'program') {
@@ -3933,8 +3971,8 @@
   $('#modeSource').addEventListener('click', () => setMode('source'));
   $('#modeProgram').addEventListener('click', () => setMode('program'));
   $('#playBtn').addEventListener('click', togglePlay);
-  $('#stepBackBtn').addEventListener('click', () => step(-1 / settings.fps));
-  $('#stepFwdBtn').addEventListener('click', () => step(1 / settings.fps));
+  $('#stepBackBtn').addEventListener('click', () => stepFrame(-1));
+  $('#stepFwdBtn').addEventListener('click', () => stepFrame(1));
   $('#toStartBtn').addEventListener('click', () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
   $('#toEndBtn').addEventListener('click', () => { stop(); if (state.mode === 'program') seekProgram(totalDur); else { const c = selectedClip(); if (c) seekSource(c.out); } });
   $('#setInBtn').addEventListener('click', cmdSetIn);
@@ -4581,8 +4619,8 @@
     }
     switch (k) {
       case ' ': e.preventDefault(); togglePlay(); break;
-      case 'ArrowLeft': e.preventDefault(); step(e.shiftKey ? -1 : -1 / fps); break;
-      case 'ArrowRight': e.preventDefault(); step(e.shiftKey ? 1 : 1 / fps); break;
+      case 'ArrowLeft': e.preventDefault(); if (e.shiftKey) step(-1); else stepFrame(-1); break;
+      case 'ArrowRight': e.preventDefault(); if (e.shiftKey) step(1); else stepFrame(1); break;
       case 'ArrowUp': case 'ArrowDown': {
         e.preventDefault();
         const i = clips.findIndex((c) => c.id === state.selectedId);
@@ -4626,11 +4664,11 @@
     let d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX; // Shift+ホイールは横方向になるブラウザがある
     if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 800;
     if (!d) return;
-    const amount = e.shiftKey ? 1 : 1 / settings.fps;
-    if (Math.abs(d) >= WHEEL_STEP) { wheelAcc = 0; step(Math.sign(d) * amount); return; }
+    const move = (s) => (e.shiftKey ? step(s) : stepFrame(s)); // Shift は1秒、ふだんは1コマ
+    if (Math.abs(d) >= WHEEL_STEP) { wheelAcc = 0; move(Math.sign(d)); return; }
     if (Math.sign(d) !== Math.sign(wheelAcc)) wheelAcc = 0;
     wheelAcc += d;
-    if (Math.abs(wheelAcc) >= WHEEL_STEP) { step(Math.sign(wheelAcc) * amount); wheelAcc = 0; }
+    if (Math.abs(wheelAcc) >= WHEEL_STEP) { move(Math.sign(wheelAcc)); wheelAcc = 0; }
   }
   for (const target of [stage, srcTl, progTl]) target.addEventListener('wheel', onWheelStep, { passive: false });
 
