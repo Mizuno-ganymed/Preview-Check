@@ -44,6 +44,8 @@
         id: seqId++,
         name,
         files: g.items.map((x) => x.file),
+        nums: g.digits ? g.items.map((x) => x.num) : null, // ファイル名の番号（フレーム番号の表示用）
+        digits: g.digits,
         first, last,
         missing: g.digits ? Math.max(0, last - first + 1 - g.items.length) : 0,
         size: g.items.reduce((s, x) => s + x.file.size, 0),

@@ -59,6 +59,7 @@
       <div class="mode-info" id="modeInfo"></div>
       <div class="overlay-toggles">
         <label class="chk" title="右上に、いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> クリップ尺の倍率表示</label>
+        <label class="chk" title="左下に、いま映っているクリップのフレーム番号（そのクリップの何コマ目か / 全コマ数）を表示します"><input type="checkbox" id="ovFrame" checked> フレーム番号</label>
         <label class="chk" title="左上に小さく重ねます（全体表示のとき）。中身は隣で選べます：元の速さの元動画、またはタイムライン A / B / C"><input type="checkbox" id="ovPip"> 元動画</label>
         <select id="pipTrackBar" title="左上に表示するもの：元の速さの元動画、またはタイムライン A / B / C（伸縮・静止・動きを入れた状態）" hidden>
           <option value="orig">元の速さ</option>
@@ -401,6 +402,7 @@
     <h4>重ねて表示</h4>
 
         <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上にクリップ尺の倍率表示（尺0.5倍 など）</label>
+        <label class="chk"><input type="checkbox" data-ov="frameNo" checked> 左下にクリップのフレーム番号（48 / 240 など）</label>
         <label class="chk"><input type="checkbox" data-ov="pip"> 左上に元動画（小窓）</label>
         <div class="row indent">
           <span class="lbl">表示するもの</span>
@@ -421,7 +423,7 @@
         </div>
         <p class="note">「元の速さ」は、全体表示のときに編集中のトラックの同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。「タイムライン A / B / C」は、そのタイムラインを伸縮・静止・動き・反転を入れたとおりに表示します（メインの画面で非表示にしたタイムラインも表示できます）。チェックがオンのときは、書き出した動画にも入ります。</p>
       
-    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「元動画」のチェックと連動しています。</p>
+    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「フレーム番号」「元動画」のチェックと連動しています。</p>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
