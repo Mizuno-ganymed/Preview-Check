@@ -44,6 +44,7 @@
     </div>
     <div class="track-tabs" id="trackTabs" role="tablist" aria-label="トラック"></div>
     <ol id="clipList" class="clip-list"></ol>
+    <div class="mobile-clip-acts" id="mobileClipActs"></div>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
     </div>
@@ -133,9 +134,9 @@
         </button>
       </div>
       <div class="tp-right">
-        <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
-        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
-        <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
+        <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>
+        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
+        <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out <span class="kbd-hint">[o]</span></button>
       </div>
     </div>
   </section>
@@ -396,6 +397,10 @@
       </div>
     </div>
   </section>
+  <!-- スマホ・タブレット用：ふだんは隠している設定（右のパネル）を開く -->
+  <div class="mobile-more">
+    <button class="btn block" id="detailToggle" aria-expanded="false">詳細設定を開く（書き出し・構図ガイドなど）</button>
+  </div>
 </main>
 
 <dialog id="prefsDialog" class="prefs">
@@ -403,6 +408,18 @@
     <h3>環境設定</h3>
     <form method="dialog"><button class="btn small" value="close">閉じる</button></form>
   </div>
+  <section class="prefs-sec">
+    <h4>画面の種類</h4>
+    <div class="row">
+      <span class="lbl">画面</span>
+      <select id="uiMode">
+        <option value="auto">自動（スマホ・タブレットはスマホ用）</option>
+        <option value="pc">パソコン用（すべての機能）</option>
+        <option value="mobile">スマホ用（確認に絞った画面）</option>
+      </select>
+    </div>
+    <p class="note">スマホ用は、再生・コマ送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・動き・マスクなどは隠します（「詳細設定を開く」から、書き出しや構図ガイドは使えます）。</p>
+  </section>
   <section class="prefs-sec">
     <h4>重ねて表示</h4>
 

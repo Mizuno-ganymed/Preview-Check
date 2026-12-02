@@ -557,3 +557,100 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .clip-item { min-height: 68px; }
 .clip-item .acts button.on { background: #2b4f99; border-color: #6ea0ff; color: #fff; }
 .clip-item .badge-flip { display: inline-block; font-size: 11px; line-height: 14px; margin-left: 4px; padding: 0 4px; border-radius: 4px; border: 1px solid #6ea0ff; color: #9cc0ff; vertical-align: 1px; }
+
+
+/* =====================================================================
+   スマホ・タブレット用の画面（body.mobile。app.js の applyUiMode が付ける）
+   確認に絞る：再生・コマ送り・重ねて見る（表示と不透明度）・イン点／アウト点。
+   鉛筆・キー・伸縮・動き・マスクなどは隠す。書き出しや構図ガイドは「詳細設定を開く」から。
+   ===================================================================== */
+.mobile-more, .mobile-clip-acts { display: none; }
+body.mobile { overflow: auto; font-size: 15px; }
+body.mobile .layout {
+  flex: none; display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  grid-template-areas: "center" "clips" "tl" "more" "inspector";
+}
+/* 上のバー：名前と環境設定だけ */
+body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
+body.mobile .brand { flex-wrap: nowrap; gap: 8px; min-width: 0; }
+body.mobile .topbar .btn { min-height: 36px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+body.mobile .brand .sub, body.mobile #installAppBtn { display: none; }
+/* ボタンは指で押しやすい大きさに */
+body.mobile .btn { min-height: 40px; padding: 6px 14px; }
+body.mobile .btn.small { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+body.mobile select { min-height: 36px; font-size: 15px; }
+
+/* プレビュー：縦持ちでは上に固定して、下だけスクロールする */
+body.mobile .center { background: var(--bg); border-bottom: 1px solid var(--line); }
+@media (min-height: 620px) {
+  body.mobile:not(.fit-view) .center { position: sticky; top: 0; z-index: 30; }
+}
+body.mobile .stage { flex: none; width: 100%; aspect-ratio: var(--ar, 16 / 9); max-height: 44vh; min-height: 0; margin: 0; border-radius: 0; }
+body.mobile.fit-view .stage { flex: 1; aspect-ratio: auto; max-height: none; }
+/* 画面の上のバー：ソース／全体の切り替えだけ */
+body.mobile .mode-bar { justify-content: center; padding: 8px 12px; }
+body.mobile .mode-info, body.mobile .overlay-toggles, body.mobile .pencil-bar, body.mobile .tf-bar { display: none; }
+body.mobile .mode-bar .seg-toggle button { min-height: 36px; padding: 6px 22px; font-size: 14px; }
+/* 再生まわり：コマ数、再生ボタン、イン点／アウト点の3段 */
+body.mobile .transport { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 12px 10px; }
+body.mobile .tp-left { display: flex; justify-content: center; }
+body.mobile .guides-chk, body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
+body.mobile .timecode { font-size: 12px; color: var(--muted); text-align: center; }
+body.mobile .timecode #tcFrames { display: inline; margin-left: 12px; font-size: 15px; font-weight: 600; }
+body.mobile .tp-center { justify-content: center; gap: 8px; }
+body.mobile .tp-center .btn.icon { width: 50px; min-height: 46px; font-size: 16px; }
+body.mobile .tp-center .btn.play { width: 68px; font-size: 20px; }
+body.mobile .tp-right { display: flex; justify-content: center; gap: 10px; }
+body.mobile .tp-right .btn { flex: 1; max-width: 220px; min-height: 44px; font-size: 15px; font-weight: 600; }
+/* 画面にフィット中は、再生ボタンだけの1段にする */
+body.mobile.fit-view .transport { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 16px; }
+body.mobile.fit-view .tp-right { display: none; }
+/* 横向きのスマホ：高さが足りないので、操作ボタンを 1 段にまとめる */
+@media (max-height: 520px) and (orientation: landscape) {
+  body.mobile:not(.fit-view) .stage { max-height: 56vh; }
+  body.mobile .mode-bar { padding: 4px 12px; }
+  body.mobile .transport { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; padding: 6px 12px; }
+  body.mobile .tp-right .btn { flex: none; min-width: 84px; }
+}
+
+/* クリップ：タイムラインの切り替えと追加、横に並べた一覧 */
+body.mobile .clips-panel { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+body.mobile .clips-panel .panel-title { position: static; padding: 10px 12px 8px; }
+body.mobile #seqDirInput, body.mobile label:has(#seqDirInput) { display: none; }
+body.mobile .track-tabs { padding: 0 12px 8px; gap: 8px; }
+body.mobile .track-tabs button { height: 40px; font-size: 15px; }
+body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; scroll-snap-type: x proximity; }
+body.mobile .clip-item { flex: 0 0 204px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
+body.mobile .clip-item .dur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.mobile .clip-item .acts { display: none !important; }
+body.mobile .clip-item .badge-audio { display: none; }
+body.mobile .empty-hint { margin: 0 12px 12px; padding: 18px 10px; }
+/* 選んだクリップの操作（順番と削除だけ） */
+body.mobile .mobile-clip-acts { display: flex; align-items: center; gap: 8px; padding: 0 12px 12px; }
+body.mobile .mobile-clip-acts:empty { display: none; }
+body.mobile .mobile-clip-acts .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
+
+/* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
+body.mobile .timelines { padding: 8px 12px 12px; }
+body.mobile .tl-legend, body.mobile #speedLane, body.mobile #keyLayer { display: none; }
+body.mobile .piece .grip, body.mobile .tfk, body.mobile .pc-acts, body.mobile .piece .sp { display: none !important; }
+body.mobile .tl-head { font-size: 13px; }
+body.mobile #rulerUnit button { min-height: 30px; padding: 2px 12px; }
+body.mobile .handle { width: 26px; margin-left: -6px; } /* イン点・アウト点のつまみを、指でつかみやすく */
+/* タイムラインの設定：名前・表示・不透明度だけ */
+body.mobile .lane-heads { flex-basis: 112px; min-width: 0; }
+body.mobile .lh-row input[type=range] { width: 0; }
+body.mobile #progTlInfo { display: none; }
+body.mobile .lh-audio, body.mobile .lh-mask, body.mobile .lh-up, body.mobile .lh-down, body.mobile .lh-label { display: none; }
+body.mobile .lh-btn { height: 26px; min-width: 34px; font-size: 13px; }
+body.mobile .lh-op { width: 34px; }
+
+/* 詳細設定（右のパネル）は、開いたときだけ */
+body.mobile .mobile-more { display: block; grid-area: more; padding: 4px 12px 16px; }
+body.mobile .inspector { display: none; border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
+body.mobile.show-detail .inspector { display: block; }
+body.mobile .tabs { position: static; }
+body.mobile .tabs button { min-height: 44px; font-size: 14px; }

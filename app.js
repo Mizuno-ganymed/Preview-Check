@@ -478,6 +478,7 @@
       syncAnnoSize();
     }
     $('#resLabel').textContent = `${w} × ${h}`;
+    stage.style.setProperty('--ar', `${w} / ${h}`);
     layoutStage();
   }
   function layoutStage() {
@@ -2066,6 +2067,22 @@
       });
       clipListEl.append(li);
     });
+    renderMobileClipActs();
+  }
+  // スマホ用：選んだクリップの順番と削除（一覧のボタンは、マウスを乗せないと出ないため）
+  function renderMobileClipActs() {
+    const box = $('#mobileClipActs');
+    box.innerHTML = '';
+    const c = selectedClip();
+    if (!c) return;
+    const i = clips.indexOf(c);
+    const B = (text, title, fn, disabled) => { const b = el('button', { class: 'btn small', title, disabled: !!disabled }, text); onTap(b, () => { if (!blockedWhileRec()) fn(b); }); return b; };
+    box.append(
+      el('span', { class: 'name' }, `${i + 1}. ${c.name}`),
+      B('←', '前へ', (b) => moveClip(c.id, i - 1, b), i === 0),
+      B('→', '後ろへ', (b) => moveClip(c.id, i + 2, b), i === clips.length - 1),
+      B('✕ 削除', 'このクリップを削除', (b) => removeClip(c.id, b)),
+    );
   }
 
   // ====================================================================
@@ -2966,15 +2983,15 @@
       box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off') },
         el('div', { class: 'lh-row' },
           btn('lh-name', `トラック ${id}（押すと、クリップ一覧・クリップタブがこのトラックになります）`, id, () => setActiveTrack(id)),
-          btn(tr.visible ? 'on' : '', tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
-          btn(tr.muted ? 'audio-off' : '', tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
-          btn(tr.mask.on && hasMask ? 'on' : '', hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
+          btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
+          btn('lh-audio' + (tr.muted ? ' audio-off' : ''), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
+          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
             if (!hasMask) { setActiveTrack(id); setMaskTool(true); return; }
             if (blockedWhileRec()) return;
             commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
           }),
-          btn('', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
-          btn('', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0)),
+          btn('lh-up', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
+          btn('lh-down', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0)),
         el('div', { class: 'lh-row' }, el('span', { class: 'lh-label' }, '不透明度'), op, opLabel),
       ));
     });
@@ -4216,7 +4233,7 @@
    *           あるため（画面の中身が変わったと見なしたとき）、click を待たない。touchend で preventDefault するので、
    *           そのあとの click は出ず、二重には動かない。
    */
-  function onTap(elm, fn) {
+  function onTap(elm, fn) { // 関数宣言なので、上の描画の関数からも使える
     elm.addEventListener('click', (e) => fn(e));
     let start = null;
     elm.addEventListener('touchstart', (e) => {
@@ -4245,7 +4262,7 @@
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? '元の画面に戻す (f / Esc)' : '再生画面を画面いっぱいに表示 (f)';
     layoutStage();
-    if (on) toast('再生画面を広げました（もう一度押すか、Esc で戻ります）');
+    if (on) toast(document.body.classList.contains('mobile') ? '再生画面を広げました（もう一度押すと戻ります）' : '再生画面を広げました（もう一度押すか、Esc で戻ります）');
   }
   const fitViewOn = () => document.body.classList.contains('fit-view');
   onTap($('#fitBtn'), () => setFitView(!fitViewOn()));
@@ -4395,6 +4412,47 @@
     if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
     if (activeVideo) drawFrame(activeVideo);
   }
+  /*
+   * 画面の種類：パソコン用 / スマホ・タブレット用（body.mobile）
+   *   自動のときは、指で操作する端末（pointer: coarse）か、とても狭いウインドウならスマホ用。
+   *   スマホ用の見た目は style.css の末尾。機能は同じで、確認に使わない部品を隠している。
+   */
+  const UI_KEY = 'checkEditor.uiMode';
+  const coarseMq = window.matchMedia('(pointer: coarse)');
+  // スマホ・タブレットかどうかは機器で決める（窓の幅では切り替えない。iPad は Mac と名乗るので、タッチの点数で見分ける）
+  const touchDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function uiPref() { try { const v = localStorage.getItem(UI_KEY); return v === 'pc' || v === 'mobile' ? v : 'auto'; } catch { return 'auto'; } }
+  function applyUiMode() {
+    const pref = uiPref();
+    const mobile = pref === 'mobile' || (pref === 'auto' && (touchDevice || coarseMq.matches));
+    $('#uiMode').value = pref;
+    if (document.body.classList.contains('mobile') === mobile) return;
+    document.body.classList.toggle('mobile', mobile);
+    if (mobile) {
+      // 隠す道具は終了しておく
+      if (anno.on) setPencil(false);
+      if (tfTool.on) setTfTool(false, true);
+      if (maskTool.on) setMaskTool(false, true);
+    } else setDetail(false);
+    layoutStage();
+    renderProgramTimeline();
+  }
+  function setDetail(open) {
+    document.body.classList.toggle('show-detail', open);
+    const b = $('#detailToggle');
+    b.setAttribute('aria-expanded', String(open));
+    b.textContent = open ? '詳細設定を閉じる' : '詳細設定を開く（書き出し・構図ガイドなど）';
+    if (open) requestAnimationFrame(() => $('.inspector').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+  $('#detailToggle').addEventListener('click', () => setDetail(!document.body.classList.contains('show-detail')));
+  $('#uiMode').addEventListener('change', (e) => {
+    try { localStorage.setItem(UI_KEY, e.target.value); } catch { /* 覚えられない環境 */ }
+    applyUiMode();
+    toast(document.body.classList.contains('mobile') ? 'スマホ用の画面にしました' : 'パソコン用の画面にしました');
+  });
+  if (coarseMq.addEventListener) coarseMq.addEventListener('change', applyUiMode);
+  applyUiMode();
+
   // 全体タイムラインの目盛り（コマ / 秒）
   function setRulerUnit(u) {
     settings.rulerUnit = u;
@@ -4973,7 +5031,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
