@@ -478,6 +478,7 @@
       syncAnnoSize();
     }
     $('#resLabel').textContent = `${w} × ${h}`;
+    stage.style.setProperty('--ar', `${w} / ${h}`);
     layoutStage();
   }
   function layoutStage() {
@@ -2011,7 +2012,9 @@
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.memo ? `${c.name}\n${c.memo}` : c.name }, c.name),
           el('div', { class: 'dur' },
-            c.ready ? `${clipOutFrames(c)}コマ・${fmt(od)}` : c.failed ? '読み込めません' : '読み込み中…',
+            c.ready ? `${clipOutFrames(c)}コマ` : c.failed ? '読み込めません' : '読み込み中…',
+            c.ready ? el('span', { class: 'dur-time' }, `・${fmt(od)}`) : null,
+            fpsBadge(c),
             audioBadge(c),
             c.gap ? el('span', { class: 'badge-seq gap', title: '透明のすき間（参考画の前をうめるもの）' }, '空白')
               : c.still ? el('span', { class: 'badge-seq still', title: '静止画（参考画）' }, '静止画')
@@ -2066,6 +2069,28 @@
       });
       clipListEl.append(li);
     });
+    renderMobileClipActs();
+  }
+  // スマホ用：選んだクリップの順番と削除（一覧のボタンは、マウスを乗せないと出ないため）
+  // クリップの元のフレームレート（連番は「連番 24fps」の印があるので出さない。静止画・空白にはフレームレートがない）
+  function fpsBadge(c) {
+    if (!c.ready || c.seq || c.still || c.gap) return null;
+    const f = srcFps(c);
+    return f ? el('span', { class: 'badge-fps', title: `元の動画のフレームレート：${f}fps` + (Math.abs(f - settings.fps) > 0.01 ? `（完成動画は ${settings.fps}fps）` : '') }, `${f}fps`) : null;
+  }
+  function renderMobileClipActs() {
+    const box = $('#mobileClipActs');
+    box.innerHTML = '';
+    const c = selectedClip();
+    if (!c) return;
+    const i = clips.indexOf(c);
+    const B = (text, title, fn, disabled) => { const b = el('button', { class: 'btn small', title, disabled: !!disabled }, text); onTap(b, () => { if (!blockedWhileRec()) fn(b); }); return b; };
+    box.append(
+      el('span', { class: 'name' }, `${i + 1}. ${c.name}`, fpsBadge(c)),
+      B('←', '前へ', (b) => moveClip(c.id, i - 1, b), i === 0),
+      B('→', '後ろへ', (b) => moveClip(c.id, i + 2, b), i === clips.length - 1),
+      B('✕ 削除', 'このクリップを削除', (b) => removeClip(c.id, b)),
+    );
   }
 
   // ====================================================================
@@ -2655,7 +2680,7 @@
       return;
     }
     const d = c.duration;
-    $('#srcTlInfo').textContent = `${c.name}  ｜  使用 ${nearestBound(c, c.in) + 1}〜${nearestBound(c, c.out)} コマ目（${nearestBound(c, c.out) - nearestBound(c, c.in)} コマ）`;
+    $('#srcTlInfo').textContent = `${c.name}  ｜  ${srcFps(c) && !c.still && !c.gap ? `${srcFps(c)}fps  ｜  ` : ''}使用 ${nearestBound(c, c.in) + 1}〜${nearestBound(c, c.out)} コマ目（${nearestBound(c, c.out) - nearestBound(c, c.in)} コマ）`;
     // コマの枠は先に全部作り、サムネイルはできたものから入れる（showFilmThumb）
     const filled = c.thumbs.filter(Boolean).length;
     if (film.dataset.clip !== String(c.id) || film.childElementCount !== THUMB_N || film.dataset.filled !== String(filled)) {
@@ -2966,15 +2991,15 @@
       box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off') },
         el('div', { class: 'lh-row' },
           btn('lh-name', `トラック ${id}（押すと、クリップ一覧・クリップタブがこのトラックになります）`, id, () => setActiveTrack(id)),
-          btn(tr.visible ? 'on' : '', tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
-          btn(tr.muted ? 'audio-off' : '', tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
-          btn(tr.mask.on && hasMask ? 'on' : '', hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
+          btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
+          btn('lh-audio' + (tr.muted ? ' audio-off' : ''), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
+          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
             if (!hasMask) { setActiveTrack(id); setMaskTool(true); return; }
             if (blockedWhileRec()) return;
             commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
           }),
-          btn('', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
-          btn('', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0)),
+          btn('lh-up', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
+          btn('lh-down', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0)),
         el('div', { class: 'lh-row' }, el('span', { class: 'lh-label' }, '不透明度'), op, opLabel),
       ));
     });
@@ -3135,9 +3160,10 @@
     }, () => { if (moved) tfChanged(); });
   }
 
-  // プレビュー画面を左ボタンで左右にドラッグ：0.5秒単位でスクラブ
-  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 0.5 秒進む（右）/ 戻る（左）
-  const STAGE_SCRUB_STEP = 0.5;
+  // プレビュー画面を左ボタン（指）で左右にドラッグ：5 コマ単位でスクラブ（1 コマずつはコマ送りボタンで）
+  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに STAGE_SCRUB_FRAMES コマ進む（右）/ 戻る（左）
+  //   ソース表示：そのクリップの実際のコマ（コマ送りと同じ数え方）。全体表示：完成動画のコマ（出力の fps）
+  const STAGE_SCRUB_FRAMES = 5;
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && keyPick.clip) { e.preventDefault(); pickKeyColor(e); return; }
@@ -3145,15 +3171,15 @@
     if (e.button === 0 && tfTool.on && !liveRec()) { startTfDrag(e); return; }
     if (e.button === 0 && maskTool.on && !liveRec()) { startMaskDraw(e); return; }
     if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
-    let base;
+    let base; // 押したときのコマ番号（0 から）
     if (state.mode === 'source') {
       const c = selectedClip();
       if (!c || !c.ready) return;
-      base = vTime(c.video);
+      base = srcFrameAt(c, vTime(c.video));
     } else {
       buildPieces();
       if (!totalDur) return;
-      base = state.progT;
+      base = Math.round(state.progT * settings.fps);
     }
     stop();
     const x0 = e.clientX;
@@ -3163,19 +3189,22 @@
       const steps = Math.trunc((ev.clientX - x0) / STAGE_SCRUB_PX);
       if (steps === last) return;
       last = steps;
-      let t;
+      let f, n;
       if (state.mode === 'source') {
         const c = selectedClip();
-        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, c.duration);
-        seekSource(t);
+        const b = srcBounds(c);
+        n = b.length - 1;
+        f = clamp(base + steps * STAGE_SCRUB_FRAMES, 0, n - 1);
+        seekSource(b[f]);
       } else {
-        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, totalDur);
-        seekProgram(t);
+        n = Math.max(1, Math.round(totalDur * settings.fps));
+        f = clamp(base + steps * STAGE_SCRUB_FRAMES, 0, n - 1);
+        seekProgram(f / settings.fps);
         const p = pieces[state.pieceIdx];
         if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
       }
-      const d = steps * STAGE_SCRUB_STEP;
-      showTip(ev.clientX, ev.clientY, `${fmt(t)}（${d > 0 ? '+' : ''}${d.toFixed(1)}秒）`);
+      const d = f - base;
+      showTip(ev.clientX, ev.clientY, `${f + 1} / ${n} コマ（${d > 0 ? '+' : ''}${d} コマ）`);
     }, () => stage.classList.remove('scrubbing'));
   });
 
@@ -4216,7 +4245,7 @@
    *           あるため（画面の中身が変わったと見なしたとき）、click を待たない。touchend で preventDefault するので、
    *           そのあとの click は出ず、二重には動かない。
    */
-  function onTap(elm, fn) {
+  function onTap(elm, fn) { // 関数宣言なので、上の描画の関数からも使える
     elm.addEventListener('click', (e) => fn(e));
     let start = null;
     elm.addEventListener('touchstart', (e) => {
@@ -4245,12 +4274,46 @@
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? '元の画面に戻す (f / Esc)' : '再生画面を画面いっぱいに表示 (f)';
     layoutStage();
-    if (on) toast('再生画面を広げました（もう一度押すか、Esc で戻ります）');
+    if (on) toast(document.body.classList.contains('mobile') ? '再生画面を広げました（もう一度押すと戻ります）' : '再生画面を広げました（もう一度押すか、Esc で戻ります）');
   }
   const fitViewOn = () => document.body.classList.contains('fit-view');
   onTap($('#fitBtn'), () => setFitView(!fitViewOn()));
-  onTap($('#stepBackBtn'), () => stepFrame(-1));
-  onTap($('#stepFwdBtn'), () => stepFrame(1));
+  /*
+   * 押し続けると繰り返すボタン（コマ送り）
+   *   押した時に 1 回。そのまま HOLD_DELAY ミリ秒押し続けると、HOLD_EVERY ミリ秒ごとに繰り返す。離すと止まる。
+   *   押した時点で動かすので、click は使わない（キーボードの Enter / Space で押したときだけ click で 1 回）
+   */
+  const HOLD_DELAY = 400;
+  const HOLD_EVERY = 80;
+  function onHoldRepeat(elm, fn) {
+    let timer = null, pid = null;
+    const end = () => {
+      if (timer != null) { clearTimeout(timer); clearInterval(timer); timer = null; }
+      pid = null;
+      elm.classList.remove('holding');
+    };
+    elm.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || elm.disabled) return;
+      e.preventDefault();
+      end();
+      pid = e.pointerId;
+      try { elm.setPointerCapture(pid); } catch (_) { /* つかめない環境は、下の window の pointerup で止める */ }
+      elm.classList.add('holding');
+      fn();
+      timer = setTimeout(() => { timer = setInterval(() => { if (elm.disabled || !elm.isConnected) end(); else fn(); }, HOLD_EVERY); }, HOLD_DELAY);
+    });
+    const release = (e) => { if (pid != null && (e.pointerId == null || e.pointerId === pid)) end(); };
+    elm.addEventListener('pointerup', release);
+    elm.addEventListener('pointercancel', release);
+    elm.addEventListener('lostpointercapture', release);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('blur', end);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
+    elm.addEventListener('contextmenu', (e) => e.preventDefault()); // 長押しのメニューを出さない
+    elm.addEventListener('click', (e) => { if (e.detail === 0) fn(); }); // キーボードで押したとき
+  }
+  onHoldRepeat($('#stepBackBtn'), () => stepFrame(-1));
+  onHoldRepeat($('#stepFwdBtn'), () => stepFrame(1));
   onTap($('#toStartBtn'), () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
   onTap($('#toEndBtn'), () => { stop(); if (state.mode === 'program') seekProgram(totalDur); else { const c = selectedClip(); if (c && c.ready) seekSource(srcBounds(c)[nearestBound(c, c.out) - 1]); } }); // ソース表示は、使う範囲の最後のコマへ
   onTap($('#setInBtn'), cmdSetIn);
@@ -4395,6 +4458,47 @@
     if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
     if (activeVideo) drawFrame(activeVideo);
   }
+  /*
+   * 画面の種類：パソコン用 / スマホ・タブレット用（body.mobile）
+   *   自動のときは、指で操作する端末（pointer: coarse）か、とても狭いウインドウならスマホ用。
+   *   スマホ用の見た目は style.css の末尾。機能は同じで、確認に使わない部品を隠している。
+   */
+  const UI_KEY = 'checkEditor.uiMode';
+  const coarseMq = window.matchMedia('(pointer: coarse)');
+  // スマホ・タブレットかどうかは機器で決める（窓の幅では切り替えない。iPad は Mac と名乗るので、タッチの点数で見分ける）
+  const touchDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function uiPref() { try { const v = localStorage.getItem(UI_KEY); return v === 'pc' || v === 'mobile' ? v : 'auto'; } catch { return 'auto'; } }
+  function applyUiMode() {
+    const pref = uiPref();
+    const mobile = pref === 'mobile' || (pref === 'auto' && (touchDevice || coarseMq.matches));
+    $('#uiMode').value = pref;
+    if (document.body.classList.contains('mobile') === mobile) return;
+    document.body.classList.toggle('mobile', mobile);
+    if (mobile) {
+      // 隠す道具は終了しておく
+      if (anno.on) setPencil(false);
+      if (tfTool.on) setTfTool(false, true);
+      if (maskTool.on) setMaskTool(false, true);
+    } else setDetail(false);
+    layoutStage();
+    renderProgramTimeline();
+  }
+  function setDetail(open) {
+    document.body.classList.toggle('show-detail', open);
+    const b = $('#detailToggle');
+    b.setAttribute('aria-expanded', String(open));
+    b.textContent = open ? '詳細設定を閉じる' : '詳細設定を開く（書き出し・構図ガイドなど）';
+    if (open) requestAnimationFrame(() => $('.inspector').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+  $('#detailToggle').addEventListener('click', () => setDetail(!document.body.classList.contains('show-detail')));
+  $('#uiMode').addEventListener('change', (e) => {
+    try { localStorage.setItem(UI_KEY, e.target.value); } catch { /* 覚えられない環境 */ }
+    applyUiMode();
+    toast(document.body.classList.contains('mobile') ? 'スマホ用の画面にしました' : 'パソコン用の画面にしました');
+  });
+  if (coarseMq.addEventListener) coarseMq.addEventListener('change', applyUiMode);
+  applyUiMode();
+
   // 全体タイムラインの目盛り（コマ / 秒）
   function setRulerUnit(u) {
     settings.rulerUnit = u;
@@ -4973,7 +5077,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

@@ -44,6 +44,7 @@
     </div>
     <div class="track-tabs" id="trackTabs" role="tablist" aria-label="トラック"></div>
     <ol id="clipList" class="clip-list"></ol>
+    <div class="mobile-clip-acts" id="mobileClipActs"></div>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
     </div>
@@ -123,9 +124,9 @@
       </div>
       <div class="tp-center">
         <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
-        <button class="btn icon" id="stepBackBtn" title="1コマ戻る (←)。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">◀|</button>
+        <button class="btn icon" id="stepBackBtn" title="1コマ戻る (←)。押し続けると繰り返します。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">◀|</button>
         <button class="btn icon play" id="playBtn" title="再生 (Space)" aria-label="再生">▶</button>
-        <button class="btn icon" id="stepFwdBtn" title="1コマ進む (→)。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">|▶</button>
+        <button class="btn icon" id="stepFwdBtn" title="1コマ進む (→)。押し続けると繰り返します。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">|▶</button>
         <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
         <button class="btn icon" id="fitBtn" title="再生画面を画面いっぱいに表示 (f)" aria-label="再生画面を画面にフィット" aria-pressed="false">
           <svg class="fit-on" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -133,9 +134,9 @@
         </button>
       </div>
       <div class="tp-right">
-        <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In [i]</button>
-        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー [k]</button>
-        <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out [o]</button>
+        <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>
+        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
+        <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out <span class="kbd-hint">[o]</span></button>
       </div>
     </div>
   </section>
@@ -396,6 +397,10 @@
       </div>
     </div>
   </section>
+  <!-- スマホ・タブレット用：ふだんは隠している設定（右のパネル）を開く -->
+  <div class="mobile-more">
+    <button class="btn block" id="detailToggle" aria-expanded="false">詳細設定を開く（書き出し・構図ガイドなど）</button>
+  </div>
 </main>
 
 <dialog id="prefsDialog" class="prefs">
@@ -403,6 +408,18 @@
     <h3>環境設定</h3>
     <form method="dialog"><button class="btn small" value="close">閉じる</button></form>
   </div>
+  <section class="prefs-sec">
+    <h4>画面の種類</h4>
+    <div class="row">
+      <span class="lbl">画面</span>
+      <select id="uiMode">
+        <option value="auto">自動（スマホ・タブレットはスマホ用）</option>
+        <option value="pc">パソコン用（すべての機能）</option>
+        <option value="mobile">スマホ用（確認に絞った画面）</option>
+      </select>
+    </div>
+    <p class="note">スマホ用は、再生・コマ送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・動き・マスクなどは隠します（「詳細設定を開く」から、書き出しや構図ガイドは使えます）。</p>
+  </section>
   <section class="prefs-sec">
     <h4>重ねて表示</h4>
 
