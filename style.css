@@ -269,6 +269,7 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .key-list .out-range { opacity: .45; }
 .speed-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .speed-presets .btn { padding: 2px 7px; font-size: 12px; }
+.speed-presets .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .seg-card { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin-top: 6px; border-left: 3px solid var(--slow); }
 .seg-card.fast { border-left-color: var(--fast); }
 .seg-card.same { border-left-color: #6b7385; }
@@ -353,6 +354,9 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .track-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .track-tabs .tab-count { font-weight: 400; font-size: 11px; margin-left: 5px; opacity: .85; }
 .stage.mask-tool { cursor: crosshair; }
+.stage.key-pick { cursor: crosshair; box-shadow: 0 0 0 2px #ffcf4a; }
+.tab-body input[type=color] { width: 44px; height: 26px; padding: 0 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); cursor: pointer; }
+.btn.small.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
 .prog-track { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; cursor: text; }
