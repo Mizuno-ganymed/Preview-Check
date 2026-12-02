@@ -6,7 +6,7 @@
 <title>レイアウトカメラ — checkEditor</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- レイアウトカメラ：1枚の絵を奥行き推定で簡易的に立体化し、カメラの向き・位置・レンズを動かして見え方を確かめる。
-     checkEditor の中（iframe）で開くと、いまのコマを受け取り、修正案をタイムラインに戻せる。単独でも使える。
+     checkEditor の中（iframe）で開くと、いまのフレームを受け取り、修正案をタイムラインに戻せる。単独でも使える。
      奥行き推定：Depth Anything V2 Small（Apache-2.0）を ONNX Runtime Web でブラウザ内実行（絵は外に送らない）。描画：three.js -->
 <style>
 /* VOICE: 作画打ち合わせの道具。静かで正確、操作が主役
@@ -120,12 +120,12 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <h2>checkEditor に戻す</h2>
       <p class="src-info" id="srcInfo"></p>
       <div class="row"><label for="backTrack">タイムライン</label><select id="backTrack" style="grid-column:2/4"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select></div>
-      <div class="row"><label for="backDur">長さ（コマ）</label><input type="number" id="backDur" min="1" step="1" value="48" style="grid-column:2/4"></div>
+      <div class="row"><label for="backDur">長さ（フレーム）</label><input type="number" id="backDur" min="1" step="1" value="48" style="grid-column:2/4"></div>
       <label class="chk"><input type="checkbox" id="backHalf" checked> 不透明度 50% にして重ねる</label>
       <div class="row"><label for="aiProvider">修正案の作り方</label><select id="aiProvider" style="grid-column:2/4"></select></div>
       <button class="btn" id="aiSettingsBtn" type="button" style="width:100%;margin:4px 0 8px" hidden>外部 AI の設定…</button>
       <button class="btn main" id="placeBack" type="button" style="width:100%">修正案をタイムラインに置く</button>
-      <p class="status" id="backMsg">いまのカメラで撮った絵を、受け取ったコマと同じ位置に参考画として置きます。</p>
+      <p class="status" id="backMsg">いまのカメラで撮った絵を、受け取ったフレームと同じ位置に参考画として置きます。</p>
     </div>
     <div class="grp">
       <h2>絵</h2>
@@ -877,8 +877,8 @@ function askAiResult(canvas) {
 }
 
 /* ---------- checkEditor との受け渡し ---------- */
-let back = null; // 受け取ったコマ：{ time, outW, outH, label }
-// checkEditor から呼ぶ：いまのコマ（キャンバス）を開いて、奥行きを推定する
+let back = null; // 受け取ったフレーム：{ time, outW, outH, label }
+// checkEditor から呼ぶ：いまのフレーム（キャンバス）を開いて、奥行きを推定する
 async function openFromHost(canvas, info) {
   stopAnim();
   back = info;
@@ -889,10 +889,10 @@ async function openFromHost(canvas, info) {
   S.frame = 'src'; $('frame').value = 'src';
   setDepth({ w: 2, h: 2, data: new Float32Array(4) });
   resetCam();
-  $('srcInfo').textContent = `受け取ったコマ：${info.label}（全体の ${info.timeText}）`;
+  $('srcInfo').textContent = `受け取ったフレーム：${info.label}（全体の ${info.timeText}）`;
   $('backTrack').value = info.track || 'C';
-  $('backDur').value = Math.max(1, Math.round(info.duration * info.fps)); // コマ数
-  $('backMsg').textContent = 'いまのカメラで撮った絵を、受け取ったコマと同じ位置に参考画として置きます。';
+  $('backDur').value = Math.max(1, Math.round(info.duration * info.fps)); // フレーム数
+  $('backMsg').textContent = 'いまのカメラで撮った絵を、受け取ったフレームと同じ位置に参考画として置きます。';
   $('backMsg').classList.remove('err');
   await runAI();
 }
@@ -901,7 +901,7 @@ $('placeBack').addEventListener('click', async () => {
   if (!host || !back) return;
   stopAnim();
   const N = Math.round(parseFloat($('backDur').value));
-  if (!isFinite(N) || N < 1) { $('backMsg').textContent = '長さ（コマ数）を正しく入れてください'; $('backMsg').classList.add('err'); return; }
+  if (!isFinite(N) || N < 1) { $('backMsg').textContent = '長さ（フレーム数）を正しく入れてください'; $('backMsg').classList.add('err'); return; }
   const D = N / back.fps;
   // 撮影枠の部分を、checkEditor の出力と同じ大きさで描き出す。絵のない所（裏側の空洞など）は透明にして、元の絵が透けるようにする
   const bg = scene.background; scene.background = null; renderer.setClearColor(0x000000, 0);
@@ -949,7 +949,7 @@ if (!host) {
   resetCam();
   // open mid-use: a slight orbit so the 3D effect is visible at load
   rotateAround(T, P, .22, -.12); S.mm = 28;
-} else status('checkEditor からコマを受け取ると、奥行きを推定します。');
+} else status('checkEditor からフレームを受け取ると、奥行きを推定します。');
 syncUI(); keysText(); request();
 requestAnimationFrame(frame);
 window.dispatchEvent(new Event('layoutcamera-ready'));

@@ -1,8 +1,8 @@
 /* PNG 連番（アルファチャンネル付きも可）を、動画のクリップと同じように扱う
  *
  *  ・ファイル名の末尾の数字で連番をまとめる（例：cut01_0001.png 〜 cut01_0240.png → 1本）
- *  ・コマの速さ（fps）は読み込むときに決める。n 枚目は n/fps 秒から (n+1)/fps 秒まで表示する
- *  ・全部を一度に読み込むとメモリが足りないので、必要なコマだけをデコードし、最近使ったコマだけを残す
+ *  ・フレームの速さ（fps）は読み込むときに決める。n 枚目は n/fps 秒から (n+1)/fps 秒まで表示する
+ *  ・全部を一度に読み込むとメモリが足りないので、必要なフレームだけをデコードし、最近使ったフレームだけを残す
  *  ・SeqVideo は、このツールが video 要素で使っている部分（currentTime・play・pause・playbackRate・
  *    seeking・readyState・seeked イベントなど）だけをまねた再生役。絵は image() で取り出す
  *
@@ -21,7 +21,7 @@
    * files（File の配列）のうち PNG を連番ごとにまとめる。
    *   返り値: { sequences: [{ id, name, files, first, last, missing, size }], others: [PNG 以外の File] }
    *   name    : 表示名（数字の部分を # にしたもの。例 cut01_####.png）
-   *   missing : 番号の抜けの数（抜けていても、あるコマを順につなぐ）
+   *   missing : 番号の抜けの数（抜けていても、あるフレームを順につなぐ）
    */
   function groupSequences(files) {
     const groups = new Map();
@@ -62,7 +62,7 @@
   const frameIndex = (seq, t) => clamp(Math.floor(t * seq.fps + 1e-6), 0, seq.files.length - 1);
 
   // ------------------------------------------------------------------
-  // デコード（最近使ったコマだけ残す）
+  // デコード（最近使ったフレームだけ残す）
   // ------------------------------------------------------------------
   const CACHE_LIMIT = 40;   // フル HD で約 330MB
   const cache = new Map();  // `${seq.id}:${i}` → ImageBitmap（Map の順番 = 古い順）
@@ -111,7 +111,7 @@
       this._rate = 1;
       this._tok = 0;
       this._timer = 0;
-      this.shown = null; // いま表示している絵（まだ届いていないコマのときは、直前の絵のまま）
+      this.shown = null; // いま表示している絵（まだ届いていないフレームのときは、直前の絵のまま）
       decodeFrame(seq, 0).then((b) => {
         this.videoWidth = b.width;
         this.videoHeight = b.height;
@@ -144,7 +144,7 @@
       const i = frameIndex(this.seq, this._t);
       const tok = ++this._tok;
       this.seeking = true;
-      // 届いたら seeked（すでに読んであるコマでも、後で知らせる）
+      // 届いたら seeked（すでに読んであるフレームでも、後で知らせる）
       decodeFrame(this.seq, i).then((b) => {
         if (tok !== this._tok) return;
         this.shown = b;
@@ -181,7 +181,7 @@
       clearInterval(this._timer);
       this._emit('pause');
     }
-    // 再生中：いまのコマを出し、少し先まで読んでおく
+    // 再生中：いまのフレームを出し、少し先まで読んでおく
     _tick() {
       if (this.paused) return;
       this._advance();

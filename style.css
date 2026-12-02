@@ -93,7 +93,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item .scrub-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
 .clip-item .meta { min-width: 0; }
 .clip-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.clip-item .dur { color: var(--muted); font-size: 11px; }
+.clip-item .dur { color: var(--muted); font-size: 11px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.clip-item .meta .dur > * { margin-left: 0; white-space: nowrap; }
 .clip-item .acts { position: absolute; right: 4px; top: 3px; display: none; flex-direction: column; align-items: flex-end; gap: 3px; z-index: 2; }
 .clip-item .acts-row { display: flex; gap: 3px; }
 .clip-item:hover .acts { display: flex; }
@@ -205,7 +206,7 @@ body.fit-view .transport { padding-top: 6px; padding-bottom: 6px; }
   body.fit-view .tp-center { justify-self: end; }
 }
 @container (max-width: 500px) {
-  /* スマホの縦持ち：コマ数の行と、ボタンの行の2段 */
+  /* スマホの縦持ち：フレーム数の行と、ボタンの行の2段 */
   body.fit-view .transport { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tc" "center"; gap: 4px; }
   body.fit-view .timecode { justify-self: center; font-size: 12px; }
   body.fit-view .timecode #tcFrames { display: inline; margin-left: 10px; }
@@ -562,7 +563,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 
 /* =====================================================================
    スマホ・タブレット用の画面（body.mobile。app.js の applyUiMode が付ける）
-   確認に絞る：再生・コマ送り・重ねて見る（表示と不透明度）・イン点／アウト点。
+   確認に絞る：再生・フレーム送り・重ねて見る（表示と不透明度）・イン点／アウト点。
    鉛筆・キー・伸縮・動き・マスクなどは隠す。書き出しや構図ガイドは「詳細設定を開く」から。
    ===================================================================== */
 .mobile-more, .mobile-clip-acts { display: none; }
@@ -594,7 +595,7 @@ body.mobile.fit-view .stage { flex: 1; aspect-ratio: auto; max-height: none; }
 body.mobile .mode-bar { justify-content: center; padding: 8px 12px; }
 body.mobile .mode-info, body.mobile .overlay-toggles, body.mobile .pencil-bar, body.mobile .tf-bar { display: none; }
 body.mobile .mode-bar .seg-toggle button { min-height: 36px; padding: 6px 22px; font-size: 14px; }
-/* 再生まわり：コマ数、再生ボタン、イン点／アウト点の3段 */
+/* 再生まわり：フレーム数、再生ボタン、イン点／アウト点の3段 */
 body.mobile .transport { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 12px 10px; }
 body.mobile .tp-left { display: flex; justify-content: center; }
 body.mobile .guides-chk, body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
@@ -623,8 +624,7 @@ body.mobile #seqDirInput, body.mobile label:has(#seqDirInput) { display: none; }
 body.mobile .track-tabs { padding: 0 12px 8px; gap: 8px; }
 body.mobile .track-tabs button { height: 40px; font-size: 15px; }
 body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; scroll-snap-type: x proximity; }
-body.mobile .clip-item { flex: 0 0 204px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
-body.mobile .clip-item .dur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.mobile .clip-item { flex: 0 0 236px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
 body.mobile .clip-item .acts { display: none !important; }
 body.mobile .clip-item .badge-audio, body.mobile .clip-item .dur-time { display: none; }
 body.mobile .empty-hint { margin: 0 12px 12px; padding: 18px 10px; }
@@ -644,7 +644,7 @@ body.mobile .handle { width: 26px; margin-left: -6px; } /* イン点・アウト
 /* タイムラインの設定：名前・表示・不透明度だけ */
 body.mobile .lane-heads { flex-basis: 112px; min-width: 0; }
 body.mobile .lh-row input[type=range] { width: 0; }
-body.mobile #progTlInfo { display: none; }
+body.mobile #progTlInfo, body.mobile .src-name { display: none; }
 body.mobile .lh-audio, body.mobile .lh-mask, body.mobile .lh-up, body.mobile .lh-down, body.mobile .lh-label { display: none; }
 body.mobile .lh-btn { height: 26px; min-width: 34px; font-size: 13px; }
 body.mobile .lh-op { width: 34px; }
@@ -656,6 +656,6 @@ body.mobile.show-detail .inspector { display: block; }
 body.mobile .tabs { position: static; }
 body.mobile .tabs button { min-height: 44px; font-size: 14px; }
 
-/* コマ送りボタン：押し続けて繰り返す間、スクロールや長押しのメニュー・文字選択が始まらないように */
+/* フレーム送りボタン：押し続けて繰り返す間、スクロールや長押しのメニュー・文字選択が始まらないように */
 #stepBackBtn, #stepFwdBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #stepBackBtn.holding, #stepFwdBtn.holding { background: #3d4454; border-color: #6ea0ff; }
