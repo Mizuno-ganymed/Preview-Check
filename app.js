@@ -4277,8 +4277,42 @@
   }
   const fitViewOn = () => document.body.classList.contains('fit-view');
   onTap($('#fitBtn'), () => setFitView(!fitViewOn()));
-  onTap($('#stepBackBtn'), () => stepFrame(-1));
-  onTap($('#stepFwdBtn'), () => stepFrame(1));
+  /*
+   * 押し続けると繰り返すボタン（コマ送り）
+   *   押した時に 1 回。そのまま HOLD_DELAY ミリ秒押し続けると、HOLD_EVERY ミリ秒ごとに繰り返す。離すと止まる。
+   *   押した時点で動かすので、click は使わない（キーボードの Enter / Space で押したときだけ click で 1 回）
+   */
+  const HOLD_DELAY = 400;
+  const HOLD_EVERY = 80;
+  function onHoldRepeat(elm, fn) {
+    let timer = null, pid = null;
+    const end = () => {
+      if (timer != null) { clearTimeout(timer); clearInterval(timer); timer = null; }
+      pid = null;
+      elm.classList.remove('holding');
+    };
+    elm.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || elm.disabled) return;
+      e.preventDefault();
+      end();
+      pid = e.pointerId;
+      try { elm.setPointerCapture(pid); } catch (_) { /* つかめない環境は、下の window の pointerup で止める */ }
+      elm.classList.add('holding');
+      fn();
+      timer = setTimeout(() => { timer = setInterval(() => { if (elm.disabled || !elm.isConnected) end(); else fn(); }, HOLD_EVERY); }, HOLD_DELAY);
+    });
+    const release = (e) => { if (pid != null && (e.pointerId == null || e.pointerId === pid)) end(); };
+    elm.addEventListener('pointerup', release);
+    elm.addEventListener('pointercancel', release);
+    elm.addEventListener('lostpointercapture', release);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('blur', end);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
+    elm.addEventListener('contextmenu', (e) => e.preventDefault()); // 長押しのメニューを出さない
+    elm.addEventListener('click', (e) => { if (e.detail === 0) fn(); }); // キーボードで押したとき
+  }
+  onHoldRepeat($('#stepBackBtn'), () => stepFrame(-1));
+  onHoldRepeat($('#stepFwdBtn'), () => stepFrame(1));
   onTap($('#toStartBtn'), () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
   onTap($('#toEndBtn'), () => { stop(); if (state.mode === 'program') seekProgram(totalDur); else { const c = selectedClip(); if (c && c.ready) seekSource(srcBounds(c)[nearestBound(c, c.out) - 1]); } }); // ソース表示は、使う範囲の最後のコマへ
   onTap($('#setInBtn'), cmdSetIn);

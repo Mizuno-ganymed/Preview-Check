@@ -655,3 +655,7 @@ body.mobile .inspector { display: none; border-left: 0; border-top: 1px solid va
 body.mobile.show-detail .inspector { display: block; }
 body.mobile .tabs { position: static; }
 body.mobile .tabs button { min-height: 44px; font-size: 14px; }
+
+/* コマ送りボタン：押し続けて繰り返す間、スクロールや長押しのメニュー・文字選択が始まらないように */
+#stepBackBtn, #stepFwdBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#stepBackBtn.holding, #stepFwdBtn.holding { background: #3d4454; border-color: #6ea0ff; }
