@@ -2004,7 +2004,7 @@
     clips.forEach((c, i) => {
       const od = c.ready ? clipOutDuration(c) : 0;
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
-      const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : ''), draggable: 'true', 'data-id': c.id },
+      const li = el('li', { class: 'clip-item' + (c.id === state.selectedId ? ' selected' : '') + (clipMenu && clipMenu.id === c.id ? ' menu-open' : ''), draggable: document.body.classList.contains('mobile') ? 'false' : 'true', 'data-id': c.id, title: '長押し、または右クリックでメニュー' },
         el('div', { class: 'idx', title: 'ドラッグで並べ替え' }, String(i + 1)),
         el('div', { class: 'thumb' + (c.seq ? ' alpha' : ''), style: (c.thumb ? (c.seq ? `--thumb:url(${c.thumb});` : `background-image:url(${c.thumb});`) : '') + flipCss(c) },
           el('div', { class: 'scrub-bar', hidden: !c.scrub || c.scrub.done, title: 'スクラブ用プレビューを準備中' },
@@ -2038,6 +2038,7 @@
               : el('button', { class: c.muted ? 'audio-off' : '', title: c.muted ? '音声on' : '音声off', onclick: (e) => { e.stopPropagation(); toggleClipAudio(c, e.currentTarget); } }, '♪')),
         ),
       );
+      attachClipMenu(li, c.id);
       li.addEventListener('click', () => {
         selectClip(c.id);
         if (state.mode === 'program') {
@@ -2071,6 +2072,97 @@
     });
     renderMobileClipActs();
   }
+  /*
+   * クリップのメニュー：一覧のクリップを長押し（0.5 秒）、または右クリックで出す
+   *   音声 on / off、複製、左右反転・上下反転、削除
+   *   音声と反転は、押してもメニューを開いたままにする（続けて切り替えられるように）。画面のほかの所を押すと閉じる
+   */
+  const CLIP_MENU_HOLD = 500;
+  let clipMenu = null; // { el, id, armed }
+  function closeClipMenu() {
+    if (!clipMenu) return;
+    clipMenu.el.remove();
+    clipMenu = null;
+    $$('.clip-item.menu-open').forEach((x) => x.classList.remove('menu-open'));
+  }
+  function renderClipMenu() {
+    if (!clipMenu) return;
+    const c = clipById.get(clipMenu.id);
+    if (!c) { closeClipMenu(); return; }
+    const item = (icon, label, stateText, fn, opt = {}) => {
+      const b = el('button', { class: (opt.on ? 'on ' : '') + (opt.danger ? 'danger' : ''), disabled: !!opt.disabled, role: 'menuitem' },
+        el('span', { class: 'cm-icon' }, icon), el('span', {}, label), stateText ? el('span', { class: 'cm-state' }, stateText) : null);
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!clipMenu || !clipMenu.armed) return; // 長押しの指を離した時の誤操作を防ぐ
+        if (blockedWhileRec()) { closeClipMenu(); return; }
+        fn();
+      });
+      return b;
+    };
+    const id = c.id;
+    clipMenu.el.replaceChildren(
+      el('div', { class: 'cm-title' }, `${clips.indexOf(c) + 1}. ${c.name}`),
+      c.hasAudio === false
+        ? item('♪', '音声', 'なし', () => {}, { disabled: true })
+        : item('♪', '音声', c.muted ? 'off' : 'on', () => { toggleClipAudio(c); renderClipMenu(); }, { on: !c.muted }),
+      item('⇋', '左右反転', c.flipH ? 'オン' : 'オフ', () => { toggleFlip(c, 'flipH'); renderClipMenu(); }, { on: c.flipH }),
+      item('⇅', '上下反転', c.flipV ? 'オン' : 'オフ', () => { toggleFlip(c, 'flipV'); renderClipMenu(); }, { on: c.flipV }),
+      el('div', { class: 'cm-sep' }),
+      item('⧉', '複製（コピー）', '', () => { closeClipMenu(); duplicateClip(id); }),
+      item('✕', '削除', '', () => { closeClipMenu(); removeClip(id); }, { danger: true }),
+    );
+  }
+  function openClipMenu(id, x, y) {
+    closeClipMenu();
+    const c = clipById.get(id);
+    if (!c || blockedWhileRec()) return;
+    const box = el('div', { class: 'clip-menu', role: 'menu' });
+    clipMenu = { el: box, id, armed: false };
+    if (state.selectedId !== id) selectClip(id);
+    document.body.append(box);
+    renderClipMenu();
+    const li = document.querySelector(`.clip-item[data-id="${id}"]`);
+    if (li) li.classList.add('menu-open');
+    // 指（カーソル）の真下には置かない：上に出し、入らなければ下に出す
+    const r = box.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    let top = y - r.height - 14;
+    if (top < 8) top = Math.min(y + 18, H - r.height - 8);
+    box.style.left = clamp(x - r.width / 2, 8, Math.max(8, W - r.width - 8)) + 'px';
+    box.style.top = Math.max(8, top) + 'px';
+    // 開いた時の指・ボタンを離してから、押せるようにする
+    const m = clipMenu;
+    const arm = () => { setTimeout(() => { m.armed = true; }, 60); window.removeEventListener('pointerup', arm, true); window.removeEventListener('pointercancel', arm, true); };
+    window.addEventListener('pointerup', arm, true);
+    window.addEventListener('pointercancel', arm, true);
+    setTimeout(() => { m.armed = true; }, 900);
+  }
+  document.addEventListener('pointerdown', (e) => { if (clipMenu && clipMenu.armed && !clipMenu.el.contains(e.target)) closeClipMenu(); }, true);
+  window.addEventListener('resize', closeClipMenu);
+  window.addEventListener('blur', closeClipMenu);
+  function attachClipMenu(elm, id) {
+    let timer = null, sx = 0, sy = 0, fired = false;
+    const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    elm.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('.acts')) return;
+      fired = false; sx = e.clientX; sy = e.clientY;
+      cancel();
+      timer = setTimeout(() => { timer = null; fired = true; openClipMenu(id, sx, sy); }, CLIP_MENU_HOLD);
+    });
+    elm.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
+    ['pointerup', 'pointercancel', 'pointerleave', 'dragstart'].forEach((ev) => elm.addEventListener(ev, cancel));
+    elm.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.acts')) return;
+      e.preventDefault();
+      cancel();
+      if (!(clipMenu && clipMenu.id === id && fired)) openClipMenu(id, e.clientX || sx, e.clientY || sy); // Android は長押しで contextmenu も来る
+      fired = true;
+    });
+    // 長押しでメニューを出した後の click では、選択や移動をしない
+    elm.addEventListener('click', (e) => { if (fired) { fired = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+
   // スマホ用：選んだクリップの順番と削除（一覧のボタンは、マウスを乗せないと出ないため）
   // クリップの元のフレームレート（連番は「連番 24fps」の印があるので出さない。静止画・空白にはフレームレートがない）
   function fpsBadge(c) {
@@ -4483,6 +4575,7 @@
       if (maskTool.on) setMaskTool(false, true);
     } else setDetail(false);
     layoutStage();
+    renderClipList();
     renderProgramTimeline();
   }
   function setDetail(open) {
@@ -5042,7 +5135,7 @@
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
-      case 'Escape': if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
