@@ -480,8 +480,9 @@
   function layoutStage() {
     const W = stage.clientWidth, H = stage.clientHeight;
     const ar = screen.width / screen.height;
-    let w = W - 16, h = w / ar;
-    if (h > H - 16) { h = H - 16; w = h * ar; }
+    const pad = document.body.classList.contains('fit-view') ? 0 : 16; // 画面にフィット中は余白なし
+    let w = W - pad, h = w / ar;
+    if (h > H - pad) { h = H - pad; w = h * ar; }
     w = Math.max(10, w); h = Math.max(10, h);
     const x = (W - w) / 2, y = (H - h) / 2;
     for (const c of [screen, overlay]) {
@@ -4095,6 +4096,18 @@
   $('#modeSource').addEventListener('click', () => setMode('source'));
   $('#modeProgram').addEventListener('click', () => setMode('program'));
   $('#playBtn').addEventListener('click', togglePlay);
+  // 再生画面を画面にフィット（プレビューの欄をウインドウいっぱいに。もう一度押すか Esc で戻る）
+  function setFitView(on) {
+    document.body.classList.toggle('fit-view', on);
+    const b = $('#fitBtn');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.title = on ? '元の画面に戻す (f / Esc)' : '再生画面を画面いっぱいに表示 (f)';
+    layoutStage();
+    if (on) toast('再生画面を広げました（もう一度押すか、Esc で戻ります）');
+  }
+  const fitViewOn = () => document.body.classList.contains('fit-view');
+  $('#fitBtn').addEventListener('click', () => setFitView(!fitViewOn()));
   $('#stepBackBtn').addEventListener('click', () => stepFrame(-1));
   $('#stepFwdBtn').addEventListener('click', () => stepFrame(1));
   $('#toStartBtn').addEventListener('click', () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
@@ -4739,7 +4752,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyZ: 'z', KeyY: 'y', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -4755,7 +4768,7 @@
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
-    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e'].includes(k)) {
+    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 'Escape'].includes(k)) {
       if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
@@ -4781,6 +4794,8 @@
       case 't': e.preventDefault(); setTfTool(!tfTool.on); break;
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
+      case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
+      case 'Escape': if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -4817,7 +4832,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
