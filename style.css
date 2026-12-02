@@ -181,6 +181,37 @@ body.dragover .drop-veil { display: flex; }
   .transport { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "center center" "guides tc" "edit edit"; }
   .tp-center { justify-self: center; }
 }
+/* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
+#fitBtn { display: inline-flex; align-items: center; justify-content: center; }
+#fitBtn .fit-off { display: none; }
+#fitBtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#fitBtn.on .fit-on { display: none; }
+#fitBtn.on .fit-off { display: block; }
+body.fit-view { overflow: hidden; }
+body.fit-view .center {
+  position: fixed; inset: 0; z-index: 90; background: var(--bg);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+body.fit-view .stage { margin: 0; border-radius: 0; }
+body.fit-view .mode-bar { flex-wrap: nowrap; overflow-x: auto; padding-top: 6px; padding-bottom: 6px; scrollbar-width: thin; }
+body.fit-view .mode-bar > * { flex: none; }
+body.fit-view .mode-info { display: none; }
+body.fit-view .transport { padding-top: 6px; padding-bottom: 6px; }
+@container (max-width: 780px) {
+  /* 狭い画面では、編集のボタンをしまって1段にする（画面を広く使う） */
+  body.fit-view .transport { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tc center"; }
+  body.fit-view .tp-right, body.fit-view .guides-chk { display: none; }
+  body.fit-view .tp-center { justify-self: end; }
+}
+@container (max-width: 500px) {
+  /* スマホの縦持ち：コマ数の行と、ボタンの行の2段 */
+  body.fit-view .transport { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tc" "center"; gap: 4px; }
+  body.fit-view .timecode { justify-self: center; font-size: 12px; }
+  body.fit-view .timecode #tcFrames { display: inline; margin-left: 10px; }
+  body.fit-view .tp-center { justify-self: center; }
+}
+/* 画面を広げている間は、お知らせを上に出す（下の再生ボタンに重ねない） */
+body.fit-view .toast:not(.anchored) { bottom: auto; top: calc(52px + env(safe-area-inset-top, 0px)); width: max-content; max-width: calc(100vw - 32px); }
 .timecode { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 .timecode #tcCur { color: #fff; }
 .timecode { line-height: 1.25; }
