@@ -124,7 +124,7 @@
       <div class="tp-center">
         <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
         <button class="btn icon" id="stepBackBtn" title="1コマ戻る (←)。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">◀|</button>
-        <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
+        <button class="btn icon play" id="playBtn" title="再生 (Space)" aria-label="再生">▶</button>
         <button class="btn icon" id="stepFwdBtn" title="1コマ進む (→)。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">|▶</button>
         <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
       </div>
@@ -376,6 +376,7 @@
       <div class="tl-head">
         <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
+        <span class="seg-toggle tool-toggle" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">コマ</button><button data-unit="sec">秒</button></span>
         <span class="tl-legend">
           クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー

@@ -148,6 +148,7 @@
     noAudio: false,            // 完成動画から音声をすべて削除
     badge: true,               // 右上に伸縮率を表示
     frameNo: true,             // 左下にクリップのフレーム番号を表示
+    rulerUnit: (() => { try { return localStorage.getItem('checkEditor.rulerUnit') === 'sec' ? 'sec' : 'frames'; } catch { return 'frames'; } })(), // 全体タイムラインの目盛り：'frames'（コマ）/ 'sec'（秒）
     pip: false,                // 左上に元のソース動画（最初は非表示）
     pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
     pipTrack: 'orig',          // 左上に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
@@ -1121,7 +1122,7 @@
       const c = selectedClip();
       if (!c || !c.ready) {
         // 読み込みが終わる前に押されたら、終わりしだい再生する
-        if (c) { state.pendingPlay = true; $('#playBtn').textContent = '❚❚'; }
+        if (c) { state.pendingPlay = true; syncPlayBtn(); }
         return;
       }
       const v = c.video;
@@ -1134,7 +1135,7 @@
     } else {
       buildPieces();
       if (!pieces.length) {
-        if (allClips().length) { state.pendingPlay = true; $('#playBtn').textContent = '❚❚'; }
+        if (allClips().length) { state.pendingPlay = true; syncPlayBtn(); }
         return;
       }
       if (state.progT >= playEnd() - 0.02) state.progT = 0;
@@ -1142,17 +1143,37 @@
       state.lastTick = 0;
       seekProgram(state.progT);
     }
-    $('#playBtn').textContent = '❚❚';
+    state.playStartedAt = performance.now();
+    syncPlayBtn();
   }
   function stop() {
     state.playing = false;
     state.pendingPlay = false;
-    for (const c of allClips()) if (!c.video.paused) c.video.pause();
-    $('#playBtn').textContent = '▶';
+    // 再生の開始待ち（スマホなどで読み込みが遅いとき）の動画も含めて、必ず全部止める
+    for (const c of allClips()) {
+      c.video.pause();
+      if (c.pipVideo) c.pipVideo.pause();
+    }
+    syncPlayBtn();
+  }
+  // 実際に動いている動画があるか（状態とずれていても、ボタンで止められるように）
+  const anyVideoPlaying = () => allClips().some((c) => !c.video.paused && !c.video.ended);
+  const isPlayingNow = () => state.playing || !!state.pendingPlay || anyVideoPlaying();
+  // 再生ボタン：再生中（開始待ちも含む）は停止ボタンにする
+  function syncPlayBtn() {
+    const on = isPlayingNow();
+    const b = $('#playBtn');
+    if (b.classList.contains('playing') === on && b.dataset.synced) return;
+    b.dataset.synced = '1';
+    b.classList.toggle('playing', on);
+    b.textContent = on ? '■' : '▶';
+    b.title = on ? '停止 (Space)' : '再生 (Space)';
+    b.setAttribute('aria-label', on ? '停止' : '再生');
   }
   function togglePlay() {
     if (state.exporting && state.exporting.offline) return;
-    if (!state.playing) { play(); return; }
+    // 再生中・開始待ち・（状態とずれて）動画だけ動いているとき：どれも「停止」
+    if (!isPlayingNow()) { play(); return; }
     stop();
     // 止めた位置を、いま映っているコマの頭にそろえる
     if (state.mode === 'program') seekProgram(Math.floor(state.progT * settings.fps + 1e-6) / settings.fps);
@@ -1361,11 +1382,13 @@
     } else {
       const c = selectedClip();
       activeVideo = c ? c.video : null;
-      if (state.playing && c && (c.video.paused || c.video.ended)) stop();
+      // 再生が終わったら止める。開始直後（動き出すまで）は「止まっている」と見なさない
+      if (state.playing && c && (c.video.ended || (c.video.paused && performance.now() - (state.playStartedAt || 0) > 1000))) stop();
       if (pipClip) updatePip();
       drawFrame(activeVideo);
     }
     renderPlayheads();
+    syncPlayBtn();
     if (tfTool.on) {
       const tg = tfToolTarget();
       const sig = tg ? `${tg.clip.id}|${tg.t.toFixed(4)}|${tfVersion}|${overlay.width}x${overlay.height}` : '';
@@ -2665,10 +2688,21 @@
     // 目盛り
     if (totalDur > 0) {
       const W = progTl.clientWidth || 800;
-      const target = (totalDur / W) * 90;
-      const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-      const stepS = steps.find((s) => s >= target) || 1200;
-      for (let t = 0; t <= totalDur + EPS; t += stepS) ruler.append(el('span', { style: `left:${pct(t, totalDur)}` }, fmt(t).replace(/\.00$/, '')));
+      if (settings.rulerUnit === 'sec') {
+        const target = (totalDur / W) * 90;
+        const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+        const stepS = steps.find((s) => s >= target) || 1200;
+        for (let t = 0; t <= totalDur + EPS; t += stepS) ruler.append(el('span', { style: `left:${pct(t, totalDur)}` }, fmt(t).replace(/\.00$/, '')));
+      } else {
+        // コマ番号（1 から。N コマ目の始まりの位置に書く）
+        const fps = settings.fps, F = Math.round(totalDur * fps);
+        const target = (F / W) * 56;
+        const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+        const stepF = steps.find((s) => s >= target) || 10000;
+        const tick = (n) => ruler.append(el('span', { style: `left:${pct((n - 1) / fps, totalDur)}`, title: `${n} コマ目（${fmt((n - 1) / fps)}）` }, String(n)));
+        tick(1);
+        for (let n = stepF; n <= F; n += stepF) if (n > 1) tick(n);
+      }
     }
     const curTf = tfToolTarget();
     for (const id of laneOrder()) {
@@ -4207,6 +4241,15 @@
     if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
     if (activeVideo) drawFrame(activeVideo);
   }
+  // 全体タイムラインの目盛り（コマ / 秒）
+  function setRulerUnit(u) {
+    settings.rulerUnit = u;
+    try { localStorage.setItem('checkEditor.rulerUnit', u); } catch { /* 覚えられない環境 */ }
+    $$('#rulerUnit button').forEach((b) => b.classList.toggle('on', b.dataset.unit === u));
+    renderProgramTimeline();
+  }
+  $$('#rulerUnit button').forEach((b) => b.addEventListener('click', () => setRulerUnit(b.dataset.unit)));
+  setRulerUnit(settings.rulerUnit);
   $('#ovBadge').addEventListener('change', (e) => setOverlay('badge', e.target.checked));
   $('#ovFrame').addEventListener('change', (e) => setOverlay('frameNo', e.target.checked));
   $('#ovPip').addEventListener('change', (e) => setOverlay('pip', e.target.checked));
