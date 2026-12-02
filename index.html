@@ -118,14 +118,14 @@
     </div>
     <div class="transport">
       <div class="tp-left">
-        <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></div>
+        <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span><span id="tcFrames" title="いまのコマ / 全コマ数（ソース表示は元の動画のコマ、全体表示は完成動画のコマ）"></span></div>
         <label class="chk guides-chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
       </div>
       <div class="tp-center">
         <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
-        <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)">◀|</button>
-        <button class="btn icon play" id="playBtn" title="再生/停止 (Space)">▶</button>
-        <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)">|▶</button>
+        <button class="btn icon" id="stepBackBtn" title="1コマ戻る (←)。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">◀|</button>
+        <button class="btn icon play" id="playBtn" title="再生 (Space)" aria-label="再生">▶</button>
+        <button class="btn icon" id="stepFwdBtn" title="1コマ進む (→)。ソース表示は元の動画の1コマ、全体表示は完成動画の1コマ">|▶</button>
         <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
       </div>
       <div class="tp-right">
@@ -231,8 +231,8 @@
           </select>
         </div>
         <div class="row">
-          <span class="lbl">フレームレート</span>
-          <select id="fps">
+          <span class="lbl" title="完成動画のフレームレート。区間の長さ・静止・位置は、このコマ数で数えます">フレームレート</span>
+          <select id="fps" title="完成動画のフレームレート（24 / 30 / 60 fps）">
             <option value="24">24</option>
             <option value="30" selected>30</option>
             <option value="60">60</option>
@@ -376,6 +376,7 @@
       <div class="tl-head">
         <span class="tl-title">全体</span>
         <span class="muted" id="progTlInfo"></span>
+        <span class="seg-toggle tool-toggle" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">コマ</button><button data-unit="sec">秒</button></span>
         <span class="tl-legend">
           クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー
@@ -474,7 +475,7 @@
     <select id="refTrack"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select>
   </div>
   <div class="row"><span class="lbl">位置</span><span id="refStart"></span></div>
-  <div class="row"><span class="lbl">長さ</span><input type="number" id="refDur" class="num" min="0.04" step="0.1" value="2"> 秒 <span class="muted" id="refDurNote"></span></div>
+  <div class="row"><span class="lbl">長さ</span><input type="number" id="refDur" class="num" min="1" step="1" value="48"> コマ <span class="muted" id="refDurNote"></span></div>
   <label class="chk"><input type="checkbox" id="refHalf" checked> このタイムラインを不透明度 50% にして重ねる</label>
   <p class="note ng" id="refMsg"></p>
   <div class="dlg-actions">

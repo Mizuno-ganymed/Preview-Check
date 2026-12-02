@@ -341,7 +341,7 @@
           const done = () => { clearTimeout(to); res(); };
           const to = setTimeout(done, 5000);
           v.addEventListener('seeked', done, { once: true });
-          v.currentTime = t;
+          v.currentTime = t + 0.0005; // コマの境目ちょうどだと1つ前のコマが出ることがあるため
         });
       }
       return v;

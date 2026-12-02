@@ -183,6 +183,9 @@ body.dragover .drop-veil { display: flex; }
 }
 .timecode { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 .timecode #tcCur { color: #fff; }
+.timecode { line-height: 1.25; }
+.timecode #tcFrames { display: block; color: #9fd0ff; font-size: 12px; }
+.timecode #tcFrames:empty { display: none; }
 .spacer { flex: 1; }
 
 /* ---------- inspector ---------- */
@@ -222,6 +225,7 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .time-field { display: flex; gap: 4px; align-items: center; }
 .time-field input { width: 82px; }
+.time-field .muted { white-space: nowrap; font-size: 12px; }
 .key-list { list-style: none; margin: 4px 0 0; padding: 0; }
 .key-list li {
   display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums;
@@ -429,6 +433,8 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 
 .tool-toggle button { padding: 2px 10px; font-size: 12px; }
 .tool-toggle button.on { background: var(--accent); color: #fff; }
+/* 再生中は停止ボタン */
+#playBtn.playing { background: #b3392f; border-color: #e0685d; color: #fff; }
 .stage.pencil.eraser { cursor: cell; }
 .pencil-tools .btn:disabled { opacity: .4; }
 
