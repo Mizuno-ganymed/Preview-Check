@@ -104,6 +104,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .clip-item .acts button:hover { background: #3d4454; border-color: #6b7488; }
 .clip-item .acts button.audio-off { text-decoration: line-through; color: var(--danger); }
 .clip-item .badge-audio { display: inline-block; font-size: 10px; line-height: 14px; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid currentColor; vertical-align: 1px; }
+.badge-fps { display: inline-block; font-size: 10px; line-height: 14px; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid #e0b060; color: #f0c880; vertical-align: 1px; white-space: nowrap; }
 .clip-item .badge-audio.on { color: #5fd18a; }
 .clip-item .badge-audio.off { color: var(--danger); }
 .clip-item .badge-audio.none { color: var(--muted); }
@@ -625,7 +626,7 @@ body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 1
 body.mobile .clip-item { flex: 0 0 204px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
 body.mobile .clip-item .dur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.mobile .clip-item .acts { display: none !important; }
-body.mobile .clip-item .badge-audio { display: none; }
+body.mobile .clip-item .badge-audio, body.mobile .clip-item .dur-time { display: none; }
 body.mobile .empty-hint { margin: 0 12px 12px; padding: 18px 10px; }
 /* 選んだクリップの操作（順番と削除だけ） */
 body.mobile .mobile-clip-acts { display: flex; align-items: center; gap: 8px; padding: 0 12px 12px; }

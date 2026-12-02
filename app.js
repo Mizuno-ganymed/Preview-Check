@@ -2012,7 +2012,9 @@
         el('div', { class: 'meta' },
           el('div', { class: 'name', title: c.memo ? `${c.name}\n${c.memo}` : c.name }, c.name),
           el('div', { class: 'dur' },
-            c.ready ? `${clipOutFrames(c)}コマ・${fmt(od)}` : c.failed ? '読み込めません' : '読み込み中…',
+            c.ready ? `${clipOutFrames(c)}コマ` : c.failed ? '読み込めません' : '読み込み中…',
+            c.ready ? el('span', { class: 'dur-time' }, `・${fmt(od)}`) : null,
+            fpsBadge(c),
             audioBadge(c),
             c.gap ? el('span', { class: 'badge-seq gap', title: '透明のすき間（参考画の前をうめるもの）' }, '空白')
               : c.still ? el('span', { class: 'badge-seq still', title: '静止画（参考画）' }, '静止画')
@@ -2070,6 +2072,12 @@
     renderMobileClipActs();
   }
   // スマホ用：選んだクリップの順番と削除（一覧のボタンは、マウスを乗せないと出ないため）
+  // クリップの元のフレームレート（連番は「連番 24fps」の印があるので出さない。静止画・空白にはフレームレートがない）
+  function fpsBadge(c) {
+    if (!c.ready || c.seq || c.still || c.gap) return null;
+    const f = srcFps(c);
+    return f ? el('span', { class: 'badge-fps', title: `元の動画のフレームレート：${f}fps` + (Math.abs(f - settings.fps) > 0.01 ? `（完成動画は ${settings.fps}fps）` : '') }, `${f}fps`) : null;
+  }
   function renderMobileClipActs() {
     const box = $('#mobileClipActs');
     box.innerHTML = '';
@@ -2078,7 +2086,7 @@
     const i = clips.indexOf(c);
     const B = (text, title, fn, disabled) => { const b = el('button', { class: 'btn small', title, disabled: !!disabled }, text); onTap(b, () => { if (!blockedWhileRec()) fn(b); }); return b; };
     box.append(
-      el('span', { class: 'name' }, `${i + 1}. ${c.name}`),
+      el('span', { class: 'name' }, `${i + 1}. ${c.name}`, fpsBadge(c)),
       B('←', '前へ', (b) => moveClip(c.id, i - 1, b), i === 0),
       B('→', '後ろへ', (b) => moveClip(c.id, i + 2, b), i === clips.length - 1),
       B('✕ 削除', 'このクリップを削除', (b) => removeClip(c.id, b)),
@@ -2672,7 +2680,7 @@
       return;
     }
     const d = c.duration;
-    $('#srcTlInfo').textContent = `${c.name}  ｜  使用 ${nearestBound(c, c.in) + 1}〜${nearestBound(c, c.out)} コマ目（${nearestBound(c, c.out) - nearestBound(c, c.in)} コマ）`;
+    $('#srcTlInfo').textContent = `${c.name}  ｜  ${srcFps(c) && !c.still && !c.gap ? `${srcFps(c)}fps  ｜  ` : ''}使用 ${nearestBound(c, c.in) + 1}〜${nearestBound(c, c.out)} コマ目（${nearestBound(c, c.out) - nearestBound(c, c.in)} コマ）`;
     // コマの枠は先に全部作り、サムネイルはできたものから入れる（showFilmThumb）
     const filled = c.thumbs.filter(Boolean).length;
     if (film.dataset.clip !== String(c.id) || film.childElementCount !== THUMB_N || film.dataset.filled !== String(filled)) {
@@ -3152,25 +3160,25 @@
     }, () => { if (moved) tfChanged(); });
   }
 
-  // プレビュー画面を左ボタンで左右にドラッグ：0.5秒単位でスクラブ
-  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 0.5 秒進む（右）/ 戻る（左）
-  const STAGE_SCRUB_STEP = 0.5;
-  const STAGE_SCRUB_PX = 20;
+  // プレビュー画面を左ボタン（指）で左右にドラッグ：1 コマ単位でスクラブ
+  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 1 コマ進む（右）/ 戻る（左）
+  //   ソース表示：そのクリップの実際のコマ（コマ送りと同じ）。全体表示：完成動画のコマ（出力の fps）
+  const STAGE_SCRUB_PX = 8;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && keyPick.clip) { e.preventDefault(); pickKeyColor(e); return; }
     if (e.button === 0 && anno.on) { startStroke(e); return; }
     if (e.button === 0 && tfTool.on && !liveRec()) { startTfDrag(e); return; }
     if (e.button === 0 && maskTool.on && !liveRec()) { startMaskDraw(e); return; }
     if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
-    let base;
+    let base; // 押したときのコマ番号（0 から）
     if (state.mode === 'source') {
       const c = selectedClip();
       if (!c || !c.ready) return;
-      base = vTime(c.video);
+      base = srcFrameAt(c, vTime(c.video));
     } else {
       buildPieces();
       if (!totalDur) return;
-      base = state.progT;
+      base = Math.round(state.progT * settings.fps);
     }
     stop();
     const x0 = e.clientX;
@@ -3180,19 +3188,22 @@
       const steps = Math.trunc((ev.clientX - x0) / STAGE_SCRUB_PX);
       if (steps === last) return;
       last = steps;
-      let t;
+      let f, n;
       if (state.mode === 'source') {
         const c = selectedClip();
-        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, c.duration);
-        seekSource(t);
+        const b = srcBounds(c);
+        n = b.length - 1;
+        f = clamp(base + steps, 0, n - 1);
+        seekSource(b[f]);
       } else {
-        t = clamp(base + steps * STAGE_SCRUB_STEP, 0, totalDur);
-        seekProgram(t);
+        n = Math.max(1, Math.round(totalDur * settings.fps));
+        f = clamp(base + steps, 0, n - 1);
+        seekProgram(f / settings.fps);
         const p = pieces[state.pieceIdx];
         if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
       }
-      const d = steps * STAGE_SCRUB_STEP;
-      showTip(ev.clientX, ev.clientY, `${fmt(t)}（${d > 0 ? '+' : ''}${d.toFixed(1)}秒）`);
+      const d = f - base;
+      showTip(ev.clientX, ev.clientY, `${f + 1} / ${n} コマ（${d > 0 ? '+' : ''}${d} コマ）`);
     }, () => stage.classList.remove('scrubbing'));
   });
 
