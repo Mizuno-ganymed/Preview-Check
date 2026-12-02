@@ -3160,10 +3160,11 @@
     }, () => { if (moved) tfChanged(); });
   }
 
-  // プレビュー画面を左ボタン（指）で左右にドラッグ：1 コマ単位でスクラブ
-  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに 1 コマ進む（右）/ 戻る（左）
-  //   ソース表示：そのクリップの実際のコマ（コマ送りと同じ）。全体表示：完成動画のコマ（出力の fps）
-  const STAGE_SCRUB_PX = 8;
+  // プレビュー画面を左ボタン（指）で左右にドラッグ：5 コマ単位でスクラブ（1 コマずつはコマ送りボタンで）
+  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに STAGE_SCRUB_FRAMES コマ進む（右）/ 戻る（左）
+  //   ソース表示：そのクリップの実際のコマ（コマ送りと同じ数え方）。全体表示：完成動画のコマ（出力の fps）
+  const STAGE_SCRUB_FRAMES = 5;
+  const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && keyPick.clip) { e.preventDefault(); pickKeyColor(e); return; }
     if (e.button === 0 && anno.on) { startStroke(e); return; }
@@ -3193,11 +3194,11 @@
         const c = selectedClip();
         const b = srcBounds(c);
         n = b.length - 1;
-        f = clamp(base + steps, 0, n - 1);
+        f = clamp(base + steps * STAGE_SCRUB_FRAMES, 0, n - 1);
         seekSource(b[f]);
       } else {
         n = Math.max(1, Math.round(totalDur * settings.fps));
-        f = clamp(base + steps, 0, n - 1);
+        f = clamp(base + steps * STAGE_SCRUB_FRAMES, 0, n - 1);
         seekProgram(f / settings.fps);
         const p = pieces[state.pieceIdx];
         if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
