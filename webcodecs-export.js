@@ -610,7 +610,8 @@
           if (img) {
             const [iw, ih] = source.size(img);
             const tf = job.tfAt ? job.tfAt(clip, t - tr.firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
-            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, img, iw, ih, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity, tr.mask);
+            const [kimg, kw, kh] = keyedImage(clip, img, iw, ih); // 色抜き
+            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity, tr.mask);
           }
           // このクリップを使い終わったら解放
           if (tr.lastIndexOf.get(clip) === tr.pi && (f + 1) / fps >= p.outStart + p.outDur) { source.close(); tr.source = null; tr.sourceClip = null; }
@@ -878,7 +879,112 @@
     g.restore();
   }
 
-  window.ClipJoinerOverlay = { drawBadge, drawFrameNo, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
+  /*
+   * 色抜き（簡易キーイング）：指定した色に近い部分を透明にする。プレビューと書き出しで共通。
+   *   key = { on, color: '#rrggbb', tol（範囲 0〜100）, soft（境目のやわらかさ 0〜100） }
+   *   返り値：[描ける絵, 幅, 高さ]（色抜きした絵は、この関数が持つキャンバス。次に呼ぶまで有効）
+   * 色の近さは、明るさ（Y）と色み（Cb・Cr）で測る。抜く色に色みがあるとき（緑・青など）は色みを重く見て、
+   * 明るさの違い（影やムラ）は大目に見る。白・黒・グレーを抜くときは、明るさで測る。
+   * WebGL で処理する（1コマごとに全画素を見るため）。使えない環境では、小さくして計算する。
+   */
+  const KEY_VS = 'attribute vec2 p; varying vec2 uv; void main(){ uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }';
+  const KEY_FS = `precision mediump float;
+    uniform sampler2D tex; uniform vec3 key; uniform float tol; uniform float soft; uniform float wy;
+    varying vec2 uv;
+    vec3 ycc(vec3 c){ float y = dot(c, vec3(0.299, 0.587, 0.114)); return vec3(y, (c.b - y) * 0.564, (c.r - y) * 0.713); }
+    void main(){
+      vec4 c = texture2D(tex, uv);
+      vec3 rgb = c.a > 0.0 ? c.rgb / c.a : vec3(0.0);
+      vec3 d = ycc(rgb) - ycc(key);
+      float dist = sqrt(d.y * d.y + d.z * d.z + wy * wy * d.x * d.x);
+      gl_FragColor = c * smoothstep(tol, tol + soft + 0.0001, dist);
+    }`;
+  let keyer = null; // null：まだ作っていない / false：WebGL が使えない
+  function getKeyer() {
+    if (keyer !== null) return keyer;
+    try {
+      const cv = document.createElement('canvas');
+      const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
+      if (!gl) throw new Error('no webgl');
+      const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+      const pr = gl.createProgram();
+      gl.attachShader(pr, sh(gl.VERTEX_SHADER, KEY_VS));
+      gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, KEY_FS));
+      gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+      gl.useProgram(pr);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(pr, 'p');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      const u = (n) => gl.getUniformLocation(pr, n);
+      keyer = { cv, gl, key: u('key'), tol: u('tol'), soft: u('soft'), wy: u('wy') };
+      cv.addEventListener('webglcontextlost', () => { keyer = null; }); // 次に使うときに作り直す
+    } catch (e) { keyer = false; }
+    return keyer;
+  }
+  function keyParams(key) {
+    const h = /^#?([0-9a-f]{6})$/i.exec(key.color || '') ? key.color.replace('#', '') : '00ff00';
+    const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+    const y = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    const sat = Math.hypot((rgb[2] - y) * 0.564, (rgb[0] - y) * 0.713); // 抜く色の色みの強さ
+    const t = clamp((sat - 0.04) / 0.11, 0, 1);
+    return { rgb, tol: (clamp(key.tol, 0, 100) / 100) * 0.6, soft: (clamp(key.soft, 0, 100) / 100) * 0.3, wy: 1 - 0.7 * t * t * (3 - 2 * t) };
+  }
+  let keyCpuCanvas = null;
+  function keyImage(img, iw, ih, key) {
+    if (!img || !iw || !ih) return [img, iw, ih];
+    const P = keyParams(key);
+    const k = getKeyer();
+    if (k) {
+      try {
+        const { gl, cv } = k;
+        const sc = Math.min(1, 4096 / Math.max(iw, ih));
+        const w = Math.max(1, Math.round(iw * sc)), h = Math.max(1, Math.round(ih * sc));
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+        gl.viewport(0, 0, w, h);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.uniform3f(k.key, P.rgb[0], P.rgb[1], P.rgb[2]);
+        gl.uniform1f(k.tol, P.tol); gl.uniform1f(k.soft, P.soft); gl.uniform1f(k.wy, P.wy);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        return [cv, w, h];
+      } catch (e) { /* 下の方法で */ }
+    }
+    // WebGL が使えないとき：小さくして計算する（遅いので 640px まで）
+    try {
+      const sc = Math.min(1, 640 / Math.max(iw, ih));
+      const w = Math.max(1, Math.round(iw * sc)), h = Math.max(1, Math.round(ih * sc));
+      const cv = keyCpuCanvas || (keyCpuCanvas = document.createElement('canvas'));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.clearRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
+      const im = g.getImageData(0, 0, w, h), d = im.data;
+      const ky = 0.299 * P.rgb[0] + 0.587 * P.rgb[1] + 0.114 * P.rgb[2], kb = (P.rgb[2] - ky) * 0.564, kr = (P.rgb[0] - ky) * 0.713;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+        const y = 0.299 * r + 0.587 * gg + 0.114 * b;
+        const dy = (y - ky) * P.wy, db = (b - y) * 0.564 - kb, dr = (r - y) * 0.713 - kr;
+        const x = clamp((Math.sqrt(dy * dy + db * db + dr * dr) - P.tol) / (P.soft + 0.0001), 0, 1);
+        d[i + 3] = Math.round(d[i + 3] * x * x * (3 - 2 * x));
+      }
+      g.putImageData(im, 0, 0);
+      return [cv, w, h];
+    } catch (e) { return [img, iw, ih]; }
+  }
+  // クリップに色抜きの設定があれば、色抜きした絵にする
+  const keyedImage = (clip, img, iw, ih) => (clip && clip.key && clip.key.on ? keyImage(img, iw, ih, clip.key) : [img, iw, ih]);
+
+  window.ClipJoinerOverlay = { keyImage, keyedImage, drawBadge, drawFrameNo, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
 
   // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
   async function openFrameSource(file, startTime) {

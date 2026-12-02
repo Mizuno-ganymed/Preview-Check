@@ -192,6 +192,7 @@
       muted: false, volume: 1,
       flipH: false, flipV: false, // 左右反転・上下反転
       tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
+      key: keyDefault(),         // 色抜き（キーイング）：{ on, color, tol, soft }
       track: activeTid,          // 入っているトラック（A / B / C）
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
@@ -349,11 +350,13 @@
    *  キーとキーの間は補間する。最初のキーより前・最後のキーより後は、そのキーの値のまま。
    *  プレビュー（全体表示）、実時間で録画、コマ落ちなしの書き出し、ffmpeg のすべてに入る。
    */
+  const keyDefault = () => ({ on: false, color: '#ffffff', tol: 20, soft: 15 }); // 色抜きの初期値（白を抜く）
   const TF_PROPS = ['x', 'y', 's', 'r'];
   const tfDefault = () => ({ x: 0, y: 0, s: 1, r: 0 });
   const tfPick = (k) => ({ x: k.x, y: k.y, s: k.s, r: k.r });
   const tfTool = { on: false, sig: '' }; // プレビューをドラッグして動かすツール
   const maskTool = { on: false, sig: '', drawing: null }; // トラックのマスク（手描きの範囲）を描くツール
+  const keyPick = { clip: null };          // 色抜きの色を、プレビューから拾っている最中のクリップ
   let tfVersion = 0;                      // 動きを変えるたびに増やす（表示の更新用）
   function tfSorted(c) { return c.tfKeys.slice().sort((a, b) => a.t - b.t); }
   // 0→1 の補間カーブ。a, b は始点・終点での傾き（1 = 直線のまま、0 = なめらかに止まる）
@@ -549,10 +552,30 @@
     octx.restore();
   }
 
+  let checkerPat = null;
+  function fillChecker(g, W, H) {
+    if (!checkerPat) {
+      const c = document.createElement('canvas'); c.width = c.height = 2;
+      const x = c.getContext('2d'); x.fillStyle = '#5a5f6b'; x.fillRect(0, 0, 2, 2); x.fillStyle = '#3f434d'; x.fillRect(0, 0, 1, 1); x.fillRect(1, 1, 1, 1);
+      checkerPat = c;
+    }
+    const s = Math.max(8, Math.round(H / 45));
+    g.save();
+    g.imageSmoothingEnabled = false;
+    const p = g.createPattern(checkerPat, 'repeat');
+    p.setTransform(new DOMMatrix().scale(s, s));
+    g.fillStyle = p;
+    g.fillRect(0, 0, W, H);
+    g.restore();
+  }
   function drawImageFit(img, vw, vh, clip) {
     const W = screen.width, H = screen.height;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
+    if (clip && clip.key && clip.key.on && !keyPick.clip) {
+      fillChecker(sctx, W, H); // 抜けた所が分かるように
+      [img, vw, vh] = window.ClipJoinerOverlay.keyedImage(clip, img, vw, vh);
+    }
     // 全体表示では、クリップの動き（位置・スケール・回転）を入れる
     let tf = null;
     if (clip && state.mode === 'program') {
@@ -602,7 +625,8 @@
     for (const [tr, c, [img, w, h]] of layers) {
       const st = clipStartOut(c);
       const tf = st == null ? null : tfForDraw(c, state.progT - st);
-      O.compositeLayer(sctx, layerCanvas(), W, H, (g) => O.drawLayer(g, W, H, img, w, h, 0, settings.fit, !!c.flipH, !!c.flipV, tf), tr.opacity, tr.mask);
+      const [kimg, kw, kh] = keyPick.clip === c ? [img, w, h] : O.keyedImage(c, img, w, h); // 色抜き（色を拾っている間は元の絵）
+      O.compositeLayer(sctx, layerCanvas(), W, H, (g) => O.drawLayer(g, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), tr.opacity, tr.mask);
     }
     drawOverlays();
     drawAnnotations();
@@ -1414,7 +1438,7 @@
       clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
         muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, keys: c.keys.map((k) => ({ ...k })),
-        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })),
+        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), key: { ...c.key },
       })),
     });
   }
@@ -1425,6 +1449,7 @@
       if (!c) continue;
       Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, flipH: !!d.flipH, flipV: !!d.flipV, keys: d.keys });
       c.tf = d.tf ? { ...d.tf } : tfDefault();
+      c.key = d.key ? { ...d.key } : keyDefault();
       c.tfKeys = d.tfKeys || [];
       updateClipGain(c);
     }
@@ -1940,7 +1965,7 @@
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       tf: { ...src.tf }, tfKeys: src.tfKeys.map((k) => ({ ...k, id: uid() })),
-      frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed,
+      frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key },
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     c.video.addEventListener('loadedmetadata', () => {
@@ -1992,6 +2017,7 @@
               : c.still ? el('span', { class: 'badge-seq still', title: '静止画（参考画）' }, '静止画')
               : c.seq ? el('span', { class: 'badge-seq', title: `PNG 連番 ${c.seq.files.length} 枚・${c.seq.fps}fps` }, `連番 ${c.seq.fps}fps`) : null,
             c.flipH ? el('span', { class: 'badge-flip', title: '左右反転' }, '⇋') : null,
+            c.key && c.key.on ? el('span', { class: 'badge-flip', title: `色抜き（${c.key.color} を透明に）` }, '抜') : null,
             c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null,
             c.ready && clipHasTf(c) ? el('span', { class: 'badge-flip', title: c.tfKeys.length ? `動き（キー ${c.tfKeys.length}）` : '動き（位置・スケール・回転）' }, '✥') : null),
         ),
@@ -2183,6 +2209,40 @@
     vol.addEventListener('input', () => { c.volume = +vol.value; updateClipGain(c); });
     vol.addEventListener('change', () => { refreshAll(); });
     box.append(el('div', { class: 'group', id: 'tfGroup' }));
+    // 色抜き（キーイング）
+    {
+      const k = c.key;
+      const setKey = (patch, msg) => { commit(); Object.assign(k, patch); if (msg) toast(msg); refreshAll(); };
+      const keySlider = (label, prop, title) => {
+        const inp = el('input', { type: 'range', min: 0, max: 100, step: 1, value: k[prop], title });
+        const out = el('span', { style: 'min-width:30px;text-align:right;font-variant-numeric:tabular-nums' }, String(k[prop]));
+        let committed = false;
+        inp.addEventListener('input', () => { if (!committed) { commit(); committed = true; } k[prop] = +inp.value; out.textContent = inp.value; });
+        inp.addEventListener('change', () => { committed = false; });
+        return el('div', { class: 'row' }, el('span', { class: 'lbl', title }, label), inp, out);
+      };
+      const colorInp = el('input', { type: 'color', value: k.color, title: '抜く色' });
+      colorInp.addEventListener('change', () => setKey({ color: colorInp.value, on: true }));
+      box.append(el('div', { class: 'group' },
+        el('div', { class: 'group-title' }, '色抜き（キーイング）',
+          el('button', { class: 'btn small', title: `このクリップの色抜きの設定を、タイムライン ${c.track} のすべてのクリップに写します`, onclick: () => {
+            commit();
+            const list = trackOf(c).clips.filter((x) => !x.gap);
+            for (const x of list) x.key = { ...k };
+            toast(`タイムライン ${c.track} の ${list.length} クリップに、同じ色抜きを設定しました`);
+            refreshAll();
+          } }, `${c.track} の全クリップへ`)),
+        el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: k.on, onchange: (e) => setKey({ on: e.target.checked }) }), '指定した色を透明にする'),
+        el('div', { class: 'row' }, el('span', { class: 'lbl' }, '抜く色'), colorInp,
+          el('button', { class: 'btn small' + (keyPick.clip === c ? ' on' : ''), title: 'プレビューを押して、その場所の色を「抜く色」にします', onclick: () => startKeyPick(c) }, '画面から拾う')),
+        el('div', { class: 'speed-presets' },
+          [['白', '#ffffff'], ['黒', '#000000'], ['緑', '#00ff00'], ['青', '#0000ff']].map(([n, col]) =>
+            el('button', { class: 'btn' + (k.on && k.color.toLowerCase() === col ? ' on' : ''), onclick: () => setKey({ color: col, on: true }) }, n))),
+        keySlider('範囲', 'tol', '抜く色に近い色を、どこまで透明にするか（大きいほど広く抜けます）'),
+        keySlider('境目', 'soft', '境目のやわらかさ（大きいほど、境目が半透明になります）'),
+        el('p', { class: 'note' }, '指定した色に近い部分を透明にして、下のタイムラインの絵が見えるようにします（白い紙の線画を背景に重ねる、グリーンバックを抜く、など）。簡易的な色抜きなので、境目に色が残ることがあります。ソース表示では、抜けた所がチェック柄で見えます。プレビュー・コマの保存・書き出しに反映されます。'),
+      ));
+    }
     renderTfPanel(true);
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, '向き'),
@@ -2441,6 +2501,54 @@
     if (!maskTool.drawing) octx.closePath();
     octx.stroke();
     octx.restore();
+  }
+
+  // 色抜き：プレビューを押して、その場所の色を「抜く色」にする
+  function startKeyPick(c) {
+    if (blockedWhileRec()) return;
+    if (keyPick.clip === c) { endKeyPick(); return; }
+    stop();
+    if (anno.on) setPencil(false);
+    if (tfTool.on) setTfTool(false, true);
+    if (maskTool.on) setMaskTool(false, true);
+    keyPick.clip = c;
+    stage.classList.add('key-pick');
+    renderInspector();
+    toast('プレビューで、抜きたい色の場所を押してください（Esc でやめる）');
+  }
+  function endKeyPick() {
+    keyPick.clip = null;
+    stage.classList.remove('key-pick');
+    renderInspector();
+  }
+  function pickKeyColor(e) {
+    const c = keyPick.clip;
+    const O = window.ClipJoinerOverlay;
+    const W = screen.width, H = screen.height;
+    // そのクリップの、色抜きをしていない絵を、画面と同じ位置に描いて色を読む
+    let v = null, tf = null;
+    if (state.mode === 'source') { if (selectedClip() === c) v = c.video; }
+    else {
+      const tr = trackOf(c);
+      if (tr.video && tr.video._clip === c) { v = tr.video; const st = clipStartOut(c); tf = st == null ? null : tfForDraw(c, state.progT - st); }
+    }
+    const f = v ? frameImage(v) : null;
+    if (!f) { toast('このクリップが映っている位置で、もう一度押してください'); return; }
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    O.drawLayer(g, W, H, f[0], f[1], f[2], 0, settings.fit, !!c.flipH, !!c.flipV, tf);
+    const [px, py] = screenPoint(e);
+    const x = clamp(Math.round(px * W), 1, W - 2), y = clamp(Math.round(py * H), 1, H - 2);
+    const d = g.getImageData(x - 1, y - 1, 3, 3).data; // まわり 3×3 の平均（ノイズ対策）
+    let r = 0, gg = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
+    if (!n) { toast('そこには、このクリップの絵がありません'); return; }
+    const hex = '#' + [r, gg, b].map((s) => Math.round(s / n).toString(16).padStart(2, '0')).join('');
+    commit();
+    Object.assign(c.key, { color: hex, on: true });
+    endKeyPick();
+    refreshAll();
+    toast(`抜く色を ${hex} にしました`);
   }
 
   // 動きツール：プレビューをドラッグしてクリップを動かす
@@ -3032,6 +3140,7 @@
   const STAGE_SCRUB_STEP = 0.5;
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
+    if (e.button === 0 && keyPick.clip) { e.preventDefault(); pickKeyColor(e); return; }
     if (e.button === 0 && anno.on) { startStroke(e); return; }
     if (e.button === 0 && tfTool.on && !liveRec()) { startTfDrag(e); return; }
     if (e.button === 0 && maskTool.on && !liveRec()) { startMaskDraw(e); return; }
@@ -3332,7 +3441,9 @@
       const f = frameImage(c.video);
       if (!f) return { error: '読み込み中です。少し待ってからもう一度お試しください' };
       if (!c.seq) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); }
-      O.drawLayer(g, W, H, f[0], f[1], f[2], 0, settings.fit, !!c.flipH, !!c.flipV, null);
+      const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2]);
+      if (c.key.on) g.clearRect(0, 0, W, H); // 色抜きしたクリップは、透明を残す
+      O.drawLayer(g, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, null);
       return { canvas: cv, label: c.name.replace(/\.[^.]+$/, '').replace(/#+/g, '') };
     }
     const ids = what === 'all' ? stackOrder.filter((id) => trackById(id).visible) : [what];
@@ -3349,7 +3460,8 @@
       const c = tr.video._clip;
       const st = clipStartOut(c);
       const tf = st == null ? null : tfForDraw(c, state.progT - st);
-      O.compositeLayer(g, tmp, W, H, (gg) => O.drawLayer(gg, W, H, f[0], f[1], f[2], 0, settings.fit, !!c.flipH, !!c.flipV, tf), what === 'all' ? tr.opacity : 1, tr.mask);
+      const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2]);
+      O.compositeLayer(g, tmp, W, H, (gg) => O.drawLayer(gg, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), what === 'all' ? tr.opacity : 1, tr.mask);
     }
     return { canvas: cv, label: what === 'all' ? '全体' : what };
   }
@@ -4824,7 +4936,7 @@
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
-      case 'Escape': if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
