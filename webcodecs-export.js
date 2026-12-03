@@ -1,8 +1,8 @@
-/* コマ落ちしない書き出し（WebCodecs）
+/* フレーム落ちしない書き出し（WebCodecs）
  *
  * 再生しながら録画するのではなく、元動画のフレームを1枚ずつデコードし、
  * 出力の各フレームを組み立ててエンコードする。実時間に縛られないので、
- * パソコンが遅くてもコマ落ちや尺のずれが起きない。
+ * パソコンが遅くてもフレーム落ちや尺のずれが起きない。
  *
  *  映像: MP4 / MOV は mp4box.js でサンプル表を読み、WebM / MKV は自前の簡易パーサで読む。
  *        VideoDecoder → OffscreenCanvas で合成 → VideoEncoder（H.264 優先、なければ VP9 / AV1）
@@ -341,7 +341,7 @@
           const done = () => { clearTimeout(to); res(); };
           const to = setTimeout(done, 5000);
           v.addEventListener('seeked', done, { once: true });
-          v.currentTime = t + 0.0005; // コマの境目ちょうどだと1つ前のコマが出ることがあるため
+          v.currentTime = t + 0.0005; // フレームの境目ちょうどだと1つ前のフレームが出ることがあるため
         });
       }
       return v;
@@ -350,7 +350,7 @@
     close() { if (this.v) { this.v.removeAttribute('src'); this.v.load(); } }
   }
 
-  // PNG 連番：コマの画像をそのまま読む（アルファ付き）
+  // PNG 連番：フレームの画像をそのまま読む（アルファ付き）
   class SeqFrameSource {
     constructor(seq) { this.seq = seq; this.rotation = 0; this.slow = false; this.cur = null; this.curIdx = -1; }
     async frameAt(t) {
@@ -885,7 +885,7 @@
    *   返り値：[描ける絵, 幅, 高さ]（色抜きした絵は、この関数が持つキャンバス。次に呼ぶまで有効）
    * 色の近さは、明るさ（Y）と色み（Cb・Cr）で測る。抜く色に色みがあるとき（緑・青など）は色みを重く見て、
    * 明るさの違い（影やムラ）は大目に見る。白・黒・グレーを抜くときは、明るさで測る。
-   * WebGL で処理する（1コマごとに全画素を見るため）。使えない環境では、小さくして計算する。
+   * WebGL で処理する（1フレームごとに全画素を見るため）。使えない環境では、小さくして計算する。
    */
   const KEY_VS = 'attribute vec2 p; varying vec2 uv; void main(){ uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }';
   const KEY_FS = `precision mediump float;
