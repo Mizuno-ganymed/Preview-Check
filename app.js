@@ -589,9 +589,11 @@
   // キャンバスに描けるもの（PNG 連番は、いま表示しているフレームの画像）
   const drawable = (v) => (v.isSeq ? v.image() : v);
   // 動画の、いま表示できる画像（シーク中は作り置き）。まだ何もなければ null
-  function frameImage(video) {
+  function frameImage(video, lenient) {
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
     if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
+    // 再生中に追いつくためのシークをしている間は、粗い作り置きに切り替えず、いま持っている絵をそのまま使う
+    if (lenient && state.playing && !ready && video.readyState >= 2 && video.videoWidth) return [drawable(video), video.videoWidth, video.videoHeight];
     const c = video._clip;
     if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
       const target = vTime(video);
@@ -616,7 +618,7 @@
     for (const id of stackOrder) {
       const tr = trackById(id);
       if (!tr.visible || !tr.video || tr.idx < 0) continue;
-      const f = frameImage(tr.video);
+      const f = frameImage(tr.video, tr.id !== leadTid);
       if (!f) { if (anno.dirty) drawAnnotations(); return; } // 届くまで前の絵のまま
       layers.push([tr, tr.video._clip, f]);
     }
@@ -670,7 +672,7 @@
       // 2秒たっても進まなければ、再生をかけ直す
       if (now - stallSince > 2000 && now - lastRecover > 2000) {
         lastRecover = now;
-        v.play().catch(() => {});
+        playEl(v);
         if (!v.seeking && v.readyState < 2) requestSeek(v, v.currentTime);
       }
     } else stallSince = 0;
@@ -750,8 +752,8 @@
       if (v.seeking) return;
       // 小さなずれはシークせずに再生速度を少し変えて追いつく（シーク中は映像が止まるため）
       const drift = target - v.currentTime;
-      if (Math.abs(drift) > 0.6) requestSeek(v, target);
-      else v.playbackRate = Math.abs(drift) < 0.04 ? 1 : clamp(1 + drift * 0.5, 0.85, 1.15);
+      if (Math.abs(drift) > 0.6) { v._adj = 0; requestSeek(v, Math.min(target + seekAhead(v, 1), c.out - 0.02)); }
+      else nudgeRate(v, 1, drift);
     } else {
       if (!v.paused) v.pause();
       if (v.playbackRate !== 1) v.playbackRate = 1;
@@ -1027,7 +1029,6 @@
       gain.connect(monitorGain);
       gain.connect(recBus);
       c.audio = { src, gain };
-      c.video.muted = false;
       updateClipGain(c);
     } catch (e) { console.warn('audio attach failed', e); }
   }
@@ -1036,8 +1037,79 @@
   function updateClipGain(c) {
     const off = c.muted || settings.noAudio || trackSilent(c);
     if (c.audio) c.audio.gain.gain.value = off ? 0 : c.volume;
-    else { c.video.muted = off; c.video.volume = clamp(c.volume, 0, 1); }
+    else c.video.volume = clamp(c.volume, 0, 1);
+    applyElMute(c);
   }
+  /*
+   * 音の出る動画を同時に再生できない端末（iPhone・iPad）への対応
+   *   iOS は、消音していない動画を 2 本同時に再生すると、先に再生していた方を止めてしまう（音量 0 でも同じ）。
+   *   タイムラインを重ねて再生すると、止める・かけ直すの繰り返しになり、ひどくかくつく・止まる原因になる。
+   *   そこで、こういう端末では「音を出す 1 本」だけを残し、ほかの動画は消音（muted）にして再生する。
+   *   音を出す 1 本：編集中のトラック → 先導するトラック → 上に重なっているトラックの順で、いまのクリップの音が on のもの。
+   *   ほかの端末でも、再生中の動画が勝手に止められたら、同じ扱いに切り替える（tickProgram）。
+   *   ※ この扱いの間は、重ねた 2 本目以降の音は鳴らない（通常レンダリングの書き出しには、設定どおり全部入る）
+   */
+  const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let singleAudio = IS_IOS;
+  const clipSounds = (c) => !!c && !c.seq && c.hasAudio !== false && !c.muted && !settings.noAudio && !trackSilent(c);
+  function applyElMute(c) {
+    if (c.seq) return;
+    const off = c.muted || settings.noAudio || trackSilent(c);
+    const want = (singleAudio && c.polMute !== false) || (c.audio ? false : off);
+    if (c.video.muted !== want) c.video.muted = want;
+  }
+  function audioOwnerVideo() {
+    if (state.mode !== 'program') { const c = selectedClip(); return c && clipSounds(c) ? c.video : null; }
+    const order = [activeTrack(), trackById(leadTid), ...stackOrder.slice().reverse().map((id) => trackById(id))];
+    for (const tr of order) if (tr && tr.visible && tr.video && tr.idx >= 0 && clipSounds(tr.video._clip)) return tr.video;
+    return null;
+  }
+  // 音を出す 1 本を決め直す。動画を再生する直前に必ず呼ぶ（消音していない動画が 2 本同時に動かないように）
+  function applyAudioPolicy() {
+    if (!singleAudio) return;
+    const owner = audioOwnerVideo();
+    let own = null;
+    for (const c of allClips()) {
+      if (c.seq) continue;
+      if (c.video === owner) { own = c; continue; }
+      if (c.polMute !== true) { c.polMute = true; applyElMute(c); }
+    }
+    if (own && own.polMute !== false) {
+      own.polMute = false;
+      // 再生中の動画の消音を解くと止められることがあるので、いったん止めてから解き、かけ直す
+      const wasPlaying = !own.video.paused && own.video.muted;
+      if (wasPlaying) own.video.pause();
+      applyElMute(own);
+      if (wasPlaying) own.video.play().catch(() => {});
+    }
+  }
+  function playEl(v) {
+    if (deferredPlays) { deferredPlays.push(v); return; }
+    applyAudioPolicy();
+    v.play().catch(() => {});
+  }
+  let deferredPlays = null; // seekProgram の間：全トラックの行き先を決めてから、まとめて再生する
+  function setSingleAudio(on) {
+    if (singleAudio === on) return;
+    singleAudio = on;
+    for (const c of allClips()) { c.polMute = undefined; applyElMute(c); }
+    if (on) applyAudioPolicy();
+  }
+  // 再生速度を少し変えて、ずれ（秒。正なら遅れている）を詰める。
+  //   速度を毎フレーム細かく変えると再生が乱れる端末があるので、段階（±6% / ±15%）で切り替え、十分に詰まるまでそのままにする
+  function nudgeRate(v, base, drift) {
+    const a = Math.abs(drift), sg = Math.sign(drift);
+    let adj = v._adj || 0;
+    if (a < 0.01 || (adj && Math.sign(adj) !== sg)) adj = 0;
+    if (a > 0.12) adj = sg * 2;
+    else if (a > 0.03 && adj === 0) adj = sg;
+    else if (Math.abs(adj) === 2 && a < 0.05) adj = sg;
+    v._adj = adj;
+    const want = clamp(base * (adj === 0 ? 1 : 1 + Math.sign(adj) * (Math.abs(adj) === 2 ? 0.15 : 0.06)), 0.0625, 16);
+    if (Math.abs(v.playbackRate - want) > 1e-4) v.playbackRate = want;
+  }
+  // 再生中の動画をシークするとき、シークにかかる時間のぶん先をねらう（終わった時に、また遅れていないように）
+  const seekAhead = (v, rate) => Math.min(0.5, v._seekLat != null ? v._seekLat : 0.12) * rate;
   // 書き出しに音声トラックを入れるか（全削除の設定、または全クリップの音声を削除済みなら入れない）
   function clipAudible(c) {
     return !c.muted && c.hasAudio !== false && !trackSilent(c);
@@ -1092,7 +1164,13 @@
     return v._seekTarget != null ? v._seekTarget : v.currentTime;
   }
   function installSeekChain(v) {
+    v.addEventListener('seeking', () => { if (v._seekT0 == null) v._seekT0 = performance.now(); });
     v.addEventListener('seeked', () => {
+      if (v._seekT0 != null) {
+        const lat = Math.min(1.5, (performance.now() - v._seekT0) / 1000);
+        v._seekLat = v._seekLat == null ? lat : v._seekLat * 0.6 + lat * 0.4;
+        v._seekT0 = null;
+      }
       // すぐ次のシークを出すと、届いたフレームが描画される前に消えてしまうので、
       // 描画ループ（先に登録済みの rAF）で1回描いてから次へ進む
       requestAnimationFrame(() => {
@@ -1156,7 +1234,7 @@
       v.playbackRate = 1;
       activeVideo = v;
       pauseAllExcept(v);
-      v.play().catch(() => {});
+      playEl(v);
       state.playing = true;
     } else {
       buildPieces();
@@ -1230,7 +1308,8 @@
         Math.abs(prev.srcEnd - p.srcStart) < EPS && v.currentTime >= p.srcStart - 0.05 && v.currentTime < p.srcStart + 0.35;
       if (!contiguous && Math.abs(vTime(v) - src) > 0.02) requestSeek(v, src);
       v.playbackRate = clamp(p.speed, 0.0625, 16);
-      if (state.playing && v.paused) v.play().catch(() => {});
+      v._adj = 0;
+      if (state.playing && v.paused) playEl(v);
     } else {
       if (!v.paused) v.pause();
       if (Math.abs(vTime(v) - src) > 0.001) requestSeek(v, src);
@@ -1279,13 +1358,14 @@
     if (v.paused) {
       if (Math.abs(vTime(v) - src) > 0.03) requestSeek(v, src);
       v.playbackRate = rate;
-      v.play().catch(() => {});
+      v._adj = 0;
+      playEl(v);
       return;
     }
     if (v.seeking || v._seekTarget != null) return;
     const drift = src - v.currentTime;
-    if (Math.abs(drift) > Math.max(0.3, rate * 0.2)) requestSeek(v, src);
-    else v.playbackRate = Math.abs(drift) < 0.02 ? rate : clamp(rate * (1 + drift * 2), Math.max(0.0625, rate * 0.7), Math.min(16, rate * 1.4));
+    if (Math.abs(drift) > Math.max(0.35, rate * 0.25)) { v._adj = 0; requestSeek(v, Math.min(src + seekAhead(v, rate), Math.max(src, p.srcEnd - 0.02))); }
+    else nudgeRate(v, rate, drift);
   }
   function afterTracksMoved() {
     state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
@@ -1293,6 +1373,7 @@
     leadTid = lead ? lead.id : null;
     activeVideo = lead ? lead.video : null;
     pauseUnused();
+    if (!deferredPlays) applyAudioPolicy();
   }
 
   function tickProgram(now) {
@@ -1311,6 +1392,15 @@
           state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
         }
         if (v.currentTime >= p.srcEnd - 0.008 || v.ended) done = true;
+        // 再生中なのに止まっている：端末が止めた（音の出る動画を同時に再生できない端末など）。ほかを消音にして、かけ直す
+        if (!done && v.paused && !v.seeking) {
+          if (!lead.pausedSince) lead.pausedSince = now;
+          else if (now - lead.pausedSince > 250) {
+            lead.pausedSince = 0;
+            if (!singleAudio && tracks.some((tr) => tr !== lead && tr.video && !tr.video.paused && !tr.video.muted)) setSingleAudio(true);
+            playEl(v);
+          }
+        } else lead.pausedSince = 0;
       } else {
         state.progT = p.outStart + (now - lead.holdWallStart) / 1000;
         if (state.progT >= p.outStart + p.outDur) done = true;
@@ -1337,12 +1427,16 @@
     // 止まっているときの位置は、必ず完成動画のフレームの境目（見えている絵 = 書き出されるフレーム）
     state.progT = clamp(snapOut(clamp(t, 0, totalDur)), 0, totalDur);
     leadTid = null;
+    deferredPlays = [];
     for (const tr of tracks) {
       const i = trackRuns(tr) ? trackPieceAt(tr, state.progT) : -1;
       if (i < 0) releaseTrack(tr);
       else enterTrackPiece(tr, i, state.progT, true);
     }
-    afterTracksMoved();
+    const plays = deferredPlays;
+    deferredPlays = null;
+    afterTracksMoved(); // ここで、音を出す 1 本を決める
+    for (const v of plays) v.play().catch(() => {});
   }
   function seekSource(t) {
     const c = selectedClip();
@@ -1401,6 +1495,7 @@
 
   // メインループ
   function loop(now) {
+    applyAudioPolicy();
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
       updatePip();
@@ -5172,7 +5267,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
