@@ -965,7 +965,9 @@
       const i = S.frameIndex(c.seq, srcT), n = c.seq.files.length;
       const num = c.seq.nums ? c.seq.nums[i] : null;
       const file = num != null && num !== i + 1 ? `（#${String(num).padStart(c.seq.digits, '0')}）` : '';
-      return `${i + 1} / ${n}${file}\n${name}`;
+      // 連番は、いま映っている 1 枚のファイル名を出す（分からないときは、連番の名前と番号）
+      const fname = c.seq.files[i] && c.seq.files[i].name;
+      return fname ? `${i + 1} / ${n}\n${fname}` : `${i + 1} / ${n}${file}\n${name}`;
     }
     const ft = c.frameTimes;
     if (ft && ft.length) {
