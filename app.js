@@ -604,7 +604,7 @@
     return ready ? [drawable(video), video.videoWidth, video.videoHeight] : null;
   }
   // 再生の状態表示（?diag）用の数（下の diagTick）
-  const diag = { el: null, t0: 0, last: 0, frames: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0 };
+  const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {} };
   let layerCv = null;
   function layerCanvas() {
     if (!layerCv) layerCv = document.createElement('canvas');
@@ -1077,12 +1077,13 @@
    *   ※ この扱いの間は、重ねた 2 本目以降の音は鳴らない（通常レンダリングの書き出しには、設定どおり全部入る）
    */
   const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const IS_MOBILE = IS_IOS || /Android/i.test(navigator.userAgent);
   let singleAudio = IS_IOS;
   const clipSounds = (c) => !!c && !c.seq && c.hasAudio !== false && !c.muted && !settings.noAudio && !trackSilent(c);
   function applyElMute(c) {
     if (c.seq) return;
     const off = c.muted || settings.noAudio || trackSilent(c);
-    const want = (singleAudio && c.polMute !== false) || (c.audio ? false : off);
+    const want = !!c.denied || (singleAudio && c.polMute !== false) || (c.audio ? false : off);
     if (c.video.muted !== want) c.video.muted = want;
     // 消音している動画は、速度を少し変えるときに音程を保つ処理をさせない（その処理で再生が引っかかる端末がある）
     if (singleAudio) {
@@ -1112,13 +1113,28 @@
       const wasPlaying = !own.video.paused && own.video.muted;
       if (wasPlaying) own.video.pause();
       applyElMute(own);
-      if (wasPlaying) own.video.play().catch(() => {});
+      if (wasPlaying) tryPlay(own.video);
     }
+  }
+  // 動画を再生する。端末に断られたら記録し、「音を出す再生」を断られたときは、消音にして再生を続ける
+  //   （iPhone・iPad は、画面を押した直後でないと、音の出る動画の再生を断ることがある。止まったままにしない）
+  function tryPlay(v) {
+    let p;
+    try { p = v.play(); } catch (e) { p = Promise.reject(e); }
+    if (!p || !p.catch) return;
+    p.catch((e) => {
+      const name = (e && e.name) || 'Error';
+      diag.errs[name] = (diag.errs[name] || 0) + 1;
+      if (name !== 'NotAllowedError' || v.muted || !state.playing) return;
+      const c = v._clip;
+      if (c && !c.seq) { c.denied = true; applyElMute(c); } else v.muted = true;
+      v.play().catch(() => {});
+    });
   }
   function playEl(v) {
     if (deferredPlays) { deferredPlays.push(v); return; }
     applyAudioPolicy();
-    v.play().catch(() => {});
+    tryPlay(v);
   }
   let deferredPlays = null; // seekProgram の間：全トラックの行き先を決めてから、まとめて再生する
   function setSingleAudio(on) {
@@ -1275,6 +1291,7 @@
 
   function play() {
     if (state.exporting && !state.exporting.running) return;
+    for (const c of allClips()) if (c.denied) { c.denied = false; applyElMute(c); }
     ensureAudio();
     if (state.mode === 'source') {
       const c = selectedClip();
@@ -1311,6 +1328,7 @@
     // 再生の開始待ち（スマホなどで読み込みが遅いとき）の動画も含めて、必ず全部止める
     for (const c of allClips()) {
       c.video.pause();
+      c.video._hold = false;
       if (c.pipVideo) c.pipVideo.pause();
     }
     syncPlayBtn();
@@ -1348,6 +1366,7 @@
   let leadMovedAt = 0;  // 先導する動画の時刻が最後に進んだ時（performance.now）
   let syncStartAt = 0;  // 再生を始めた時・位置を動かした時
   let leadCT = -1;
+  let leadPaused = false; // 先導する動画が（端末に）止められている
   // 小窓に出しているタイムライン（なければ null）
   const pipTrackId = () => (settings.pip && settings.pipTrack !== 'orig' ? settings.pipTrack : null);
   // 動画を動かすトラック：表示中、または小窓に出しているもの
@@ -1360,6 +1379,7 @@
     const v = p.clip.video;
     if (tr.video && tr.video !== v) tr.video.pause();
     tr.video = v;
+    v._hold = false;
     const src = srcTimeInPiece(p, t);
     if (p.type === 'play') {
       const contiguous = prev && !forceSeek && prev.clip === p.clip && prev.type === 'play' &&
@@ -1413,6 +1433,21 @@
       return;
     }
     const rate = clamp(p.speed, 0.0625, 16);
+    const now = performance.now();
+    if (v._hold) {
+      // 先に進みすぎたので止めて、先導が追いつくのを待っている。追いついたら（動き出すまでの時間のぶん手前で）再生に戻す
+      const ahead = v.currentTime - src;
+      if (!v.paused || v.seeking || v._seekTarget != null || ahead > 3 || ahead < -0.5) v._hold = false; // 状況が変わった：下のふつうの合わせ方へ
+      else {
+        if (ahead <= 0.06 * rate) {
+          v._hold = false;
+          v._adj = 0; v._dr = null;
+          v.playbackRate = rate;
+          playEl(v);
+        }
+        return;
+      }
+    }
     if (v.paused) {
       if (Math.abs(vTime(v) - src) > 0.03) { snapTrack(tr); requestSeek(v, src); }
       v.playbackRate = rate;
@@ -1421,14 +1456,24 @@
       return;
     }
     if (v.seeking || v._seekTarget != null) return;
-    const now = performance.now();
     const ct = v.currentTime;
     if (ct !== v._ct) { v._ct = ct; v._ctAt = now; }
+    const leadMoving = now - leadMovedAt <= 150, selfMoving = now - (v._ctAt || 0) <= 150;
+    const raw = src - ct;
+    // 先に進みすぎたとき（動き出すのが先導より早かった、先導が読み込みで止まった、など）は、
+    // 戻るシークや速度の変更はせず、この動画を止めて、先導が追いつくのを待つ（シークは絵が長く止まり、速度の変更はスマホで引っかかる）
+    //   先導が端末に止められているときは、ここでは待たない（tickProgram が、ほかを消音にしてかけ直す）
+    if (selfMoving && !leadPaused && raw < -(leadMoving ? 0.2 : 0.12) * rate && raw > -3 * rate) {
+      v.pause();
+      v._hold = true;
+      v._adj = 0; v._dr = null;
+      v._nHold = (v._nHold || 0) + 1;
+      return;
+    }
     // 再生を始めた直後・位置を動かした直後は、先導する動画とこの動画の両方が動き出すまで、ずれを直さない
     //   （動き出すまでの時間は動画ごとに違う。待たずに比べると、要らないシークや速度の変更をしてしまう）
     const sinceStart = now - syncStartAt;
-    if (sinceStart < 1500 && (now - leadMovedAt > 150 || now - (v._ctAt || 0) > 150)) return;
-    const raw = src - ct;
+    if (sinceStart < 1500 && (!leadMoving || !selfMoving)) return;
     // シークの後、動き出してから残っているずれを覚えて、次のシークでねらう先に足す
     if (v._calibFrom != null && ct > v._calibFrom + 0.1 * rate) {
       v._seekBias = clamp((v._seekBias || 0) + (raw / rate) * 0.7, -0.1, 1);
@@ -1467,6 +1512,7 @@
       let done = false;
       if (p.type === 'play') {
         if (v.currentTime !== leadCT) { leadCT = v.currentTime; leadMovedAt = now; }
+        leadPaused = v.paused;
         if (!v.seeking) {
           const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
           state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
@@ -1484,6 +1530,7 @@
         } else lead.pausedSince = 0;
       } else {
         leadMovedAt = now;
+        leadPaused = false;
         state.progT = p.outStart + (now - lead.holdWallStart) / 1000;
         if (state.progT >= p.outStart + p.outDur) done = true;
       }
@@ -1494,6 +1541,7 @@
     } else {
       // 映しているトラックがない時刻：時計で進める
       leadMovedAt = now;
+      leadPaused = false;
       state.progT += dt;
     }
     if (state.progT >= end - 1e-6) {
@@ -1515,7 +1563,7 @@
     deferredPlays = [];
     for (const tr of tracks) {
       tr.snapAt = 0; // 位置を動かしたら、控えの絵は使わない
-      if (tr.video) { tr.video._dr = null; tr.video._calibFrom = null; }
+      if (tr.video) { const tv = tr.video; tv._dr = null; tv._calibFrom = null; tv._hold = false; tv._ct = tv.currentTime; tv._ctAt = 0; }
       const i = trackRuns(tr) ? trackPieceAt(tr, state.progT) : -1;
       if (i < 0) releaseTrack(tr);
       else enterTrackPiece(tr, i, state.progT, true);
@@ -1523,7 +1571,7 @@
     const plays = deferredPlays;
     deferredPlays = null;
     afterTracksMoved(); // ここで、音を出す 1 本を決める
-    for (const v of plays) v.play().catch(() => {});
+    for (const v of plays) tryPlay(v);
   }
   function seekSource(t) {
     const c = selectedClip();
@@ -1588,17 +1636,21 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
+  const BUILD = '1204b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
-    for (const c of allClips()) if (!c.seq) c.video._nRate = c.video._nSeek = 0;
+    diag.errs = {};
+    for (const c of allClips()) if (!c.seq) c.video._nRate = c.video._nSeek = c.video._nHold = 0;
   }
-  function diagTick(now) {
+  function diagTick(now, drew) {
     if (!diag.el) {
       diag.el = el('pre', { id: 'diagBox', style: 'position:fixed;left:0;bottom:0;z-index:99999;margin:0;padding:4px 6px;font:10px/1.35 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.82);pointer-events:none;white-space:pre;max-width:100vw;overflow:hidden' });
       document.body.appendChild(diag.el);
       diag.t0 = diag.last = now;
     }
     diag.frames++;
+    if (drew) diag.draws++;
     diag.maxGap = Math.max(diag.maxGap, now - diag.last);
     diag.last = now;
     for (const tr of tracks) {
@@ -1611,40 +1663,58 @@
     }
     const span = now - diag.t0;
     if (span < 500) return;
-    const lines = [`diag iOS=${IS_IOS ? 1 : 0} 音1本=${singleAudio ? 1 : 0} 画面${screen.width}x${screen.height} dpr${window.devicePixelRatio} ${state.playing ? '再生中' : '停止'}`];
-    lines.push(`描画 ${Math.round((diag.frames * 1000) / span)}回/秒 最長${Math.round(diag.maxGap)}ms 合成 平均${(diag.drawMs / Math.max(1, diag.frames)).toFixed(1)}ms 最長${diag.drawMax.toFixed(0)}ms｜控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause}`);
+    const errs = Object.entries(diag.errs).map(([k, n]) => `${k.replace(/Error$/, '')}${n}`).join(' ') || 'なし';
+    const lines = [`diag ${BUILD} iOS=${IS_IOS ? 1 : 0} 音1本=${singleAudio ? 1 : 0} 画面${screen.width}x${screen.height} dpr${window.devicePixelRatio} ${settings.fps}fps ${state.playing ? '再生中' : '停止'}`];
+    lines.push(`画面更新${Math.round((diag.frames * 1000) / span)}回/秒 最長${Math.round(diag.maxGap)}ms 描画${Math.round((diag.draws * 1000) / span)}回/秒 平均${(diag.drawMs / Math.max(1, diag.draws)).toFixed(1)}ms 最長${diag.drawMax.toFixed(0)}ms`);
+    lines.push(`控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause} 再生の断り:${errs} 音:${audioCtx ? audioCtx.state : 'なし'}`);
     for (const tr of tracks) {
       const v = tr.video;
       if (!v || tr.idx < 0) continue;
       const p = tr.pieces[tr.idx];
       const lead = tr.id === leadTid;
-      let t = `${tr.id} ${lead ? '先導' : '追従'} ${v.muted ? '消音' : '音'} rs${v.readyState}${v.paused ? ' 停止' : ''}${v.seeking ? ' シーク中' : ''}`;
+      let t = `${tr.id} ${lead ? '先導' : '追従'} ${v.muted ? '消音' : '音'} rs${v.readyState}${v._hold ? ' 待機' : v.paused ? ' 停止' : ''}${v.seeking ? ' シーク中' : ''}`;
       if (!v.isSeq) {
         if (v._vfOn) { t += ` ${(((v._vf || 0) - (v._vfLast || 0)) * 1000 / span).toFixed(1)}枚/秒`; v._vfLast = v._vf || 0; }
         const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
         if (q) t += ` 落${q.droppedVideoFrames}/${q.totalVideoFrames}`;
         if (!lead && p && p.type === 'play') t += ` ずれ${Math.round((srcTimeInPiece(p, state.progT) - v.currentTime) * 1000)}ms`;
-        t += ` 速度${v.playbackRate.toFixed(2)} 変更${v._nRate || 0} シーク${v._nSeek || 0}`;
-        t += ` ${v.videoWidth}x${v.videoHeight}`;
+        t += ` 速度${v.playbackRate.toFixed(2)} 変更${v._nRate || 0} シーク${v._nSeek || 0} 待機${v._nHold || 0}`;
+        let ahead = 0;
+        try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.05 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime; } catch (e) { /* ignore */ }
+        const c = v._clip;
+        const mbps = c && c.file && c.duration ? (c.file.size * 8) / c.duration / 1e6 : 0;
+        t += `\n  ${v.videoWidth}x${v.videoHeight} ${c ? srcFps(c) : '?'}fps ${mbps.toFixed(0)}Mbps 先読み${ahead.toFixed(1)}秒${v.error ? ' エラー' + v.error.code : ''}`;
       }
       lines.push(t);
     }
     diag.el.textContent = lines.join('\n');
-    diag.t0 = now; diag.frames = 0; diag.maxGap = 0; diag.drawMs = 0; diag.drawMax = 0;
+    diag.t0 = now; diag.frames = 0; diag.draws = 0; diag.maxGap = 0; diag.drawMs = 0; diag.drawMax = 0;
   }
 
+  let drawAcc = 0, lastLoopAt = 0;
   // メインループ
   function loop(now) {
     applyAudioPolicy();
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
       updatePip();
-      if (DIAG) {
+      // スマホ・タブレット：再生中の描き直しは、完成動画のフレームレートまでにする
+      //   （60fps の素材を 30fps の完成動画で見るとき、画面を 1 秒に 60 回描き直しても、見える絵は書き出しと違うだけで負担が倍になる）
+      let draw = true;
+      if (IS_MOBILE && state.playing) {
+        const period = 1000 / settings.fps;
+        drawAcc += Math.min(100, now - (lastLoopAt || now));
+        if (drawAcc < period - 2) draw = false;
+        else drawAcc = Math.min(drawAcc - period, period);
+      } else drawAcc = 0;
+      lastLoopAt = now;
+      if (!draw) { if (DIAG) diagTick(now, false); }
+      else if (DIAG) {
         const t0 = performance.now();
         drawComposite();
         const d = performance.now() - t0;
         diag.drawMs += d; diag.drawMax = Math.max(diag.drawMax, d);
-        diagTick(now);
+        diagTick(now, true);
       } else drawComposite();
     } else {
       const c = selectedClip();
