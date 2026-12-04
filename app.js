@@ -1768,16 +1768,26 @@
    *   押し続け（キー・ボタン）：押してから HOLD_DELAY ミリ秒たつと、絵が出しだい次のコマへ進む（stepHold）。
    *     時計で一定間隔に進めると、絵が出るのを待つ分と噛み合わず、遅くなる（80 ミリ秒ごとの時計で、
    *     1 コマに 90 ミリ秒かかると、1 回おきにしか進まない）。速さの上限は 1 秒に 20 コマ（HOLD_MIN）。
-   *     キーの押し続けも、OS のキーの繰り返しは使わず、同じ仕組みで進める（OS の設定で速さが変わらない）
+   *     キーの押し続け：OS のキーの繰り返しが届き始めたら、同じ仕組みで進める（速さは OS の繰り返しの間隔に左右されない）。
+   *     繰り返しが届いている間だけ続ける（keyStepHold）。キーを離した知らせが届かなくても（ほかのキーと重なったときなど）、
+   *     繰り返しが途絶えれば止まる
    */
   const HOLD_DELAY = 300; // 押し続けて、繰り返しが始まるまで
-  const HOLD_MIN = 50;    // 押し続けたときの、コマ送りの最短の間隔
+  const HOLD_MIN = 40;    // 押し続けたときの、コマ送りの最短の間隔（画面更新の区切りに合わせると 50 ミリ秒 = 1 秒に 20 コマ）
   let stepBusy = false, stepBusyAt = 0, stepQueued = 0, inStep = false;
   let stepHold = 0, stepHoldTimer = null;
+  // ボタン：押し続けて HOLD_DELAY たったら始める。dir = 0 でやめる
   function setStepHold(dir) {
     if (stepHoldTimer != null) { clearTimeout(stepHoldTimer); stepHoldTimer = null; }
     stepHold = 0;
     if (dir) stepHoldTimer = setTimeout(() => { stepHoldTimer = null; stepHold = dir; }, HOLD_DELAY);
+  }
+  // キー：OS の繰り返しが届くたびに呼ぶ。届かなくなって KEY_HOLD_LOST たったら、やめる
+  const KEY_HOLD_LOST = 700;
+  function keyStepHold(dir) {
+    if (stepHoldTimer != null) clearTimeout(stepHoldTimer);
+    stepHold = dir;
+    stepHoldTimer = setTimeout(() => { stepHoldTimer = null; stepHold = 0; }, KEY_HOLD_LOST);
   }
   const STEP_WAIT_MAX = 2500; // これだけ待ってもシークが終わらないときは、受け付ける（固まったままにしない）
   function stepVideos() {
@@ -2168,7 +2178,9 @@
   const scrubQueue = [];
   let scrubBusy = false;
   // 再生中・書き出し中は、裏の作り置きを止めて動画の処理を譲る
-  function playbackBusy() { return state.playing || !!state.exporting; }
+  // 再生中・書き出し中・コマ送りの最中は、裏の作り置き（スクラブ用の画像・サムネイル）を休む
+  //   （同じ動画を裏でシークして描くので、コマ送りのシークと描画が遅くなる）
+  function playbackBusy() { return state.playing || !!state.exporting || stepBusy || !!stepHold || performance.now() - stepBusyAt < 600; }
   async function runScrub() {
     if (scrubBusy) return;
     scrubBusy = true;
@@ -5657,14 +5669,16 @@
       if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
+    if (k !== 'ArrowLeft' && k !== 'ArrowRight') setStepHold(0);
     switch (k) {
       case ' ': e.preventDefault(); togglePlay(); break;
       case 'ArrowLeft': case 'ArrowRight': {
         e.preventDefault();
         const dir = k === 'ArrowLeft' ? -1 : 1;
         if (e.shiftKey) { setStepHold(0); step(dir); }
-        // 押した時に 1 回。押し続けは、OS のキーの繰り返しではなく、絵が出しだい次へ進む（setStepHold）
-        else if (!e.repeat) { stepFrame(dir, true); setStepHold(dir); }
+        // 押した時に 1 回。押し続け（OS の繰り返しが届いている間）は、絵が出しだい次へ進む（keyStepHold）
+        else if (!e.repeat) { setStepHold(0); stepFrame(dir, true); }
+        else keyStepHold(dir);
         break;
       }
       case 'ArrowUp': case 'ArrowDown': {
