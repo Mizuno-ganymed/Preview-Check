@@ -604,7 +604,7 @@
     return ready ? [drawable(video), video.videoWidth, video.videoHeight] : null;
   }
   // 再生の状態表示（?diag）用の数（下の diagTick）
-  const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {} };
+  const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {}, leadStall: 0, leadStalls: 0, stalling: false };
   let layerCv = null;
   function layerCanvas() {
     if (!layerCv) layerCv = document.createElement('canvas');
@@ -1154,11 +1154,15 @@
     const a = Math.abs(drift), sg = Math.sign(drift);
     let adj = v._adj || 0;
     if (a < off || (adj && Math.sign(adj) !== sg)) adj = 0;
-    if (a > on2) adj = sg * 2;
+    // 3 段目（+40%）：消音している動画が大きく遅れたときだけ（音が出ないので、速くしても音は乱れない。シークより軽い）
+    if (sg > 0 && v.muted && (a > 0.4 || (adj === 3 && a > 0.2))) adj = 3;
+    else if (a > on2) adj = sg * 2;
     else if (a > on1 && adj === 0) adj = sg;
-    else if (Math.abs(adj) === 2 && a < dn2) adj = sg;
+    else if (Math.abs(adj) >= 2 && a < dn2) adj = sg;
+    else if (Math.abs(adj) === 3) adj = sg * 2;
     v._adj = adj;
-    const want = clamp(base * (adj === 0 ? 1 : 1 + Math.sign(adj) * (Math.abs(adj) === 2 ? 0.15 : 0.06)), 0.0625, 16);
+    const step = Math.abs(adj) === 3 ? 0.4 : Math.abs(adj) === 2 ? 0.15 : 0.06;
+    const want = clamp(base * (adj === 0 ? 1 : 1 + Math.sign(adj) * step), 0.0625, 16);
     if (Math.abs(v.playbackRate - want) > 1e-4) {
       const now = performance.now();
       if (g && now - (v._rateAt || 0) < 400) return;
@@ -1411,10 +1415,15 @@
     for (const c of allClips()) if (!used.has(c.video) && !c.video.paused) c.video.pause();
   }
   const runningTrack = (tr) => tr && tr.visible && tr.video && tr.idx >= 0 && tr.pieces[tr.idx];
-  // 先導するトラック：いまの先導 → 編集中のトラック → 上に重なっているトラックの順
+  // 先導するトラック：いまの先導 → 音を出す動画のトラック → 編集中のトラック → 上に重なっているトラックの順
+  //   音を出す動画のトラックを最初に選ぶ：音の出る動画は、速度の変更やシークで合わせると音が乱れる。
+  //   iPhone・iPad では、音の出る動画は動き出しが遅く、再生中のシークにも時間がかかるので、追従させると追いつけない
+  //   （シークを繰り返して、コマ落ちして見える）。音のない動画は、止めて待たせる・速度を変えるのが軽い
   function currentLead() {
     const cur = trackById(leadTid);
     if (runningTrack(cur)) return cur;
+    const ov = audioOwnerVideo();
+    if (ov) { const tr = tracks.find((t) => t.video === ov); if (runningTrack(tr)) return tr; }
     if (runningTrack(activeTrack())) return activeTrack();
     for (let k = stackOrder.length - 1; k >= 0; k--) { const tr = trackById(stackOrder[k]); if (runningTrack(tr)) return tr; }
     return null;
@@ -1439,10 +1448,11 @@
       const ahead = v.currentTime - src;
       if (!v.paused || v.seeking || v._seekTarget != null || ahead > 3 || ahead < -0.5) v._hold = false; // 状況が変わった：下のふつうの合わせ方へ
       else {
-        if (ahead <= 0.06 * rate) {
+        if (ahead <= (v._resLead != null ? v._resLead : 0.06) * rate) {
           v._hold = false;
           v._adj = 0; v._dr = null;
           v.playbackRate = rate;
+          v._resFrom = v.currentTime;
           playEl(v);
         }
         return;
@@ -1460,6 +1470,11 @@
     if (ct !== v._ct) { v._ct = ct; v._ctAt = now; }
     const leadMoving = now - leadMovedAt <= 150, selfMoving = now - (v._ctAt || 0) <= 150;
     const raw = src - ct;
+    // 待たせた後に再生へ戻してから、動き出すまでにできたずれを覚えて、次はそのぶん手前で戻す
+    if (v._resFrom != null && ct > v._resFrom + 0.1 * rate) {
+      v._resLead = clamp((v._resLead != null ? v._resLead : 0.06) + (raw / rate) * 0.7, 0, 0.6);
+      v._resFrom = null;
+    }
     // 先に進みすぎたとき（動き出すのが先導より早かった、先導が読み込みで止まった、など）は、
     // 戻るシークや速度の変更はせず、この動画を止めて、先導が追いつくのを待つ（シークは絵が長く止まり、速度の変更はスマホで引っかかる）
     //   先導が端末に止められているときは、ここでは待たない（tickProgram が、ほかを消音にしてかけ直す）
@@ -1482,7 +1497,9 @@
     v._dr = v._dr == null ? raw : v._dr + (raw - v._dr) * 0.25; // 時刻の読みのばらつきをならす
     const drift = GENTLE_SYNC ? v._dr : raw;
     // 大きくずれたらシーク。ただし立て続けにはシークしない（シークのたびに絵が止まる。その間は速度で詰める）
-    if (Math.abs(raw) > Math.max(0.35, rate * 0.25) && now - (v._syncSeekAt || 0) > 1500) {
+    //   iPhone・iPad は、再生中のシークに 1 秒前後かかり、終わった時にはまた遅れている。よほど離れたときだけにする
+    const seekAt = GENTLE_SYNC ? Math.max(1.2, rate * 0.5) : Math.max(0.35, rate * 0.25);
+    if (Math.abs(raw) > seekAt && now - (v._syncSeekAt || 0) > (GENTLE_SYNC ? 4000 : 1500)) {
       snapTrack(tr);
       v._adj = 0; v._dr = null; v._syncSeekAt = now;
       const to = Math.min(src + seekAhead(v, rate), Math.max(src, p.srcEnd - 0.02));
@@ -1511,7 +1528,12 @@
       const v = p.clip.video;
       let done = false;
       if (p.type === 'play') {
-        if (v.currentTime !== leadCT) { leadCT = v.currentTime; leadMovedAt = now; }
+        if (v.currentTime !== leadCT) { leadCT = v.currentTime; leadMovedAt = now; diag.stalling = false; }
+        else if (DIAG && leadMovedAt) {
+          const st = now - Math.max(leadMovedAt, syncStartAt);
+          if (st > diag.leadStall) diag.leadStall = st;
+          if (st > 400 && !diag.stalling) { diag.stalling = true; diag.leadStalls++; }
+        }
         leadPaused = v.paused;
         if (!v.seeking) {
           const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
@@ -1636,11 +1658,12 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1204b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1204c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
     diag.errs = {};
+    diag.leadStall = diag.leadStalls = 0; diag.stalling = false;
     for (const c of allClips()) if (!c.seq) c.video._nRate = c.video._nSeek = c.video._nHold = 0;
   }
   function diagTick(now, drew) {
@@ -1666,7 +1689,7 @@
     const errs = Object.entries(diag.errs).map(([k, n]) => `${k.replace(/Error$/, '')}${n}`).join(' ') || 'なし';
     const lines = [`diag ${BUILD} iOS=${IS_IOS ? 1 : 0} 音1本=${singleAudio ? 1 : 0} 画面${screen.width}x${screen.height} dpr${window.devicePixelRatio} ${settings.fps}fps ${state.playing ? '再生中' : '停止'}`];
     lines.push(`画面更新${Math.round((diag.frames * 1000) / span)}回/秒 最長${Math.round(diag.maxGap)}ms 描画${Math.round((diag.draws * 1000) / span)}回/秒 平均${(diag.drawMs / Math.max(1, diag.draws)).toFixed(1)}ms 最長${diag.drawMax.toFixed(0)}ms`);
-    lines.push(`控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause} 再生の断り:${errs} 音:${audioCtx ? audioCtx.state : 'なし'}`);
+    lines.push(`控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause} 先導の止まり${diag.leadStalls}回 最長${Math.round(diag.leadStall)}ms 断り:${errs} 音:${audioCtx ? audioCtx.state : 'なし'}`);
     for (const tr of tracks) {
       const v = tr.video;
       if (!v || tr.idx < 0) continue;
