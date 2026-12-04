@@ -589,11 +589,9 @@
   // キャンバスに描けるもの（PNG 連番は、いま表示しているフレームの画像）
   const drawable = (v) => (v.isSeq ? v.image() : v);
   // 動画の、いま表示できる画像（シーク中は作り置き）。まだ何もなければ null
-  function frameImage(video, lenient) {
+  function frameImage(video) {
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
     if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
-    // 再生中に追いつくためのシークをしている間は、粗い作り置きに切り替えず、いま持っている絵をそのまま使う
-    if (lenient && state.playing && !ready && video.readyState >= 2 && video.videoWidth) return [drawable(video), video.videoWidth, video.videoHeight];
     const c = video._clip;
     if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
       const target = vTime(video);
@@ -605,12 +603,42 @@
     }
     return ready ? [drawable(video), video.videoWidth, video.videoHeight] : null;
   }
+  // 再生の状態表示（?diag）用の数（下の diagTick）
+  const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {} };
   let layerCv = null;
   function layerCanvas() {
     if (!layerCv) layerCv = document.createElement('canvas');
     if (layerCv.width !== screen.width || layerCv.height !== screen.height) { layerCv.width = screen.width; layerCv.height = screen.height; }
     return layerCv;
   }
+  // 1 本のトラックの絵を、画面の大きさのキャンバスに描く（動き・反転・色抜きを入れる。不透明度とマスクは入れない）
+  function drawTrackLayer(g, c, img, w, h) {
+    const O = window.ClipJoinerOverlay;
+    const st = clipStartOut(c);
+    const tf = st == null ? null : tfForDraw(c, state.progT - st);
+    const [kimg, kw, kh] = keyPick.clip === c ? [img, w, h] : O.keyedImage(c, img, w, h); // 色抜き（色を拾っている間は元の絵）
+    O.drawLayer(g, screen.width, screen.height, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf);
+  }
+  /*
+   * 追従するトラックの「控えの絵」
+   *   再生中に追従するトラックの動画がシークする間は、直前の絵を控えておいて、それを重ねる。
+   *   シーク中の動画そのものは描かない（iPhone・iPad では、絵が届くまで画面全体が待たされて、先導するトラックまでコマ落ちして見える）。
+   *   全体を止めて待つこともしない（先導するトラックは、なめらかに進める）。
+   */
+  const videoSteady = (v) => !v.seeking && v._seekTarget == null && v.readyState >= 2 && !!v.videoWidth && !v._settle;
+  function snapTrack(tr) {
+    const v = tr.video;
+    if (!v || !state.playing || state.mode !== 'program' || !tr.visible) return;
+    if (!videoSteady(v)) return; // 描けないときは、前の控えのまま
+    const W = screen.width, H = screen.height;
+    if (!tr.snap) tr.snap = document.createElement('canvas');
+    if (tr.snap.width !== W || tr.snap.height !== H) { tr.snap.width = W; tr.snap.height = H; }
+    const g = tr.snap.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    drawTrackLayer(g, v._clip, drawable(v), v.videoWidth, v.videoHeight);
+    tr.snapAt = performance.now();
+  }
+  const snapUsable = (tr) => !!tr.snap && !!tr.snapAt && performance.now() - tr.snapAt < 5000 && tr.snap.width === screen.width && tr.snap.height === screen.height;
   // 全体表示：表示しているトラックを下から順に重ねる（不透明度・マスク）
   function drawComposite() {
     const W = screen.width, H = screen.height;
@@ -618,18 +646,17 @@
     for (const id of stackOrder) {
       const tr = trackById(id);
       if (!tr.visible || !tr.video || tr.idx < 0) continue;
-      const f = frameImage(tr.video, tr.id !== leadTid);
-      if (!f) { if (anno.dirty) drawAnnotations(); return; } // 届くまで前の絵のまま
+      if (state.playing && tr.id !== leadTid && !videoSteady(tr.video) && snapUsable(tr)) { layers.push([tr, null, null]); diag.held++; continue; }
+      const f = frameImage(tr.video);
+      if (!f) { diag.frozen++; if (anno.dirty) drawAnnotations(); return; } // 届くまで前の絵のまま
       layers.push([tr, tr.video._clip, f]);
     }
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
     const O = window.ClipJoinerOverlay;
-    for (const [tr, c, [img, w, h]] of layers) {
-      const st = clipStartOut(c);
-      const tf = st == null ? null : tfForDraw(c, state.progT - st);
-      const [kimg, kw, kh] = keyPick.clip === c ? [img, w, h] : O.keyedImage(c, img, w, h); // 色抜き（色を拾っている間は元の絵）
-      O.compositeLayer(sctx, layerCanvas(), W, H, (g) => O.drawLayer(g, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), tr.opacity, tr.mask);
+    for (const [tr, c, f] of layers) {
+      if (!c) O.compositeLayer(sctx, layerCanvas(), W, H, (g) => g.drawImage(tr.snap, 0, 0), tr.opacity, tr.mask);
+      else O.compositeLayer(sctx, layerCanvas(), W, H, (g) => drawTrackLayer(g, c, f[0], f[1], f[2]), tr.opacity, tr.mask);
     }
     drawOverlays();
     drawAnnotations();
@@ -1050,13 +1077,19 @@
    *   ※ この扱いの間は、重ねた 2 本目以降の音は鳴らない（通常レンダリングの書き出しには、設定どおり全部入る）
    */
   const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const IS_MOBILE = IS_IOS || /Android/i.test(navigator.userAgent);
   let singleAudio = IS_IOS;
   const clipSounds = (c) => !!c && !c.seq && c.hasAudio !== false && !c.muted && !settings.noAudio && !trackSilent(c);
   function applyElMute(c) {
     if (c.seq) return;
     const off = c.muted || settings.noAudio || trackSilent(c);
-    const want = (singleAudio && c.polMute !== false) || (c.audio ? false : off);
+    const want = !!c.denied || (singleAudio && c.polMute !== false) || (c.audio ? false : off);
     if (c.video.muted !== want) c.video.muted = want;
+    // 消音している動画は、速度を少し変えるときに音程を保つ処理をさせない（その処理で再生が引っかかる端末がある）
+    if (singleAudio) {
+      const k = 'preservesPitch' in c.video ? 'preservesPitch' : 'webkitPreservesPitch' in c.video ? 'webkitPreservesPitch' : null;
+      if (k && c.video[k] !== !want) c.video[k] = !want;
+    }
   }
   function audioOwnerVideo() {
     if (state.mode !== 'program') { const c = selectedClip(); return c && clipSounds(c) ? c.video : null; }
@@ -1080,13 +1113,28 @@
       const wasPlaying = !own.video.paused && own.video.muted;
       if (wasPlaying) own.video.pause();
       applyElMute(own);
-      if (wasPlaying) own.video.play().catch(() => {});
+      if (wasPlaying) tryPlay(own.video);
     }
+  }
+  // 動画を再生する。端末に断られたら記録し、「音を出す再生」を断られたときは、消音にして再生を続ける
+  //   （iPhone・iPad は、画面を押した直後でないと、音の出る動画の再生を断ることがある。止まったままにしない）
+  function tryPlay(v) {
+    let p;
+    try { p = v.play(); } catch (e) { p = Promise.reject(e); }
+    if (!p || !p.catch) return;
+    p.catch((e) => {
+      const name = (e && e.name) || 'Error';
+      diag.errs[name] = (diag.errs[name] || 0) + 1;
+      if (name !== 'NotAllowedError' || v.muted || !state.playing) return;
+      const c = v._clip;
+      if (c && !c.seq) { c.denied = true; applyElMute(c); } else v.muted = true;
+      v.play().catch(() => {});
+    });
   }
   function playEl(v) {
     if (deferredPlays) { deferredPlays.push(v); return; }
     applyAudioPolicy();
-    v.play().catch(() => {});
+    tryPlay(v);
   }
   let deferredPlays = null; // seekProgram の間：全トラックの行き先を決めてから、まとめて再生する
   function setSingleAudio(on) {
@@ -1097,19 +1145,31 @@
   }
   // 再生速度を少し変えて、ずれ（秒。正なら遅れている）を詰める。
   //   速度を毎フレーム細かく変えると再生が乱れる端末があるので、段階（±6% / ±15%）で切り替え、十分に詰まるまでそのままにする
-  function nudgeRate(v, base, drift) {
+  //   iPhone・iPad は、速度を変えるたびに再生が引っかかりやすいので、変え始める幅を広くし（約 1 フレーム）、立て続けには変えない。
+  //   再生を始めた直後だけは細かく合わせる（tight）
+  const GENTLE_SYNC = IS_IOS;
+  function nudgeRate(v, base, drift, tight) {
+    const g = GENTLE_SYNC;
+    const on1 = g && !tight ? 0.05 : 0.03, off = g ? 0.015 : 0.01, on2 = g ? 0.16 : 0.12, dn2 = g ? 0.07 : 0.05;
     const a = Math.abs(drift), sg = Math.sign(drift);
     let adj = v._adj || 0;
-    if (a < 0.01 || (adj && Math.sign(adj) !== sg)) adj = 0;
-    if (a > 0.12) adj = sg * 2;
-    else if (a > 0.03 && adj === 0) adj = sg;
-    else if (Math.abs(adj) === 2 && a < 0.05) adj = sg;
+    if (a < off || (adj && Math.sign(adj) !== sg)) adj = 0;
+    if (a > on2) adj = sg * 2;
+    else if (a > on1 && adj === 0) adj = sg;
+    else if (Math.abs(adj) === 2 && a < dn2) adj = sg;
     v._adj = adj;
     const want = clamp(base * (adj === 0 ? 1 : 1 + Math.sign(adj) * (Math.abs(adj) === 2 ? 0.15 : 0.06)), 0.0625, 16);
-    if (Math.abs(v.playbackRate - want) > 1e-4) v.playbackRate = want;
+    if (Math.abs(v.playbackRate - want) > 1e-4) {
+      const now = performance.now();
+      if (g && now - (v._rateAt || 0) < 400) return;
+      v._rateAt = now;
+      v.playbackRate = want;
+      v._nRate = (v._nRate || 0) + 1;
+    }
   }
-  // 再生中の動画をシークするとき、シークにかかる時間のぶん先をねらう（終わった時に、また遅れていないように）
-  const seekAhead = (v, rate) => Math.min(0.5, v._seekLat != null ? v._seekLat : 0.12) * rate;
+  // 再生中の動画をシークするとき、シークにかかる時間のぶん先をねらう（終わった時に、また遅れていないように）。
+  //   _seekLat：シークそのものにかかった時間、_seekBias：シークの後に実際に残ったずれから覚えた上乗せ
+  const seekAhead = (v, rate) => clamp((v._seekLat != null ? v._seekLat : 0.12) + (v._seekBias || 0), 0, 1.2) * rate;
   // 書き出しに音声トラックを入れるか（全削除の設定、または全クリップの音声を削除済みなら入れない）
   function clipAudible(c) {
     return !c.muted && c.hasAudio !== false && !trackSilent(c);
@@ -1164,12 +1224,22 @@
     return v._seekTarget != null ? v._seekTarget : v.currentTime;
   }
   function installSeekChain(v) {
-    v.addEventListener('seeking', () => { if (v._seekT0 == null) v._seekT0 = performance.now(); });
+    v.addEventListener('seeking', () => {
+      if (v._seekT0 == null) v._seekT0 = performance.now();
+      v._settleK = (v._settleK || 0) + 1;
+      if (!v.paused) v._settle = true; // 再生中のシーク：新しい絵が届くまで、この動画は描かない（videoSteady）
+    });
     v.addEventListener('seeked', () => {
       if (v._seekT0 != null) {
         const lat = Math.min(1.5, (performance.now() - v._seekT0) / 1000);
         v._seekLat = v._seekLat == null ? lat : v._seekLat * 0.6 + lat * 0.4;
         v._seekT0 = null;
+      }
+      if (v._settle) {
+        const k = v._settleK;
+        const done = () => { if (v._settleK === k) v._settle = false; };
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(done);
+        setTimeout(done, 300);
       }
       // すぐ次のシークを出すと、届いたフレームが描画される前に消えてしまうので、
       // 描画ループ（先に登録済みの rAF）で1回描いてから次へ進む
@@ -1221,6 +1291,7 @@
 
   function play() {
     if (state.exporting && !state.exporting.running) return;
+    for (const c of allClips()) if (c.denied) { c.denied = false; applyElMute(c); }
     ensureAudio();
     if (state.mode === 'source') {
       const c = selectedClip();
@@ -1248,6 +1319,7 @@
       seekProgram(state.progT);
     }
     state.playStartedAt = performance.now();
+    if (DIAG) diagReset();
     syncPlayBtn();
   }
   function stop() {
@@ -1256,6 +1328,7 @@
     // 再生の開始待ち（スマホなどで読み込みが遅いとき）の動画も含めて、必ず全部止める
     for (const c of allClips()) {
       c.video.pause();
+      c.video._hold = false;
       if (c.pipVideo) c.pipVideo.pause();
     }
     syncPlayBtn();
@@ -1290,6 +1363,10 @@
    *   表示しているトラックがどれも区間を持たない時刻は、時計で進める。
    */
   let leadTid = null;
+  let leadMovedAt = 0;  // 先導する動画の時刻が最後に進んだ時（performance.now）
+  let syncStartAt = 0;  // 再生を始めた時・位置を動かした時
+  let leadCT = -1;
+  let leadPaused = false; // 先導する動画が（端末に）止められている
   // 小窓に出しているタイムライン（なければ null）
   const pipTrackId = () => (settings.pip && settings.pipTrack !== 'orig' ? settings.pipTrack : null);
   // 動画を動かすトラック：表示中、または小窓に出しているもの
@@ -1302,6 +1379,7 @@
     const v = p.clip.video;
     if (tr.video && tr.video !== v) tr.video.pause();
     tr.video = v;
+    v._hold = false;
     const src = srcTimeInPiece(p, t);
     if (p.type === 'play') {
       const contiguous = prev && !forceSeek && prev.clip === p.clip && prev.type === 'play' &&
@@ -1346,7 +1424,7 @@
     if (!trackRuns(tr)) { releaseTrack(tr); return; }
     const i = trackPieceAt(tr, t);
     if (i < 0) { releaseTrack(tr); return; }
-    if (i !== tr.idx || !tr.video) { enterTrackPiece(tr, i, t, !(tr.video && i === tr.idx + 1)); return; }
+    if (i !== tr.idx || !tr.video) { snapTrack(tr); enterTrackPiece(tr, i, t, !(tr.video && i === tr.idx + 1)); return; }
     const p = tr.pieces[i], v = p.clip.video;
     const src = srcTimeInPiece(p, t);
     if (!state.playing || p.type === 'hold') {
@@ -1355,17 +1433,63 @@
       return;
     }
     const rate = clamp(p.speed, 0.0625, 16);
+    const now = performance.now();
+    if (v._hold) {
+      // 先に進みすぎたので止めて、先導が追いつくのを待っている。追いついたら（動き出すまでの時間のぶん手前で）再生に戻す
+      const ahead = v.currentTime - src;
+      if (!v.paused || v.seeking || v._seekTarget != null || ahead > 3 || ahead < -0.5) v._hold = false; // 状況が変わった：下のふつうの合わせ方へ
+      else {
+        if (ahead <= 0.06 * rate) {
+          v._hold = false;
+          v._adj = 0; v._dr = null;
+          v.playbackRate = rate;
+          playEl(v);
+        }
+        return;
+      }
+    }
     if (v.paused) {
-      if (Math.abs(vTime(v) - src) > 0.03) requestSeek(v, src);
+      if (Math.abs(vTime(v) - src) > 0.03) { snapTrack(tr); requestSeek(v, src); }
       v.playbackRate = rate;
-      v._adj = 0;
+      v._adj = 0; v._dr = null;
       playEl(v);
       return;
     }
     if (v.seeking || v._seekTarget != null) return;
-    const drift = src - v.currentTime;
-    if (Math.abs(drift) > Math.max(0.35, rate * 0.25)) { v._adj = 0; requestSeek(v, Math.min(src + seekAhead(v, rate), Math.max(src, p.srcEnd - 0.02))); }
-    else nudgeRate(v, rate, drift);
+    const ct = v.currentTime;
+    if (ct !== v._ct) { v._ct = ct; v._ctAt = now; }
+    const leadMoving = now - leadMovedAt <= 150, selfMoving = now - (v._ctAt || 0) <= 150;
+    const raw = src - ct;
+    // 先に進みすぎたとき（動き出すのが先導より早かった、先導が読み込みで止まった、など）は、
+    // 戻るシークや速度の変更はせず、この動画を止めて、先導が追いつくのを待つ（シークは絵が長く止まり、速度の変更はスマホで引っかかる）
+    //   先導が端末に止められているときは、ここでは待たない（tickProgram が、ほかを消音にしてかけ直す）
+    if (selfMoving && !leadPaused && raw < -(leadMoving ? 0.2 : 0.12) * rate && raw > -3 * rate) {
+      v.pause();
+      v._hold = true;
+      v._adj = 0; v._dr = null;
+      v._nHold = (v._nHold || 0) + 1;
+      return;
+    }
+    // 再生を始めた直後・位置を動かした直後は、先導する動画とこの動画の両方が動き出すまで、ずれを直さない
+    //   （動き出すまでの時間は動画ごとに違う。待たずに比べると、要らないシークや速度の変更をしてしまう）
+    const sinceStart = now - syncStartAt;
+    if (sinceStart < 1500 && (!leadMoving || !selfMoving)) return;
+    // シークの後、動き出してから残っているずれを覚えて、次のシークでねらう先に足す
+    if (v._calibFrom != null && ct > v._calibFrom + 0.1 * rate) {
+      v._seekBias = clamp((v._seekBias || 0) + (raw / rate) * 0.7, -0.1, 1);
+      v._calibFrom = null;
+    }
+    v._dr = v._dr == null ? raw : v._dr + (raw - v._dr) * 0.25; // 時刻の読みのばらつきをならす
+    const drift = GENTLE_SYNC ? v._dr : raw;
+    // 大きくずれたらシーク。ただし立て続けにはシークしない（シークのたびに絵が止まる。その間は速度で詰める）
+    if (Math.abs(raw) > Math.max(0.35, rate * 0.25) && now - (v._syncSeekAt || 0) > 1500) {
+      snapTrack(tr);
+      v._adj = 0; v._dr = null; v._syncSeekAt = now;
+      const to = Math.min(src + seekAhead(v, rate), Math.max(src, p.srcEnd - 0.02));
+      v._calibFrom = to;
+      v._nSeek = (v._nSeek || 0) + 1;
+      requestSeek(v, to);
+    } else nudgeRate(v, rate, drift, sinceStart < 2500);
   }
   function afterTracksMoved() {
     state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
@@ -1387,6 +1511,8 @@
       const v = p.clip.video;
       let done = false;
       if (p.type === 'play') {
+        if (v.currentTime !== leadCT) { leadCT = v.currentTime; leadMovedAt = now; }
+        leadPaused = v.paused;
         if (!v.seeking) {
           const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
           state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
@@ -1398,10 +1524,13 @@
           else if (now - lead.pausedSince > 250) {
             lead.pausedSince = 0;
             if (!singleAudio && tracks.some((tr) => tr !== lead && tr.video && !tr.video.paused && !tr.video.muted)) setSingleAudio(true);
+            diag.sysPause++;
             playEl(v);
           }
         } else lead.pausedSince = 0;
       } else {
+        leadMovedAt = now;
+        leadPaused = false;
         state.progT = p.outStart + (now - lead.holdWallStart) / 1000;
         if (state.progT >= p.outStart + p.outDur) done = true;
       }
@@ -1411,6 +1540,8 @@
       }
     } else {
       // 映しているトラックがない時刻：時計で進める
+      leadMovedAt = now;
+      leadPaused = false;
       state.progT += dt;
     }
     if (state.progT >= end - 1e-6) {
@@ -1427,8 +1558,12 @@
     // 止まっているときの位置は、必ず完成動画のフレームの境目（見えている絵 = 書き出されるフレーム）
     state.progT = clamp(snapOut(clamp(t, 0, totalDur)), 0, totalDur);
     leadTid = null;
+    leadCT = -1;
+    syncStartAt = performance.now();
     deferredPlays = [];
     for (const tr of tracks) {
+      tr.snapAt = 0; // 位置を動かしたら、控えの絵は使わない
+      if (tr.video) { const tv = tr.video; tv._dr = null; tv._calibFrom = null; tv._hold = false; tv._ct = tv.currentTime; tv._ctAt = 0; }
       const i = trackRuns(tr) ? trackPieceAt(tr, state.progT) : -1;
       if (i < 0) releaseTrack(tr);
       else enterTrackPiece(tr, i, state.progT, true);
@@ -1436,7 +1571,7 @@
     const plays = deferredPlays;
     deferredPlays = null;
     afterTracksMoved(); // ここで、音を出す 1 本を決める
-    for (const v of plays) v.play().catch(() => {});
+    for (const v of plays) tryPlay(v);
   }
   function seekSource(t) {
     const c = selectedClip();
@@ -1493,13 +1628,94 @@
     seekSource(target);
   }
 
+  /*
+   * 再生の状態表示（アドレスの最後に ?diag を付けて開いたときだけ）
+   *   手元で再現できない端末（iPhone など）で、どこで引っかかっているかを見るためのもの。
+   *   描画：画面を描き直した回数と、いちばん長く空いた間隔。合成：1 回の重ね描きにかかった時間
+   *   控え：追従するトラックを控えの絵で描いた回数。待ち：絵が届かず描き直さなかった回数。止め：端末に動画を止められた回数
+   *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
+   */
+  const DIAG = /[?&]diag\b/.test(location.search);
+  const BUILD = '1204b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
+  function diagReset() {
+    diag.held = diag.frozen = diag.sysPause = 0;
+    diag.errs = {};
+    for (const c of allClips()) if (!c.seq) c.video._nRate = c.video._nSeek = c.video._nHold = 0;
+  }
+  function diagTick(now, drew) {
+    if (!diag.el) {
+      diag.el = el('pre', { id: 'diagBox', style: 'position:fixed;left:0;bottom:0;z-index:99999;margin:0;padding:4px 6px;font:10px/1.35 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.82);pointer-events:none;white-space:pre;max-width:100vw;overflow:hidden' });
+      document.body.appendChild(diag.el);
+      diag.t0 = diag.last = now;
+    }
+    diag.frames++;
+    if (drew) diag.draws++;
+    diag.maxGap = Math.max(diag.maxGap, now - diag.last);
+    diag.last = now;
+    for (const tr of tracks) {
+      const v = tr.video;
+      if (v && !v.isSeq && !v._vfOn && v.requestVideoFrameCallback) {
+        v._vfOn = true;
+        const cb = () => { v._vf = (v._vf || 0) + 1; v.requestVideoFrameCallback(cb); };
+        v.requestVideoFrameCallback(cb);
+      }
+    }
+    const span = now - diag.t0;
+    if (span < 500) return;
+    const errs = Object.entries(diag.errs).map(([k, n]) => `${k.replace(/Error$/, '')}${n}`).join(' ') || 'なし';
+    const lines = [`diag ${BUILD} iOS=${IS_IOS ? 1 : 0} 音1本=${singleAudio ? 1 : 0} 画面${screen.width}x${screen.height} dpr${window.devicePixelRatio} ${settings.fps}fps ${state.playing ? '再生中' : '停止'}`];
+    lines.push(`画面更新${Math.round((diag.frames * 1000) / span)}回/秒 最長${Math.round(diag.maxGap)}ms 描画${Math.round((diag.draws * 1000) / span)}回/秒 平均${(diag.drawMs / Math.max(1, diag.draws)).toFixed(1)}ms 最長${diag.drawMax.toFixed(0)}ms`);
+    lines.push(`控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause} 再生の断り:${errs} 音:${audioCtx ? audioCtx.state : 'なし'}`);
+    for (const tr of tracks) {
+      const v = tr.video;
+      if (!v || tr.idx < 0) continue;
+      const p = tr.pieces[tr.idx];
+      const lead = tr.id === leadTid;
+      let t = `${tr.id} ${lead ? '先導' : '追従'} ${v.muted ? '消音' : '音'} rs${v.readyState}${v._hold ? ' 待機' : v.paused ? ' 停止' : ''}${v.seeking ? ' シーク中' : ''}`;
+      if (!v.isSeq) {
+        if (v._vfOn) { t += ` ${(((v._vf || 0) - (v._vfLast || 0)) * 1000 / span).toFixed(1)}枚/秒`; v._vfLast = v._vf || 0; }
+        const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+        if (q) t += ` 落${q.droppedVideoFrames}/${q.totalVideoFrames}`;
+        if (!lead && p && p.type === 'play') t += ` ずれ${Math.round((srcTimeInPiece(p, state.progT) - v.currentTime) * 1000)}ms`;
+        t += ` 速度${v.playbackRate.toFixed(2)} 変更${v._nRate || 0} シーク${v._nSeek || 0} 待機${v._nHold || 0}`;
+        let ahead = 0;
+        try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.05 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime; } catch (e) { /* ignore */ }
+        const c = v._clip;
+        const mbps = c && c.file && c.duration ? (c.file.size * 8) / c.duration / 1e6 : 0;
+        t += `\n  ${v.videoWidth}x${v.videoHeight} ${c ? srcFps(c) : '?'}fps ${mbps.toFixed(0)}Mbps 先読み${ahead.toFixed(1)}秒${v.error ? ' エラー' + v.error.code : ''}`;
+      }
+      lines.push(t);
+    }
+    diag.el.textContent = lines.join('\n');
+    diag.t0 = now; diag.frames = 0; diag.draws = 0; diag.maxGap = 0; diag.drawMs = 0; diag.drawMax = 0;
+  }
+
+  let drawAcc = 0, lastLoopAt = 0;
   // メインループ
   function loop(now) {
     applyAudioPolicy();
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
       updatePip();
-      drawComposite();
+      // スマホ・タブレット：再生中の描き直しは、完成動画のフレームレートまでにする
+      //   （60fps の素材を 30fps の完成動画で見るとき、画面を 1 秒に 60 回描き直しても、見える絵は書き出しと違うだけで負担が倍になる）
+      let draw = true;
+      if (IS_MOBILE && state.playing) {
+        const period = 1000 / settings.fps;
+        drawAcc += Math.min(100, now - (lastLoopAt || now));
+        if (drawAcc < period - 2) draw = false;
+        else drawAcc = Math.min(drawAcc - period, period);
+      } else drawAcc = 0;
+      lastLoopAt = now;
+      if (!draw) { if (DIAG) diagTick(now, false); }
+      else if (DIAG) {
+        const t0 = performance.now();
+        drawComposite();
+        const d = performance.now() - t0;
+        diag.drawMs += d; diag.drawMax = Math.max(diag.drawMax, d);
+        diagTick(now, true);
+      } else drawComposite();
     } else {
       const c = selectedClip();
       activeVideo = c ? c.video : null;
@@ -1948,10 +2164,14 @@
       cv.width = Math.round(72 * ar);
       const cx = cv.getContext('2d');
       let i = 0;
-      const timer = setTimeout(done, 15000);
+      let timer = setTimeout(done, 15000);
+      const kick = () => { clearTimeout(timer); timer = setTimeout(done, 15000); }; // 進んでいる間は打ち切らない
       function done() { clearTimeout(timer); v.removeAttribute('src'); v.load(); resolve(); }
       function next() {
         if (i >= N) return done();
+        kick();
+        // 再生中・書き出し中は休む（裏で別の動画をシークすると、スマホでは再生がコマ落ちする）
+        if (playbackBusy()) { setTimeout(next, 250); return; }
         v.currentTime = Math.min(c.duration - 0.05, (c.duration * (i + 0.5)) / N);
       }
       v.addEventListener('seeked', () => {
