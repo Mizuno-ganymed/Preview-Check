@@ -1322,6 +1322,7 @@
     for (const c of allClips()) if (c.denied) { c.denied = false; applyElMute(c); }
     if (silentFallback && allClips().length !== silentClipCount) resetSilent();
     leadPauseRun = 0;
+    stepQueued = 0;
     ensureAudio();
     if (state.mode === 'source') {
       const c = selectedClip();
@@ -1355,6 +1356,7 @@
     syncPlayBtn();
   }
   function stop() {
+    if (!inStep) stepQueued = 0;
     state.playing = false;
     state.pendingPlay = false;
     // 再生の開始待ち（スマホなどで読み込みが遅いとき）の動画も含めて、必ず全部止める
@@ -1416,7 +1418,9 @@
     if (p.type === 'play') {
       const contiguous = prev && !forceSeek && prev.clip === p.clip && prev.type === 'play' &&
         Math.abs(prev.srcEnd - p.srcStart) < EPS && v.currentTime >= p.srcStart - 0.05 && v.currentTime < p.srcStart + 0.35;
-      if (!contiguous && Math.abs(vTime(v) - src) > 0.02) requestSeek(v, src);
+      // 止まっているときに位置を動かしたら、1 フレームに満たないずれでもシークする
+      //   （60fps の 1 フレームは 0.0167 秒。0.02 秒まで見逃すと、コマ送りが 2 回に 1 回しか絵に出ない）
+      if (!contiguous && Math.abs(vTime(v) - src) > (forceSeek && !state.playing ? 0.001 : 0.02)) requestSeek(v, src);
       v.playbackRate = clamp(p.speed, 0.0625, 16);
       v._adj = 0;
       if (state.playing && v.paused) playEl(v);
@@ -1612,6 +1616,7 @@
   }
 
   function seekProgram(t) {
+    if (!inStep) stepQueued = 0;
     buildPieces();
     // 止まっているときの位置は、必ず完成動画のフレームの境目（見えている絵 = 書き出されるフレーム）
     state.progT = clamp(snapOut(clamp(t, 0, totalDur)), 0, totalDur);
@@ -1632,6 +1637,7 @@
     for (const v of plays) tryPlay(v);
   }
   function seekSource(t) {
+    if (!inStep) stepQueued = 0;
     const c = selectedClip();
     if (!c || !c.ready) return;
     requestSeek(c.video, clamp(t, 0, c.duration));
@@ -1663,27 +1669,61 @@
   }
 
   /*
+   * コマ送りは、1 コマずつ必ず画面に出す（溜めない）
+   *   前のコマ送りの絵が画面に出るまで、次のコマ送りは受け付けない（溜めずに捨てる）。
+   *   受け付けてしまうと、シークが終わる前に次の位置が来て、間のコマを飛ばして最新の位置へ進む（飛んで見える）。
+   *   処理が詰まった後にまとめて届いたキーも、まとめては進まない（数コマが一気に進まない）。
+   *   キーの押しっぱなし・ボタンの長押し・ホイールは、間に合わなかった分を捨てる。離した後に進み続けることもない。
+   *   押し直した 1 回（tap）だけは、1 回分だけ覚えておき、前の絵が出た後に進む（素早い 2 度押しは 2 コマ）。
+   *   覚えるのは最後の 1 回だけ。ほかの操作で位置を動かしたら忘れる。
+   *   「画面に出た」＝シークが終わり、その絵を描画ループが 1 回描いた後の、次の画面更新（stepSettle）
+   */
+  let stepBusy = false, stepBusyAt = 0, stepQueued = 0, inStep = false;
+  const STEP_WAIT_MAX = 2500; // これだけ待ってもシークが終わらないときは、受け付ける（固まったままにしない）
+  function stepVideos() {
+    if (state.mode === 'source') { const c = selectedClip(); return c ? [c.video] : []; }
+    return tracks.filter((tr) => trackRuns(tr) && tr.video).map((tr) => tr.video);
+  }
+  function stepGate() {
+    if (stepBusy && performance.now() - stepBusyAt < STEP_WAIT_MAX) return false;
+    stepBusy = true;
+    stepBusyAt = performance.now();
+    return true;
+  }
+  // 描画ループの最初に呼ぶ：シークが終わって、その絵を前の回に描いていたら、次のコマ送りを受け付ける
+  //   （_seekTarget は、シークが終わった後、描画ループが 1 回描いてから消える → installSeekChain）
+  function stepSettle() {
+    if (!stepBusy || stepVideos().some((v) => v.seeking || v._seekTarget != null)) return;
+    stepBusy = false;
+    if (stepQueued) { const d = stepQueued; stepQueued = 0; stepFrame(d); }
+  }
+
+  /*
    * フレーム送り（dir = +1 / -1）
    *   ソース表示：そのクリップの実際の次・前のフレームへ（動画はファイルのフレームの時刻、PNG 連番は1枚ずつ）。
    *              出力の fps とは関係なく、60fps の素材でも1フレームずつ、24fps でも止まらずに進む
    *   全体表示  ：完成動画の1フレーム（出力の fps）ずつ。早送りの区間では元のフレームが飛ぶのが正しい動き
    */
-  function stepFrame(dir) {
+  function stepFrame(dir, tap) {
     if (state.exporting && state.exporting.offline) return;
-    const fps = settings.fps;
-    if (state.mode !== 'source') {
-      // 出力のフレームの区切りにそろえてから進む（端数がたまって進まない・飛ぶのを防ぐ）
-      const f = Math.round(state.progT * fps);
-      step((f + dir) / fps - state.progT);
-      return;
-    }
-    const c = selectedClip();
-    if (!c || !c.ready) return;
-    stop();
-    const t = vTime(c.video);
-    const b = srcBounds(c);
-    const target = b[clamp(srcFrameAt(c, t) + dir, 0, b.length - 2)];
-    seekSource(target);
+    if (!stepGate()) { if (tap) stepQueued = dir; return; }
+    inStep = true;
+    try {
+      const fps = settings.fps;
+      if (state.mode !== 'source') {
+        // 出力のフレームの区切りにそろえてから進む（端数がたまって進まない・飛ぶのを防ぐ）
+        const f = Math.round(state.progT * fps);
+        step((f + dir) / fps - state.progT);
+        return;
+      }
+      const c = selectedClip();
+      if (!c || !c.ready) return;
+      stop();
+      const t = vTime(c.video);
+      const b = srcBounds(c);
+      const target = b[clamp(srcFrameAt(c, t) + dir, 0, b.length - 2)];
+      seekSource(target);
+    } finally { inStep = false; }
   }
 
   /*
@@ -1694,7 +1734,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1205a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1205b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -1760,6 +1800,7 @@
   let drawAcc = 0, lastLoopAt = 0;
   // メインループ
   function loop(now) {
+    stepSettle();
     applyAudioPolicy();
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
@@ -4775,8 +4816,8 @@
       pid = e.pointerId;
       try { elm.setPointerCapture(pid); } catch (_) { /* つかめない環境は、下の window の pointerup で止める */ }
       elm.classList.add('holding');
-      fn();
-      timer = setTimeout(() => { timer = setInterval(() => { if (elm.disabled || !elm.isConnected) end(); else fn(); }, HOLD_EVERY); }, HOLD_DELAY);
+      fn(false);
+      timer = setTimeout(() => { timer = setInterval(() => { if (elm.disabled || !elm.isConnected) end(); else fn(true); }, HOLD_EVERY); }, HOLD_DELAY);
     });
     const release = (e) => { if (pid != null && (e.pointerId == null || e.pointerId === pid)) end(); };
     elm.addEventListener('pointerup', release);
@@ -4788,8 +4829,8 @@
     elm.addEventListener('contextmenu', (e) => e.preventDefault()); // 長押しのメニューを出さない
     elm.addEventListener('click', (e) => { if (e.detail === 0) fn(); }); // キーボードで押したとき
   }
-  onHoldRepeat($('#stepBackBtn'), () => stepFrame(-1));
-  onHoldRepeat($('#stepFwdBtn'), () => stepFrame(1));
+  onHoldRepeat($('#stepBackBtn'), (held) => stepFrame(-1, !held));
+  onHoldRepeat($('#stepFwdBtn'), (held) => stepFrame(1, !held));
   onTap($('#toStartBtn'), () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
   onTap($('#toEndBtn'), () => { stop(); if (state.mode === 'program') seekProgram(totalDur); else { const c = selectedClip(); if (c && c.ready) seekSource(srcBounds(c)[nearestBound(c, c.out) - 1]); } }); // ソース表示は、使う範囲の最後のフレームへ
   onTap($('#setInBtn'), cmdSetIn);
@@ -5496,8 +5537,8 @@
     }
     switch (k) {
       case ' ': e.preventDefault(); togglePlay(); break;
-      case 'ArrowLeft': e.preventDefault(); if (e.shiftKey) step(-1); else stepFrame(-1); break;
-      case 'ArrowRight': e.preventDefault(); if (e.shiftKey) step(1); else stepFrame(1); break;
+      case 'ArrowLeft': e.preventDefault(); if (e.shiftKey) step(-1); else stepFrame(-1, !e.repeat); break;
+      case 'ArrowRight': e.preventDefault(); if (e.shiftKey) step(1); else stepFrame(1, !e.repeat); break;
       case 'ArrowUp': case 'ArrowDown': {
         e.preventDefault();
         const i = clips.findIndex((c) => c.id === state.selectedId);
