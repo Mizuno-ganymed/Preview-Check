@@ -37,8 +37,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .brand { font-weight: 700; font-size: 15px; letter-spacing: .02em; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .brand .btn { font-weight: 600; letter-spacing: 0; }
-.brand .sub { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 8px; }
-.top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#prefsBtn { margin-left: -6px; } /* 「新規プロジェクト」とのすき間を、ボタンどうしの間隔（6px）にそろえる */
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 
 .btn {
@@ -599,7 +598,8 @@ body.mobile .layout {
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
 body.mobile .brand { flex-wrap: nowrap; gap: 8px; min-width: 0; }
 body.mobile .topbar .btn { min-height: 36px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
-body.mobile .brand .sub, body.mobile #installAppBtn { display: none; }
+body.mobile #installAppBtn { display: none; }
+body.mobile #prefsBtn { margin-left: 0; }
 /* ボタンは指で押しやすい大きさに */
 body.mobile .btn { min-height: 40px; padding: 6px 14px; }
 body.mobile .btn.small { min-height: 36px; padding: 4px 12px; font-size: 13px; }
