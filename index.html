@@ -80,37 +80,44 @@
       <div class="pencil-bar" id="pencilBar">
         <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画を録画」の動画に入ります（「通常レンダリング」には入りません）">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
+          <div class="trow"><span class="lbl">道具</span>
           <div class="seg-toggle tool-toggle">
             <button id="toolPen" class="on" title="ペン">✎</button>
             <button id="toolEraser" title="消しゴム（e）：なぞった部分の書き込みを消す">消しゴム</button>
-          </div>
+          </div></div>
+          <div class="trow"><span class="lbl">色</span>
           <div class="swatches" id="penColors" role="radiogroup" aria-label="線の色">
             <button class="swatch on" data-color="#ff3b30" title="赤" style="--c:#ff3b30"></button>
             <button class="swatch" data-color="#ffd60a" title="黄" style="--c:#ffd60a"></button>
             <button class="swatch" data-color="#34c759" title="緑" style="--c:#34c759"></button>
             <button class="swatch" data-color="#0a84ff" title="青" style="--c:#0a84ff"></button>
             <button class="swatch" data-color="#ffffff" title="白" style="--c:#ffffff"></button>
-          </div>
+          </div></div>
+          <div class="trow"><span class="lbl">太さ</span>
           <select id="penWidth" title="線の太さ">
             <option value="3">細</option>
             <option value="6" selected>中</option>
             <option value="12">太</option>
-          </select>
+          </select></div>
+          <div class="trow"><span class="lbl">操作</span>
           <button class="btn small" id="penUndo" title="1つ前に戻す（鉛筆がオンのとき Ctrl+Z）">↶</button>
           <button class="btn small" id="penRedo" title="やり直す（鉛筆がオンのとき Ctrl+Shift+Z）">↷</button>
-          <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button>
+          <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button></div>
         </div>
       </div>
       <div class="tf-bar">
         <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（全体表示）">✂ マスク</button>
         <div class="pencil-tools" id="maskTools" hidden>
           <span class="tf-hint">トラック <b id="maskTrack">A</b>：なぞって範囲を描く</span>
+          <div class="trow"><span class="lbl">マスク</span>
           <label class="chk" title="マスクを使う"><input type="checkbox" id="maskOn"> 使う</label>
-          <label class="chk" title="範囲の外だけを表示する"><input type="checkbox" id="maskInvert"> 反転</label>
-          <label class="chk" title="範囲の境目のぼかし">ぼかし <input type="range" id="maskFeather" min="0" max="80" step="1" value="0"></label>
-          <button class="btn small" id="maskClear" title="このトラックのマスクを消す">消す</button>
+          <label class="chk" title="範囲の外だけを表示する"><input type="checkbox" id="maskInvert"> 反転</label></div>
+          <div class="trow"><span class="lbl">境目</span>
+          <label class="chk" title="範囲の境目のぼかし">ぼかし <input type="range" id="maskFeather" min="0" max="80" step="1" value="0"></label></div>
+          <div class="trow"><span class="lbl">範囲</span>
+          <button class="btn small" id="maskClear" title="このトラックのマスクを消す">消す</button></div>
         </div>
-        <button class="btn small" id="tfToolBtn" title="動き：プレビューをドラッグしてクリップを動かす（t）。ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転。値とキーは「クリップ」タブの「動き」で編集できます">✥ 動き</button>
+        <button class="btn small" id="tfToolBtn" title="動き：プレビューをドラッグしてクリップを動かす（t）。ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転。値とキーは「プロパティ」タブの「動き」で編集できます">✥ 動き</button>
         <span class="tf-hint" id="tfToolHint" hidden>ドラッグ：移動 ／ Shift：拡大縮小 ／ Alt：回転</span>
       </div>
       </div>
@@ -125,7 +132,7 @@
     <div class="transport">
       <div class="tp-left">
         <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span><span id="tcFrames" title="いまのフレーム / 全フレーム数（ソース表示は元の動画のフレーム、全体表示は完成動画のフレーム）"></span></div>
-        <label class="chk guides-chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド<span class="key-g"> (g)</span></label>
+        <button class="btn guides-chk on" id="guidesToggle" aria-pressed="true" title="構図ガイドを表示／非表示 (g)">構図ガイド<span class="key-g"> (g)</span></button>
       </div>
       <div class="tp-center">
         <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
@@ -153,12 +160,28 @@
   <!-- 右: インスペクタ -->
   <aside class="panel inspector">
     <div class="tabs">
-      <button data-tab="clip" class="active">クリップ</button>
+      <button data-tab="clip" class="active" title="選んだもの（クリップ・鉛筆・マスク・動き）の情報とメニュー">プロパティ</button>
       <button data-tab="guides">構図ガイド</button>
       <button data-tab="output">書き出し</button>
     </div>
 
+    <!-- プロパティ：選んだもの（道具・クリップ）の情報とメニューを出すところ -->
     <div class="tab-body" data-tab-body="clip">
+      <!-- 道具のメニュー：鉛筆・マスク・動きのボタンを押している間、ここに出す（中身は app.js の placeToolMenus が移す） -->
+      <div class="group prop-tool" id="propPencil" hidden>
+        <div class="group-title">✎ 鉛筆<button class="btn small" data-tool-end="pencil" title="鉛筆を終了 (p)">終了</button></div>
+        <div id="propPencilSlot"></div>
+        <p class="note">プレビューをドラッグして書き込みます。書いた線は「チェック動画を録画」の動画に入ります。</p>
+      </div>
+      <div class="group prop-tool" id="propMask" hidden>
+        <div class="group-title">✂ マスク<button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
+        <div id="propMaskSlot"></div>
+      </div>
+      <div class="group prop-tool" id="propTf" hidden>
+        <div class="group-title">✥ 動き<button class="btn small" data-tool-end="tf" title="動きツールを終了 (t)">終了</button></div>
+        <div id="propTfSlot"></div>
+        <p class="note">数値やキーは、すぐ下の「動き（位置・スケール・回転）」で入力できます。</p>
+      </div>
       <div id="clipInspector"><p class="muted">クリップを選択してください。</p></div>
     </div>
 
@@ -218,7 +241,7 @@
       <div class="group">
         <div class="group-title">音声</div>
         <label class="chk"><input type="checkbox" id="removeAllAudio"> 完成動画の音声off（すべてのクリップ）</label>
-        <p class="note">チェックすると、プレビューも無音になり、書き出した動画も音声トラックのない動画になります。特定のクリップだけ音声off / on にするときは「クリップ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
+        <p class="note">チェックすると、プレビューも無音になり、書き出した動画も音声トラックのない動画になります。特定のクリップだけ音声off / on にするときは「プロパティ」タブ、またはクリップ一覧の ♪ ボタンで切り替えます。</p>
       </div>
       <div class="group">
         <div class="group-title">出力サイズ</div>
