@@ -591,11 +591,15 @@
   // キャンバスに描けるもの（PNG 連番は、いま表示しているフレームの画像）
   const drawable = (v) => (v.isSeq ? v.image() : v);
   // 動画の、いま表示できる画像（シーク中は作り置き）。まだ何もなければ null
+  // 最後に頼んだ位置へのシークが終わっているか（頼んだ位置が、出したシークと同じで、シーク中でない）
+  //   _seekTarget は、シークが終わった後、描画ループが 1 回描いてから消える。それを待たずに「届いた」と分かる
+  const seekArrived = (v) => !v.seeking && (v._seekTarget == null || v._seekTarget === v._seekIssued);
   function frameImage(video) {
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
-    if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
+    const arrived = ready && seekArrived(video);
+    if (arrived) video._shownTime = video.currentTime;
     const c = video._clip;
-    if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
+    if (c && c.scrub && !state.exporting && !arrived) {
       const target = vTime(video);
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
@@ -666,11 +670,12 @@
   function drawFrame(video) {
     if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height); return; }
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
-    if (ready && video._seekTarget == null) video._shownTime = video.currentTime;
+    const arrived = ready && seekArrived(video);
+    if (arrived) video._shownTime = video.currentTime;
     // シークが追いついていない間（スクラブ中など）は、作り置きの画像を表示する。
     // 1フレーム送り程度のずれなら、作り置き（低解像度）には切り替えない。
     const c = video._clip;
-    if (c && c.scrub && !state.exporting && (video.seeking || video._seekTarget != null || !ready)) {
+    if (c && c.scrub && !state.exporting && !arrived) {
       const target = vTime(video);
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
@@ -876,7 +881,7 @@
   function pipImage(c) {
     const v = c.pipVideo;
     const target = pipTarget(c);
-    const fresh = v && v.readyState >= 2 && v.videoWidth && !v.seeking && v._seekTarget == null;
+    const fresh = v && v.readyState >= 2 && v.videoWidth && seekArrived(v);
     if (fresh) {
       // 直前の画像として小さく写しておく
       const sw = Math.min(v.videoWidth, 640), sh = Math.round(sw * v.videoHeight / v.videoWidth);
@@ -1405,6 +1410,7 @@
     if (silentFallback && allClips().length !== silentClipCount) resetSilent();
     leadPauseRun = 0;
     stepQueued = 0;
+    setStepHold(0);
     ensureAudio();
     if (state.mode === 'source') {
       const c = selectedClip();
@@ -1758,13 +1764,27 @@
    *   キーの押しっぱなし・ボタンの長押し・ホイールは、間に合わなかった分を捨てる。離した後に進み続けることもない。
    *   押し直した 1 回（tap）だけは、1 回分だけ覚えておき、前の絵が出た後に進む（素早い 2 度押しは 2 コマ）。
    *   覚えるのは最後の 1 回だけ。ほかの操作で位置を動かしたら忘れる。
-   *   「画面に出た」＝シークが終わり、その絵を描画ループが 1 回描いた後の、次の画面更新（stepSettle）
+   *   「画面に出た」＝シークが終わり、その絵を描画ループが描いた直後（stepDrawn）。次の画面更新までは待たない
+   *   押し続け（キー・ボタン）：押してから HOLD_DELAY ミリ秒たつと、絵が出しだい次のコマへ進む（stepHold）。
+   *     時計で一定間隔に進めると、絵が出るのを待つ分と噛み合わず、遅くなる（80 ミリ秒ごとの時計で、
+   *     1 コマに 90 ミリ秒かかると、1 回おきにしか進まない）。速さの上限は 1 秒に 20 コマ（HOLD_MIN）。
+   *     キーの押し続けも、OS のキーの繰り返しは使わず、同じ仕組みで進める（OS の設定で速さが変わらない）
    */
+  const HOLD_DELAY = 300; // 押し続けて、繰り返しが始まるまで
+  const HOLD_MIN = 50;    // 押し続けたときの、コマ送りの最短の間隔
   let stepBusy = false, stepBusyAt = 0, stepQueued = 0, inStep = false;
+  let stepHold = 0, stepHoldTimer = null;
+  function setStepHold(dir) {
+    if (stepHoldTimer != null) { clearTimeout(stepHoldTimer); stepHoldTimer = null; }
+    stepHold = 0;
+    if (dir) stepHoldTimer = setTimeout(() => { stepHoldTimer = null; stepHold = dir; }, HOLD_DELAY);
+  }
   const STEP_WAIT_MAX = 2500; // これだけ待ってもシークが終わらないときは、受け付ける（固まったままにしない）
   function stepVideos() {
     if (state.mode === 'source') { const c = selectedClip(); return c ? [c.video] : []; }
-    return tracks.filter((tr) => trackRuns(tr) && tr.video).map((tr) => tr.video);
+    const vs = tracks.filter((tr) => trackRuns(tr) && tr.video).map((tr) => tr.video);
+    if (settings.pip && pipClip && pipClip.pipVideo && !pipTrackId()) vs.push(pipClip.pipVideo); // 小窓の元動画も、絵が出るのを待つ
+    return vs;
   }
   function stepGate() {
     if (stepBusy && performance.now() - stepBusyAt < STEP_WAIT_MAX) return false;
@@ -1772,12 +1792,15 @@
     stepBusyAt = performance.now();
     return true;
   }
-  // 描画ループの最初に呼ぶ：シークが終わって、その絵を前の回に描いていたら、次のコマ送りを受け付ける
-  //   （_seekTarget は、シークが終わった後、描画ループが 1 回描いてから消える → installSeekChain）
-  function stepSettle() {
-    if (!stepBusy || stepVideos().some((v) => v.seeking || v._seekTarget != null)) return;
-    stepBusy = false;
+  // 描画ループが絵を描いた直後に呼ぶ：シークが終わった絵を描いたなら、次のコマ送りを受け付ける
+  //   覚えていた 1 回（押し直し）があれば、ここで進む。押し続けているときも、ここで次へ進む
+  function stepDrawn(now) {
+    if (stepBusy) {
+      if (stepVideos().some((v) => !seekArrived(v) || v.readyState < 2)) return;
+      stepBusy = false;
+    }
     if (stepQueued) { const d = stepQueued; stepQueued = 0; stepFrame(d); }
+    else if (stepHold && now - stepBusyAt >= HOLD_MIN) stepFrame(stepHold);
   }
 
   /*
@@ -1816,7 +1839,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1205c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1205d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -1882,7 +1905,6 @@
   let drawAcc = 0, lastLoopAt = 0;
   // メインループ
   function loop(now) {
-    stepSettle();
     applyAudioPolicy();
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
@@ -1913,6 +1935,7 @@
       if (pipClip) updatePip();
       drawFrame(activeVideo);
     }
+    stepDrawn(now);
     memTick();
     renderPlayheads();
     syncPlayBtn();
@@ -4880,15 +4903,14 @@
   onTap($('#fitBtn'), () => setFitView(!fitViewOn()));
   /*
    * 押し続けると繰り返すボタン（フレーム送り）
-   *   押した時に 1 回。そのまま HOLD_DELAY ミリ秒押し続けると、HOLD_EVERY ミリ秒ごとに繰り返す。離すと止まる。
+   *   押した時に 1 回。そのまま HOLD_DELAY ミリ秒押し続けると、絵が出しだい次のコマへ進む（上の setStepHold）。離すと止まる。
    *   押した時点で動かすので、click は使わない（キーボードの Enter / Space で押したときだけ click で 1 回）
    */
-  const HOLD_DELAY = 400;
-  const HOLD_EVERY = 80;
-  function onHoldRepeat(elm, fn) {
-    let timer = null, pid = null;
+  function onHoldRepeat(elm, dir) {
+    let pid = null;
+    const fn = () => stepFrame(dir, true);
     const end = () => {
-      if (timer != null) { clearTimeout(timer); clearInterval(timer); timer = null; }
+      if (pid != null) setStepHold(0);
       pid = null;
       elm.classList.remove('holding');
     };
@@ -4899,8 +4921,8 @@
       pid = e.pointerId;
       try { elm.setPointerCapture(pid); } catch (_) { /* つかめない環境は、下の window の pointerup で止める */ }
       elm.classList.add('holding');
-      fn(false);
-      timer = setTimeout(() => { timer = setInterval(() => { if (elm.disabled || !elm.isConnected) end(); else fn(true); }, HOLD_EVERY); }, HOLD_DELAY);
+      fn();
+      setStepHold(dir);
     });
     const release = (e) => { if (pid != null && (e.pointerId == null || e.pointerId === pid)) end(); };
     elm.addEventListener('pointerup', release);
@@ -4929,8 +4951,8 @@
     b.addEventListener('click', (e) => { if (e.detail === 0) { if (mem.show) setMemShow(false); else { memPress(); mem.pressed = false; } } });
     b.addEventListener('contextmenu', (e) => e.preventDefault()); // スマホの長押しでメニューを出さない
   }
-  onHoldRepeat($('#stepBackBtn'), (held) => stepFrame(-1, !held));
-  onHoldRepeat($('#stepFwdBtn'), (held) => stepFrame(1, !held));
+  onHoldRepeat($('#stepBackBtn'), -1);
+  onHoldRepeat($('#stepFwdBtn'), 1);
   onTap($('#toStartBtn'), () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
   onTap($('#toEndBtn'), () => { stop(); if (state.mode === 'program') seekProgram(totalDur); else { const c = selectedClip(); if (c && c.ready) seekSource(srcBounds(c)[nearestBound(c, c.out) - 1]); } }); // ソース表示は、使う範囲の最後のフレームへ
   onTap($('#setInBtn'), cmdSetIn);
@@ -5637,8 +5659,14 @@
     }
     switch (k) {
       case ' ': e.preventDefault(); togglePlay(); break;
-      case 'ArrowLeft': e.preventDefault(); if (e.shiftKey) step(-1); else stepFrame(-1, !e.repeat); break;
-      case 'ArrowRight': e.preventDefault(); if (e.shiftKey) step(1); else stepFrame(1, !e.repeat); break;
+      case 'ArrowLeft': case 'ArrowRight': {
+        e.preventDefault();
+        const dir = k === 'ArrowLeft' ? -1 : 1;
+        if (e.shiftKey) { setStepHold(0); step(dir); }
+        // 押した時に 1 回。押し続けは、OS のキーの繰り返しではなく、絵が出しだい次へ進む（setStepHold）
+        else if (!e.repeat) { stepFrame(dir, true); setStepHold(dir); }
+        break;
+      }
       case 'ArrowUp': case 'ArrowDown': {
         e.preventDefault();
         const i = clips.findIndex((c) => c.id === state.selectedId);
@@ -5673,7 +5701,12 @@
     }
   });
 
-  window.addEventListener('keyup', (e) => { if ((CODE_KEYS[e.code] || e.key) === 'd') memRelease(); });
+  window.addEventListener('keyup', (e) => {
+    if ((CODE_KEYS[e.code] || e.key) === 'd') memRelease();
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setStepHold(0);
+  });
+  window.addEventListener('blur', () => setStepHold(0));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) setStepHold(0); });
 
   // マウスホイール：プレビュー画面とタイムラインの上で回すとフレーム送り
   //   下に回す = 次のフレーム、上に回す = 前のフレーム（Shift で1秒）
