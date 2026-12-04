@@ -1920,7 +1920,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1206a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1206b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -5237,15 +5237,14 @@
   $('#ovFrame').addEventListener('change', (e) => setOverlay('frameNo', e.target.checked));
   $('#ovPip').addEventListener('change', (e) => setOverlay('pip', e.target.checked));
   $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
-  // 元動画の大きさ：構図ガイドタブと、ツールバーの「元動画」の隣の両方から選べる
+  // サムネイル表示（左上の小窓）の中身と大きさ：環境設定と、動画ビュー上のバーの「サムネイル表示」の隣の両方から選べる
+  //   バーのプルダウンは、チェックがオフの間も出したままにする（オンにする前に選んでおける）
   function syncPipScaleUI() {
     const v = String(settings.pipScale || 0.3333);
     $('#pipScale').value = v;
     $('#pipScaleBar').value = v;
-    $('#pipScaleBar').hidden = !settings.pip;
     $('#pipTrack').value = settings.pipTrack;
     $('#pipTrackBar').value = settings.pipTrack;
-    $('#pipTrackBar').hidden = !settings.pip;
   }
   // 小窓に出すもの（元の速さ / タイムライン A・B・C）
   function setPipTrack(v) {

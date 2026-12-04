@@ -119,7 +119,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mode-info { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 鉛筆ツール */
 .pencil-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.overlay-toggles { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+/* 鉛筆・マスク・動きは、ひとまとまりで折り返す（鉛筆だけ上の段に残らないように） */
+.tool-bars { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
+/* 動画ビューが狭いとき：1 段目に ソース／全体・説明・ツール、2 段目に重ね表示のチェックとプルダウン（段を増やさない） */
+@container (max-width: 779px) { body:not(.fit-view) .overlay-toggles { order: 1; } }
+/* プルダウンを常に出しているので、幅が足りないときは折り返す（バーの右へはみ出さない） */
+.overlay-toggles { display: flex; align-items: center; gap: 4px 10px; white-space: nowrap; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .pencil-tools { display: flex; align-items: center; gap: 8px; }
 .pencil-tools[hidden] { display: none; }
 .swatches { display: flex; gap: 4px; }
