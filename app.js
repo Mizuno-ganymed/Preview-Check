@@ -685,6 +685,88 @@
   }
 
   // ====================================================================
+  // 絵の記憶：いま表示している絵を 1 枚だけ覚えておき、あとで表示して見比べる
+  //   記憶：動画ビューに出ている絵（重ねた結果・小窓・鉛筆の書き込みを含む。構図ガイドは含まない）を、そのまま写す
+  //   表示：記憶した絵を、動画ビューいっぱいに出す。ボタン（またはキー）を押している間だけ出す。
+  //         短く押したときは出したままにして、もう一度押すと戻す（押して離すだけで見比べられる・置いたままにもできる）
+  //         再生する・位置を動かす・ソース／全体を切り替えると、表示は自動で戻る（止まって見えるのを防ぐ）
+  //   覚えるのはメモリの中だけ。ページを閉じる・読み込み直すと消える
+  // ====================================================================
+  const mem = { canvas: null, label: '', show: false, want: false, pressed: false, pressAt: 0, wasOn: false, pos: { k: '', t: 0 } };
+  // いま見ている場所（表示・クリップ・位置）。表示中にこれが変わったら、表示を戻す
+  const memPos = () => {
+    if (state.mode === 'program') return { k: 'p', t: state.progT };
+    const c = selectedClip();
+    return { k: `s${c ? c.id : ''}`, t: c ? vTime(c.video) : 0 };
+  };
+  const memMoved = () => { const p = memPos(); return p.k !== mem.pos.k || Math.abs(p.t - mem.pos.t) > 0.004; };
+  function memStore() {
+    if (state.exporting && state.exporting.offline) return;
+    if (!allClips().length) { toast('クリップがありません'); return; }
+    setMemShow(false);
+    mem.want = true; // 描画ループが、次に絵を描いた直後に写す（記憶した絵を表示中に押しても、元の絵を写せる）
+  }
+  function memCapture() {
+    mem.want = false;
+    if (!screen.width || !screen.height) return;
+    if (!mem.canvas) mem.canvas = document.createElement('canvas');
+    mem.canvas.width = screen.width;
+    mem.canvas.height = screen.height;
+    mem.canvas.getContext('2d').drawImage(screen, 0, 0);
+    const n = parseInt($('#tcFrames').textContent, 10);
+    mem.label = (state.mode === 'program' ? '全体' : 'ソース') + (n ? ` ${n} フレーム目` : '');
+    const b = $('#memShowBtn');
+    b.disabled = false;
+    b.title = `記憶した絵（${mem.label}）を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります`;
+    toast(`いまの絵を記憶しました（${mem.label}）`);
+  }
+  function memDraw() {
+    const W = screen.width, H = screen.height, m = mem.canvas;
+    const k = Math.min(W / m.width, H / m.height);
+    sctx.save();
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.globalAlpha = 1;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.fillStyle = '#000';
+    sctx.fillRect(0, 0, W, H);
+    sctx.drawImage(m, (W - m.width * k) / 2, (H - m.height * k) / 2, m.width * k, m.height * k);
+    sctx.restore();
+  }
+  function setMemShow(on) {
+    on = !!on && !!mem.canvas;
+    if (mem.show === on) return;
+    mem.show = on;
+    mem.pos = memPos();
+    const b = $('#memShowBtn');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const badge = $('#memBadge');
+    badge.textContent = `記憶した絵を表示中（${mem.label}）`;
+    badge.hidden = !on;
+  }
+  // 押した：表示する。離した：長く押していたか、もともと表示中だったら戻す（短く押しただけなら、表示したまま）
+  function memPress() {
+    if (!mem.canvas) { toast('まだ絵を記憶していません（「記憶」ボタン、または s キー）'); return; }
+    if (state.playing) stop();
+    mem.pressed = true;
+    mem.pressAt = performance.now();
+    mem.wasOn = mem.show;
+    setMemShow(true);
+  }
+  function memRelease() {
+    if (!mem.pressed) return;
+    mem.pressed = false;
+    if (mem.wasOn || performance.now() - mem.pressAt > 350) setMemShow(false);
+  }
+  // 描画ループから：絵を描いた直後に呼ぶ
+  function memTick() {
+    if (mem.want) memCapture();
+    if (!mem.show) return;
+    if (state.playing || memMoved() || (state.exporting && state.exporting.offline)) { mem.pressed = false; setMemShow(false); return; }
+    memDraw();
+  }
+
+  // ====================================================================
   // 動画ビューの状態表示（読み込み中・キャッシュ中）。画面の上に重ねるだけで、録画や書き出しには入らない
   // ====================================================================
   let stallSince = 0, lastStatus = '', lastRecover = 0;
@@ -1734,7 +1816,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1205b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1205c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -1831,6 +1913,7 @@
       if (pipClip) updatePip();
       drawFrame(activeVideo);
     }
+    memTick();
     renderPlayheads();
     syncPlayBtn();
     if (tfTool.on) {
@@ -4829,6 +4912,23 @@
     elm.addEventListener('contextmenu', (e) => e.preventDefault()); // 長押しのメニューを出さない
     elm.addEventListener('click', (e) => { if (e.detail === 0) fn(); }); // キーボードで押したとき
   }
+  // 絵の記憶
+  $('#memStoreBtn').addEventListener('click', () => memStore());
+  {
+    const b = $('#memShowBtn');
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || b.disabled) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (_) { /* つかめない環境は、下の window の pointerup で離す */ }
+      memPress();
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, memRelease);
+    window.addEventListener('pointerup', memRelease);
+    window.addEventListener('blur', () => { if (mem.pressed) { mem.pressed = false; setMemShow(false); } });
+    // キーボードでボタンを押したとき（Enter / Space）：切り替え
+    b.addEventListener('click', (e) => { if (e.detail === 0) { if (mem.show) setMemShow(false); else { memPress(); mem.pressed = false; } } });
+    b.addEventListener('contextmenu', (e) => e.preventDefault()); // スマホの長押しでメニューを出さない
+  }
   onHoldRepeat($('#stepBackBtn'), (held) => stepFrame(-1, !held));
   onHoldRepeat($('#stepFwdBtn'), (held) => stepFrame(1, !held));
   onTap($('#toStartBtn'), () => { stop(); if (state.mode === 'program') seekProgram(0); else { const c = selectedClip(); if (c) seekSource(c.in); } });
@@ -5515,7 +5615,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -5531,7 +5631,7 @@
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
-    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 'Escape'].includes(k)) {
+    if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'Escape'].includes(k)) {
       if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
@@ -5558,6 +5658,8 @@
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
+      case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
+      case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
       case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
       case '[': cmdNudgeStretch(-1); break;
@@ -5570,6 +5672,8 @@
       default: return;
     }
   });
+
+  window.addEventListener('keyup', (e) => { if ((CODE_KEYS[e.code] || e.key) === 'd') memRelease(); });
 
   // マウスホイール：プレビュー画面とタイムラインの上で回すとフレーム送り
   //   下に回す = 次のフレーム、上に回す = 前のフレーム（Shift で1秒）
@@ -5595,7 +5699,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

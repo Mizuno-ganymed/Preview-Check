@@ -118,11 +118,12 @@
       <canvas id="overlay"></canvas>
       <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
       <div class="stage-status" id="stageStatus" hidden></div>
+      <div class="mem-badge" id="memBadge" hidden></div>
     </div>
     <div class="transport">
       <div class="tp-left">
         <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span><span id="tcFrames" title="いまのフレーム / 全フレーム数（ソース表示は元の動画のフレーム、全体表示は完成動画のフレーム）"></span></div>
-        <label class="chk guides-chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド (g)</label>
+        <label class="chk guides-chk"><input type="checkbox" id="guidesToggle" checked> 構図ガイド<span class="key-g"> (g)</span></label>
       </div>
       <div class="tp-center">
         <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
@@ -134,6 +135,10 @@
           <svg class="fit-on" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <svg class="fit-off" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        <span class="mem-btns">
+          <button class="btn" id="memStoreBtn" title="いま表示している絵を、一時的に記憶します (s)。記憶できるのは 1 枚です（もう一度押すと入れ替わります）。ページを閉じる・読み込み直すと消えます">記憶</button>
+          <button class="btn" id="memShowBtn" aria-pressed="false" disabled title="記憶した絵を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります"><span><span class="mem-long">記憶を</span>表示</span></button>
+        </span>
       </div>
       <div class="tp-right">
         <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>

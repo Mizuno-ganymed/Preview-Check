@@ -163,7 +163,7 @@ body.dragover .drop-veil { display: flex; }
 
 /* 再生ボタンを動画ビューの中央に。
    広いとき : [時間 …… 構図ガイド] [再生ボタン] […… In・キー・Out]
-   中くらい : [構図ガイド] [再生ボタン] [時間] ／ 2段目に In・キー・Out
+   中くらい : [構図ガイド] [再生ボタン・記憶] [時間] ／ 2段目に In・キー・Out（再生ボタンの並びに「記憶」「記憶を表示」が入ったので、780px までこの形）
    狭いとき : 再生ボタン ／ 構図ガイド・時間 ／ In・キー・Out */
 .center { container-type: inline-size; }
 .transport { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 10px; padding: 8px 12px; }
@@ -171,6 +171,13 @@ body.dragover .drop-veil { display: flex; }
 .tp-left { justify-content: space-between; }
 .tp-right { justify-content: flex-end; }
 .guides-chk { white-space: nowrap; }
+/* 少し狭いとき（幅 1440 前後の画面）：1 段のまま収める。左右の欄を中身の幅にして、In・キー・Out のキー名の表示をしまう */
+@container (min-width: 781px) and (max-width: 960px) {
+  .transport { grid-template-columns: max-content auto max-content; justify-content: space-between; column-gap: 6px; }
+  .tp-right .kbd-hint, .guides-chk .key-g { display: none; }
+  .mem-btns { margin-left: 2px; }
+  .mem-btns .btn { padding-left: 6px; padding-right: 6px; }
+}
 @container (max-width: 780px) {
   .transport { grid-template-areas: "guides center tc" "edit edit edit"; }
   .tp-left { display: contents; }
@@ -481,6 +488,20 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
   background: #000c; color: #fff; font-size: 13px; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
   box-shadow: 0 2px 8px #0008;
 }
+/* 絵の記憶：記憶した絵を表示している間の目印（録画には入らない） */
+.mem-badge {
+  position: absolute; left: 10px; top: 10px; z-index: 4; pointer-events: none;
+  background: #b45309ee; color: #fff; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px;
+  box-shadow: 0 2px 8px #0008;
+}
+.mem-btns { display: inline-flex; margin-left: 8px; }
+.mem-btns .btn { padding: 5px 8px; white-space: nowrap; touch-action: none; }
+.mem-btns .btn:first-child { border-radius: 7px 0 0 7px; }
+.mem-btns .btn:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
+/* 「記憶を表示」の「記憶を」は、幅に余裕があるときだけ出す（狭いときは「記憶｜表示」） */
+.mem-long { display: none; }
+@container (min-width: 1090px) { .mem-long { display: inline; } }
+#memShowBtn.on { background: #b45309; border-color: #b45309; color: #fff; }
 #pipScaleBar { padding: 1px 4px; font-size: 12px; }
 
 /* 構図ガイド：ガイド名は説明へのリンク */
@@ -604,7 +625,11 @@ body.mobile .tp-left { display: flex; justify-content: center; }
 body.mobile .guides-chk, body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
 body.mobile .timecode { font-size: 12px; color: var(--muted); text-align: center; }
 body.mobile .timecode #tcFrames { display: inline; margin-left: 12px; font-size: 15px; font-weight: 600; }
-body.mobile .tp-center { justify-content: center; gap: 8px; }
+body.mobile .tp-center { justify-content: center; gap: 8px; flex-wrap: wrap; }
+body.mobile .mem-btns { margin-left: 0; gap: 8px; }
+body.mobile .mem-btns .btn { border-radius: 7px; margin-left: 0; }
+body.mobile .mem-long { display: inline; }
+body.mobile .mem-btns .btn { min-height: 40px; padding: 6px 16px; font-size: 14px; }
 body.mobile .tp-center .btn.icon { width: 50px; min-height: 46px; font-size: 16px; }
 body.mobile .tp-center .btn.play { width: 68px; font-size: 20px; }
 body.mobile .tp-right { display: flex; justify-content: center; gap: 10px; }
