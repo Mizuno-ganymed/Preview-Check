@@ -610,7 +610,7 @@
     return ready ? [drawable(video), video.videoWidth, video.videoHeight] : null;
   }
   // 再生の状態表示（?diag）用の数（下の diagTick）
-  const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {}, leadStall: 0, leadStalls: 0, stalling: false, silent: '' };
+  const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {}, leadStall: 0, leadStalls: 0, stalling: false, silent: '', primes: 0, kicks: 0 };
   let layerCv = null;
   function layerCanvas() {
     if (!layerCv) layerCv = document.createElement('canvas');
@@ -1338,7 +1338,77 @@
   function vTime(v) {
     return v._seekTarget != null ? v._seekTarget : v.currentTime;
   }
+  /*
+   * 動画の下準備（iPhone・iPad）
+   *   iPhone・iPad の Safari は、一度も再生していない動画の位置を動かすと（フレーム送り・スクラブ）、
+   *   シークがいつまでも終わらないことがある。そうなると、絵が変わらず、そのあと再生を押しても「読み込み中」のまま進まない。
+   *   読み込んだ直後に、消音のまま一瞬だけ再生して止めておく（再生できる状態まで読み込ませる）。
+   *   消音・インライン再生は、画面に触れていなくても始められる。断られたとき（省電力モードなど）は、
+   *   次に画面に触れたとき（primeAll）にもう一度試す。
+   *   アドレスの最後に ?prime を付けると、ほかのブラウザでも同じ動きをする（テスト用）
+   */
+  const PRIME = IS_IOS || /[?&]prime\b/.test(location.search);
+  function primeVideo(v) {
+    if (!PRIME || !v || v.isSeq || v._primed || v._priming || !v.paused || !v.src) return;
+    if (state.playing || state.pendingPlay || state.exporting) return; // 再生・書き出しの最中は触らない（再生すれば、それで下準備になる）
+    if ((v._primeTries || 0) >= 4 || v.readyState < 1) return;
+    v._primeTries = (v._primeTries || 0) + 1;
+    v._priming = true;
+    const want = vTime(v);
+    const wasMuted = v.muted;
+    v.muted = true;
+    let p;
+    try { p = v.play(); } catch (e) { p = Promise.reject(e); }
+    const finish = (ok) => {
+      v._priming = false;
+      if (ok) { v._primed = true; diag.primes++; }
+      const c = v._clip;
+      const restoreMute = () => { if (c && c.video === v) applyElMute(c); else v.muted = wasMuted; };
+      // その間に再生が始まっていたら、そのまま（再生の側が、位置と音を決める）
+      if (state.playing || state.pendingPlay) { restoreMute(); return; }
+      v.pause();
+      restoreMute();
+      // 再生した分だけ位置が進んでいるので、頼まれていた位置へ戻す（その間にフレーム送りされていたら、その位置へ）
+      const t = v._seekTarget != null ? v._seekTarget : want;
+      v._seekTarget = t;
+      v._seekIssued = t;
+      setVideoTime(v, t);
+    };
+    Promise.resolve(p).then(() => finish(true), () => finish(false));
+  }
+  function primeAll() {
+    if (!PRIME) return;
+    for (const c of allClips()) {
+      if (c.seq || !c.ready) continue;
+      primeVideo(c.video);
+      if (c.pipVideo && settings.pip) primeVideo(c.pipVideo); // 小窓の元動画は、小窓を出しているときだけ
+    }
+  }
+  if (PRIME) for (const ev of ['touchend', 'click', 'keydown']) document.addEventListener(ev, primeAll, true);
+  /*
+   * 終わらないシークの立て直し（描画ループから）
+   *   シークが 2.5 秒たっても終わらないとき：下準備がまだなら下準備を、済んでいればシークを出し直す。
+   *   立て直しは 1 回のシークにつき 3 回まで（重い動画の、本当に時間のかかるシークを、何度もやり直さない）
+   */
+  function seekWatch(now) {
+    if (state.exporting) return;
+    for (const c of allClips()) {
+      const v = c.video;
+      if (c.seq || v._seekT0 == null) continue;
+      if (!v.seeking) { v._seekT0 = null; continue; } // 終わった知らせを取りこぼした
+      if (now - v._seekT0 < 2500 || now - (v._kickAt || 0) < 2500 || (v._kicks || 0) >= 3) continue;
+      v._kickAt = now;
+      v._kicks = (v._kicks || 0) + 1;
+      diag.kicks++;
+      if (PRIME && !v._primed && v.paused && !state.playing && !state.pendingPlay) primeVideo(v);
+      else {
+        const t = v._seekTarget != null ? v._seekTarget : v._seekIssued;
+        if (t != null) { v._seekTarget = t; v._seekIssued = t; setVideoTime(v, t); }
+      }
+    }
+  }
   function installSeekChain(v) {
+    v.addEventListener('playing', () => { v._primed = true; }, { once: true }); // 一度でも再生すれば、下準備は済み
     v.addEventListener('seeking', () => {
       if (v._seekT0 == null) v._seekT0 = performance.now();
       v._settleK = (v._settleK || 0) + 1;
@@ -1350,6 +1420,7 @@
         v._seekLat = v._seekLat == null ? lat : v._seekLat * 0.6 + lat * 0.4;
         v._seekT0 = null;
       }
+      v._kicks = 0;
       if (v._settle) {
         const k = v._settleK;
         const done = () => { if (v._settleK === k) v._settle = false; };
@@ -1849,7 +1920,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1205e'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1206a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -1887,13 +1958,13 @@
     const lines = [`diag ${BUILD} iOS=${IS_IOS ? 1 : 0} 音1本=${singleAudio ? 1 : 0} 画面${screen.width}x${screen.height} dpr${window.devicePixelRatio} ${settings.fps}fps ${state.playing ? '再生中' : '停止'}`];
     lines.push(`画面更新${Math.round((diag.frames * 1000) / span)}回/秒 最長${Math.round(diag.maxGap)}ms 描画${Math.round((diag.draws * 1000) / span)}回/秒 平均${(diag.drawMs / Math.max(1, diag.draws)).toFixed(1)}ms 最長${diag.drawMax.toFixed(0)}ms`);
     lines.push(`控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause} 先導の止まり${diag.leadStalls}回 最長${Math.round(diag.leadStall)}ms 断り:${errs} 音:${audioCtx ? audioCtx.state : 'なし'}${diag.silent ? ' 消音に切替(' + diag.silent + ')' : ''}`);
-    lines.push(`位置${state.progT.toFixed(2)}秒 再生開始から${state.playing ? ((now - (state.playStartedAt || now)) / 1000).toFixed(1) : '-'}秒 編集中${activeTid} クリップ${allClips().length}`);
+    lines.push(`位置${state.progT.toFixed(2)}秒 再生開始から${state.playing ? ((now - (state.playStartedAt || now)) / 1000).toFixed(1) : '-'}秒 編集中${activeTid} クリップ${allClips().length} 下準備${PRIME ? diag.primes : '-'} 立て直し${diag.kicks}`);
     for (const tr of tracks) {
       const v = tr.video;
       if (!v || tr.idx < 0) continue;
       const p = tr.pieces[tr.idx];
       const lead = tr.id === leadTid;
-      let t = `${tr.id} ${lead ? '先導' : '追従'} ${v.muted ? '消音' : '音'} rs${v.readyState}${v._hold ? ' 待機' : v.paused ? ' 停止' : ''}${v.seeking ? ' シーク中' : ''}`;
+      let t = `${tr.id} ${lead ? '先導' : '追従'} ${v.muted ? '消音' : '音'} rs${v.readyState}${v._hold ? ' 待機' : v.paused ? ' 停止' : ''}${v.seeking ? ` シーク中${v._seekT0 != null ? Math.round(now - v._seekT0) + 'ms' : ''}` : ''}${PRIME ? (v._primed ? ' 準備済' : v._priming ? ' 準備中' : ' 準備前') : ''} ns${v.networkState}`;
       if (!v.isSeq) {
         if (v._vfOn) { t += ` ${(((v._vf || 0) - (v._vfLast || 0)) * 1000 / span).toFixed(1)}枚/秒`; v._vfLast = v._vf || 0; }
         const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
@@ -1915,6 +1986,7 @@
   let drawAcc = 0, lastLoopAt = 0;
   // メインループ
   function loop(now) {
+    seekWatch(now);
     applyAudioPolicy();
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
@@ -2111,6 +2183,7 @@
         makeThumbs(c);
         loadFrameTimes(c);
         preloadPips();
+        if (c.ready && !wantPlay) primeVideo(c.video);
         if (wantPlay && c.ready && (state.mode === 'program' || c.id === state.selectedId)) { state.pendingPlay = false; play(); }
         else if (wantPlay && !(c.failed && c.id === state.selectedId)) state.pendingPlay = true;
       }, { once: true });
