@@ -312,13 +312,15 @@
         <div class="row">
           <span class="lbl">渡す動画</span>
           <select id="subWhat">
+            <option value="file" selected>動画ファイルを選ぶ</option>
             <option value="clip">選んでいるクリップ</option>
             <option value="all">全体（いまの編集結果）</option>
           </select>
         </div>
-        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます">💬 字幕エディタで開く…</button>
+        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます（「動画ファイルを選ぶ」のときは、先にファイルを選びます）。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます">💬 字幕エディタで開く…</button>
         <p class="note" id="subtitleNote" hidden>字幕エディタは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。</p>
-        <p class="note">「全体」は、いまの編集結果をいったん書き出してから渡します（ファイルには保存しません）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
+        <p class="note">「動画ファイルを選ぶ」では、ボタンを押すとファイルを選ぶ画面が出ます（Chrome / Edge では、書き出した動画を保存したフォルダから始まります）。選んだ動画を字幕エディタで開きます。「選んでいるクリップ」「全体（いまの編集結果）」は、ファイルを選ばずにそのまま渡します（「全体」は、いったん書き出してから渡します。ファイルには保存しません）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
+        <input type="file" id="subFileInput" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
       </div>
 
       <div class="group">
