@@ -580,7 +580,8 @@ body.live-recording #recBtn { display: none; }
 /* 録画・レンダリングの結果：上のボタンの下に出す小さなパネル */
 .export-result { position: fixed; top: 50px; left: 14px; z-index: 60; width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 70px); overflow: auto; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
 .export-result[hidden] { display: none; }
-.er-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.er-head { display: flex; align-items: center; justify-content: space-between; margin: -10px -12px 4px; padding: 10px 12px 4px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.er-head button { cursor: pointer; }
 /* 録画・レンダリングの間は、出力の設定（大きさ・フレームレート・音声）を変えられない */
 body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 /* 録画設定：保存先の行 */

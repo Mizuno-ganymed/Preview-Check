@@ -2036,8 +2036,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 16:46:02'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 17:24:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -4814,8 +4814,10 @@
     $('#exportDone').hidden = true;
   }
   // 終わったあとの知らせ（ボタンの右の 1 行）。詳しい結果のパネルは、「結果を見る」で開く
+  const resultMove = makeMovable($('#exportResultBox'), $('#exportResultBox .er-head'), () => !$('#exportResultBox').hidden);
   function showResultPanel(open) {
     $('#exportResultBox').hidden = !open;
+    if (open) resultMove.keep(); // 動かしたあとで画面の大きさが変わっていても、つかめる所に出す
     $('#exportDoneShow').setAttribute('aria-expanded', String(open));
     $('#exportDoneShow').textContent = open ? '結果を閉じる' : '結果を見る';
   }
@@ -5493,40 +5495,38 @@
   }
   $$('[data-prefs-tab]').forEach((b) => b.addEventListener('click', () => setPrefsTab(b.dataset.prefsTab)));
   /*
-   * 環境設定のパネルを動かす
-   *   見出しの帯（「環境設定」と書いてある所）をドラッグすると、パネルを好きな所へ動かせる。
-   *   見出しの帯が画面の外へ出て、つかめなくならないように止める。ダブルクリックで中央に戻る。
+   * パネルを動かす（環境設定・書き出しの結果）
+   *   見出しの帯（「環境設定」「書き出しの結果」と書いてある所）をドラッグすると、パネルを好きな所へ動かせる。
+   *   見出しの帯が画面の外へ出て、つかめなくならないように止める。ダブルクリックで元の位置に戻る。
    *   動かした位置は、ページを開いている間は覚えている（閉じて開き直しても同じ所に出る）
    */
-  function placePrefs(x, y) {
-    const d = $('#prefsDialog');
-    const w = d.offsetWidth;
-    x = clamp(x, 160 - w, window.innerWidth - 80); // 左へ寄せたときは「閉じる」の左に、つかむ所が残るように
-    y = clamp(y, 0, Math.max(0, window.innerHeight - 48));
-    Object.assign(d.style, { margin: '0', left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
-  }
-  function keepPrefsInView() {
-    const d = $('#prefsDialog');
-    if (d.open && d.style.left) placePrefs(parseFloat(d.style.left), parseFloat(d.style.top));
-  }
-  function centerPrefs() { Object.assign($('#prefsDialog').style, { margin: '', left: '', top: '', right: '', bottom: '' }); }
-  {
-    const d = $('#prefsDialog'), head = d.querySelector('.prefs-head');
+  function makeMovable(box, head, isOpen) {
+    const place = (x, y) => {
+      const w = box.offsetWidth;
+      x = clamp(x, 160 - w, window.innerWidth - 80); // 左へ寄せたときは「閉じる」の左に、つかむ所が残るように
+      y = clamp(y, 0, Math.max(0, window.innerHeight - 48));
+      Object.assign(box.style, { margin: '0', left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+    };
+    const keep = () => { if (isOpen() && box.style.left) place(parseFloat(box.style.left), parseFloat(box.style.top)); };
+    const reset = () => Object.assign(box.style, { margin: '', left: '', top: '', right: '', bottom: '' });
     let drag = null;
     head.addEventListener('pointerdown', (e) => {
       if (e.button || e.target.closest('button, a, input, select')) return;
-      const r = d.getBoundingClientRect();
+      const r = box.getBoundingClientRect();
       drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
       try { head.setPointerCapture(e.pointerId); } catch { /* つかめない環境でも、動かせるだけ動かす */ }
       e.preventDefault();
     });
-    head.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) placePrefs(e.clientX - drag.dx, e.clientY - drag.dy); });
+    head.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) place(e.clientX - drag.dx, e.clientY - drag.dy); });
     const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
     head.addEventListener('pointerup', end);
     head.addEventListener('pointercancel', end);
-    head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) centerPrefs(); });
-    window.addEventListener('resize', keepPrefsInView);
+    head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) reset(); });
+    window.addEventListener('resize', keep);
+    return { keep, reset };
   }
+  const prefsMove = makeMovable($('#prefsDialog'), $('#prefsDialog .prefs-head'), () => $('#prefsDialog').open);
+  function keepPrefsInView() { prefsMove.keep(); }
   /*
    * 「このツールについて」タブ
    *   使用許諾・免責／依存ライブラリのライセンス：ボタンで、その場に開く・閉じる。
