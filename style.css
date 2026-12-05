@@ -154,6 +154,10 @@ body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
 .tf-hint[hidden] { display: none; }
 #tfToolBtn.on { background: #1f5f59; border-color: var(--tf); color: #fff; }
 .stage.tf-tool { cursor: move; }
+.stage.tf-tool[data-tf-part="x"] { cursor: ew-resize; }
+.stage.tf-tool[data-tf-part="y"] { cursor: ns-resize; }
+.stage.tf-tool[data-tf-part="scale"], .stage.tf-tool[data-tf-part="corner"] { cursor: nesw-resize; }
+.stage.tf-tool[data-tf-part="rotate"] { cursor: grab; }
 .stage.tf-tool.tf-dragging { cursor: grabbing; }
 .tf-onkey { color: var(--tf); font-weight: 600; }
 .tf-keybar { flex-wrap: wrap; }
