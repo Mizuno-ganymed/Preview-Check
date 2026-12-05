@@ -2036,8 +2036,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 17:59:42'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 18:29:19'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -5617,6 +5617,8 @@
   $('#openShortcuts').addEventListener('click', openShortcuts);
   // 説明書：ふつうは同じ場所の manual.html。claude.ai のページには説明書のファイルがないので、公開サイトのものを開く
   if (hosted) $$('.manual-link').forEach((a) => { a.href = 'https://preview-check.kouitimizuno.workers.dev/manual'; });
+  // 録画中は開かない（キーボードで押したときも。ほかのタブを前面にすると、録画が乱れる）
+  $('#helpBtn').addEventListener('click', (e) => { if (liveRec()) { e.preventDefault(); toast('録画中は、ヘルプを開けません（録画を終えてから開いてください）'); } });
   // キャッシュを解放（環境設定の「一般」）
   $('#releaseCacheBtn').addEventListener('click', () => {
     const r = releaseCaches();

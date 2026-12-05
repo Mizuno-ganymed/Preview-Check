@@ -504,7 +504,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording .track-tabs, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right,
-.live-recording .project-actions { pointer-events: none; opacity: .45; }
+.live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }
 
