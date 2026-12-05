@@ -20,6 +20,10 @@ import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transfo
 
 env.allowLocalModels = false; // モデルは Hugging Face から（初回のみ。以後はブラウザのキャッシュ）
 env.useBrowserCache = true;
+// Hugging Face は、Referer が workers.dev（公開サイト）のリクエストにエラー（404・CORS の許可なし）を返すため、
+// モデルの取得ではリファラーを送らない（ブラウザには "Failed to fetch" とだけ出る）
+const baseFetch = env.fetch || ((u, o) => fetch(u, o));
+env.fetch = (url, opts = {}) => baseFetch(url, { ...opts, referrerPolicy: 'no-referrer' });
 
 const SR = 16000;
 const WIN = 30; // Whisper が一度に聞ける長さ（秒）
@@ -195,7 +199,11 @@ self.onmessage = async (e) => {
     try { await run(m); }
     catch (err) {
       console.error(err);
-      postMessage({ type: 'error', id: m.id, name: err && err.name, message: (err && err.message) || String(err) });
+      let message = (err && err.message) || String(err);
+      if (/Failed to fetch|NetworkError|Load failed|network error/i.test(message)) {
+        message = 'AI のモデルをダウンロードできませんでした。インターネットにつながっているか、会社などのネットワークで huggingface.co が止められていないかを確かめてください。（' + message + '）';
+      }
+      postMessage({ type: 'error', id: m.id, name: err && err.name, message });
     } finally { cancelled.delete(m.id); }
   }
 };
