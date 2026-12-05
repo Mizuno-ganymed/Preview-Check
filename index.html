@@ -61,9 +61,9 @@
       <div class="mode-info" id="modeInfo"></div>
       <!-- 重ねて表示のオン／オフ：表記そのものがボタン（オンの間は色が付く） -->
       <div class="overlay-toggles">
-        <button class="btn small on" id="ovBadge" role="switch" aria-checked="true" title="クリップ尺の倍率表示：右上に、いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します">クリップ尺の倍率表示</button>
-        <button class="btn small on" id="ovFrame" role="switch" aria-checked="true" title="フレーム番号：左下に、いま映っているクリップのファイル名と、フレーム番号（そのクリップの何フレーム目か / 全フレーム数）を表示します">フレーム番号</button>
-        <button class="btn small" id="ovPip" role="switch" aria-checked="false" title="サムネイル表示：左上に小さく重ねます（全体表示のとき）。オンにすると、画面右の「プロパティ」で、表示するものと大きさを選べます">サムネイル表示</button>
+        <button class="btn small on" id="ovBadge" role="switch" aria-checked="true" title="クリップ尺の倍率表示：いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します（最初は右上。位置は環境設定の「重ねて表示」で選べます）">クリップ尺の倍率表示</button>
+        <button class="btn small on" id="ovFrame" role="switch" aria-checked="true" title="フレーム番号：いま映っているクリップのファイル名と、フレーム番号（そのクリップの何フレーム目か / 全フレーム数）を表示します（最初は左下。位置は環境設定の「重ねて表示」で選べます）">フレーム番号</button>
+        <button class="btn small" id="ovPip" role="switch" aria-checked="false" title="サムネイル表示：画面の隅に小さく重ねます（全体表示のとき。最初は左上）。オンにすると、画面右の「プロパティ」で、表示するものと大きさを選べます。位置は環境設定の「重ねて表示」で選べます">サムネイル表示</button>
         <!-- サムネイル表示のメニュー：ふだんは右のプロパティパネルに出す（app.js の placeToolMenus が移す）。パネルが見えていないときは、ここ -->
         <div class="pencil-tools" id="pipTools">
           <div class="trow"><span class="lbl">表示するもの</span>
@@ -191,7 +191,7 @@
       <div class="group prop-tool" id="propPip" hidden>
         <div class="group-title">サムネイル表示<button class="btn small" data-tool-end="pip" title="サムネイル表示をオフにする">オフにする</button></div>
         <div id="propPipSlot"></div>
-        <p class="note">全体表示のとき、左上に小さく重ねます。オンの間は、書き出した動画にも入ります。</p>
+        <p class="note">全体表示のとき、画面の隅に小さく重ねます。オンの間は、書き出した動画にも入ります。位置は「⚙ 環境設定」の「重ねて表示」で選べます。</p>
       </div>
       <div id="clipInspector"><p class="muted">クリップを選択してください。</p></div>
     </div>
@@ -312,15 +312,13 @@
         <div class="row">
           <span class="lbl">渡す動画</span>
           <select id="subWhat">
-            <option value="file" selected>動画ファイルを選ぶ</option>
             <option value="clip">選んでいるクリップ</option>
             <option value="all">全体（いまの編集結果）</option>
           </select>
         </div>
-        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます（「動画ファイルを選ぶ」のときは、先にファイルを選びます）。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます">💬 字幕エディタで開く…</button>
+        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます">💬 字幕エディタで開く…</button>
         <p class="note" id="subtitleNote" hidden>字幕エディタは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。</p>
-        <p class="note">「動画ファイルを選ぶ」では、ボタンを押すとファイルを選ぶ画面が出ます（書き出した動画を保存したフォルダから始まります）。選んだ動画を字幕エディタで開きます。「選んでいるクリップ」「全体（いまの編集結果）」は、ファイルを選ばずにそのまま渡します（「全体」は、いったん書き出してから渡します。ファイルには保存しません）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
-        <input type="file" id="subFileInput" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
+        <p class="note">「全体」は、いまの編集結果をいったん書き出してから渡します（ファイルには保存しません）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
       </div>
 
       <div class="group">
@@ -467,6 +465,11 @@
     <h3>環境設定</h3>
     <form method="dialog"><button class="btn small" value="close">閉じる</button></form>
   </div>
+  <div class="prefs-tabs" role="tablist">
+    <button role="tab" data-prefs-tab="general" class="active" aria-selected="true">一般</button>
+    <button role="tab" data-prefs-tab="overlay" aria-selected="false">重ねて表示</button>
+  </div>
+  <div data-prefs-body="general">
   <section class="prefs-sec">
     <h4>画面の種類</h4>
     <div class="row">
@@ -479,33 +482,6 @@
     </div>
     <p class="note">スマホ用は、再生・フレーム送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・動き・マスクなどは隠します（「詳細設定を開く」から、書き出しや構図ガイドは使えます）。</p>
   </section>
-  <section class="prefs-sec">
-    <h4>重ねて表示</h4>
-
-        <label class="chk"><input type="checkbox" data-ov="badge" checked> 右上にクリップ尺の倍率表示（尺0.5倍 など）</label>
-        <label class="chk"><input type="checkbox" data-ov="frameNo" checked> 左下にクリップのフレーム番号（48 / 240 など）</label>
-        <label class="chk"><input type="checkbox" data-ov="pip"> 左上にサムネイル表示（小窓）</label>
-        <div class="row indent">
-          <span class="lbl">表示するもの</span>
-          <select id="pipTrack">
-            <option value="orig">元の速さの元動画（編集中のトラック）</option>
-            <option value="A">タイムライン A</option>
-            <option value="B">タイムライン B</option>
-            <option value="C">タイムライン C</option>
-          </select>
-        </div>
-        <div class="row indent">
-          <span class="lbl">大きさ</span>
-          <select id="pipScale">
-            <option value="0.5">画面の 1/4（縦横 1/2）</option>
-            <option value="0.3333" selected>画面の 1/9（縦横 1/3）</option>
-            <option value="0.25">画面の 1/16（縦横 1/4）</option>
-          </select>
-        </div>
-        <p class="note">「元の速さ」は、全体表示のときに編集中のトラックの同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。「タイムライン A / B / C」は、そのタイムラインを伸縮・静止・動き・反転を入れたとおりに表示します（メインの画面で非表示にしたタイムラインも表示できます）。チェックがオンのときは、書き出した動画にも入ります。</p>
-      
-    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のボタンと連動しています。</p>
-  </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
     <h4>ffmpeg</h4>
@@ -516,6 +492,14 @@
       <button class="btn small" id="ffDetect">自動で探す</button>
       <button class="btn small" id="ffCheck">確認</button>
       <span id="ffVersion" class="muted path-status"></span>
+    </div>
+  </section>
+  <section class="prefs-sec">
+    <h4>キャッシュ</h4>
+    <p class="note">再生が「読み込み中…」のまま止まるときに試してください。スクラブ用に展開した画像と、サムネイル表示用に先読みした動画を手放して、メモリと、同時に開いている動画を減らします。編集内容は変わりません（手放したものは、次に使うときに作り直します）。</p>
+    <div class="row">
+      <button class="btn small" id="releaseCacheBtn">キャッシュを解放</button>
+      <span id="releaseCacheNote" class="muted" role="status"></span>
     </div>
   </section>
   <section class="prefs-sec">
@@ -535,6 +519,39 @@
       <li><b>AI モデル：</b>Depth Anything V2 Small（Apache-2.0、<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a>）。レイアウトカメラの奥行き推定に使い、このパソコンのブラウザの中で動かします。Whisper（MIT）。字幕エディタの音声認識に使い、初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で、transformers.js（Apache-2.0、<a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">GitHub</a>。jsDelivr から読み込み）で動かします。</li>
     </ul>
   </section>
+  </div>
+  <!-- 重ねて表示：クリップ尺の倍率表示・フレーム番号・サムネイル表示を、画面の四隅のどこに出すか -->
+  <div data-prefs-body="overlay" hidden>
+  <section class="prefs-sec">
+    <h4>表示する位置</h4>
+    <p class="note">それぞれを、画面の四隅のどこに出すかを選びます。プレビューにも、書き出した動画にも、同じ位置で入ります。</p>
+      <div class="row ovpos-row">
+        <span class="lbl">クリップ尺の倍率表示</span>
+        <div class="seg-toggle ovpos" role="group" aria-label="クリップ尺の倍率表示の位置">
+          <button data-ovpos="badge:tl">左上</button><button data-ovpos="badge:tr">右上</button><button data-ovpos="badge:bl">左下</button><button data-ovpos="badge:br">右下</button>
+        </div>
+      </div>
+      <div class="row ovpos-row">
+        <span class="lbl">フレーム番号</span>
+        <div class="seg-toggle ovpos" role="group" aria-label="フレーム番号の位置">
+          <button data-ovpos="frameNo:tl">左上</button><button data-ovpos="frameNo:tr">右上</button><button data-ovpos="frameNo:bl">左下</button><button data-ovpos="frameNo:br">右下</button>
+        </div>
+      </div>
+      <div class="row ovpos-row">
+        <span class="lbl">サムネイル表示</span>
+        <div class="seg-toggle ovpos" role="group" aria-label="サムネイル表示の位置">
+          <button data-ovpos="pip:tl">左上</button><button data-ovpos="pip:tr">右上</button><button data-ovpos="pip:bl">左下</button><button data-ovpos="pip:br">右下</button>
+        </div>
+      </div>
+    <div class="ovpos-map" aria-hidden="true">
+      <span data-ovpos-cell="tl"></span><span data-ovpos-cell="tr"></span>
+      <span data-ovpos-cell="bl"></span><span data-ovpos-cell="br"></span>
+    </div>
+    <p class="note" id="ovPosNote" role="status"></p>
+    <p class="note">同じ隅に 2 つは置けません。ほかの表示がある隅を選ぶと、その表示と場所が入れ替わります。選んだ位置は、このブラウザに覚えておきます。</p>
+    <p class="note">表示のオン／オフは、動画ビュー上のバーの「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のボタンで切り替えます。サムネイル表示に出すものと大きさは、オンにしたときに画面右の「プロパティ」で選べます。</p>
+  </section>
+  </div>
 </dialog>
 
 <dialog id="newProjDialog">

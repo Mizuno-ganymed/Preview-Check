@@ -146,12 +146,22 @@
     res: 'auto', customW: 1920, customH: 1080,
     fit: 'contain', fps: 30,
     noAudio: false,            // 完成動画から音声をすべて削除
-    badge: true,               // 右上に伸縮率を表示
-    frameNo: true,             // 左下にクリップのフレーム番号を表示
+    badge: true,               // クリップ尺の倍率を表示（最初は右上）
+    frameNo: true,             // クリップのフレーム番号を表示（最初は左下）
+    // 重ねて表示を置く隅（'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下）。環境設定の「重ねて表示」で選び、このブラウザに覚えておく
+    ...(() => {
+      const def = { badgePos: 'tr', frameNoPos: 'bl', pipPos: 'tl' };
+      try {
+        const v = JSON.parse(localStorage.getItem('checkEditor.ovPos') || 'null');
+        const ps = v && [v.badgePos, v.frameNoPos, v.pipPos];
+        if (ps && ps.every((p) => ['tl', 'tr', 'bl', 'br'].includes(p)) && new Set(ps).size === 3) return { badgePos: v.badgePos, frameNoPos: v.frameNoPos, pipPos: v.pipPos };
+      } catch { /* 覚えていない・読めない */ }
+      return def;
+    })(),
     rulerUnit: (() => { try { return localStorage.getItem('checkEditor.rulerUnit') === 'sec' ? 'sec' : 'frames'; } catch { return 'frames'; } })(), // 全体タイムラインの目盛り：'frames'（フレーム）/ 'sec'（秒）
-    pip: false,                // 左上に元のソース動画（最初は非表示）
+    pip: false,                // サムネイル表示（小窓。最初は非表示・左上）
     pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
-    pipTrack: 'orig',          // 左上に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
+    pipTrack: 'orig',          // 小窓に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
   };
 
   const guides = {
@@ -785,9 +795,10 @@
     else if (state.playing && v && (v.seeking || v.readyState < 3 || v.paused) && !(state.mode === 'program' && (pieces[state.pieceIdx] || {}).type === 'hold')) {
       if (!stallSince) stallSince = now;
       if (now - stallSince > 400) loading = true; // 一瞬の待ちは出さない
-      // 2秒たっても進まなければ、再生をかけ直す
+      // 2秒たっても進まなければ、キャッシュを解放して（メモリと、同時に開いている動画を減らす）、再生をかけ直す
       if (now - stallSince > 2000 && now - lastRecover > 2000) {
         lastRecover = now;
+        releaseCaches();
         playEl(v);
         if (!v.seeking && v.readyState < 2) requestSeek(v, v.currentTime);
       }
@@ -924,7 +935,7 @@
         O.drawLayer(sg, bw, bh, f[0], f[1], f[2], 0, settings.fit, !!c.flipH, !!c.flipV, tf);
       }
     }
-    O.drawPipTimeline(sctx, W, H, settings.pipScale, `タイムライン ${tr.id}`, (g) => g.drawImage(snap, 0, 0));
+    O.drawPipTimeline(sctx, W, H, settings.pipScale, `タイムライン ${tr.id}`, (g) => g.drawImage(snap, 0, 0), settings.pipPos);
   }
   function drawOverlays() {
     const W = screen.width, H = screen.height;
@@ -933,15 +944,15 @@
     if (pipTrackId() && state.mode === 'program') drawTrackPip(trackById(pipTrackId()));
     else if (settings.pip && state.mode === 'program' && pipClip) {
       const [img, iw, ih] = pipImage(pipClip);
-      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV);
+      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV, settings.pipPos);
     }
     if (settings.badge) {
       const t = currentBadgeText();
-      if (t) O.drawBadge(sctx, W, H, t);
+      if (t) O.drawBadge(sctx, W, H, t, settings.badgePos);
     }
     if (settings.frameNo) {
       const t = currentFrameText();
-      if (t) O.drawFrameNo(sctx, W, H, t);
+      if (t) O.drawFrameNo(sctx, W, H, t, settings.frameNoPos);
     }
   }
   // ====================================================================
@@ -1923,7 +1934,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1207g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -1961,7 +1972,7 @@
     const lines = [`diag ${BUILD} iOS=${IS_IOS ? 1 : 0} 音1本=${singleAudio ? 1 : 0} 画面${screen.width}x${screen.height} dpr${window.devicePixelRatio} ${settings.fps}fps ${state.playing ? '再生中' : '停止'}`];
     lines.push(`画面更新${Math.round((diag.frames * 1000) / span)}回/秒 最長${Math.round(diag.maxGap)}ms 描画${Math.round((diag.draws * 1000) / span)}回/秒 平均${(diag.drawMs / Math.max(1, diag.draws)).toFixed(1)}ms 最長${diag.drawMax.toFixed(0)}ms`);
     lines.push(`控え${diag.held} 待ち${diag.frozen} 止め${diag.sysPause} 先導の止まり${diag.leadStalls}回 最長${Math.round(diag.leadStall)}ms 断り:${errs} 音:${audioCtx ? audioCtx.state : 'なし'}${diag.silent ? ' 消音に切替(' + diag.silent + ')' : ''}`);
-    lines.push(`位置${state.progT.toFixed(2)}秒 再生開始から${state.playing ? ((now - (state.playStartedAt || now)) / 1000).toFixed(1) : '-'}秒 編集中${activeTid} クリップ${allClips().length} 下準備${PRIME ? diag.primes : '-'} 立て直し${diag.kicks}`);
+    lines.push(`位置${state.progT.toFixed(2)}秒 再生開始から${state.playing ? ((now - (state.playStartedAt || now)) / 1000).toFixed(1) : '-'}秒 編集中${activeTid} クリップ${allClips().length} 下準備${PRIME ? diag.primes : '-'} 立て直し${diag.kicks} 裏デコーダー${bg.decoders} 裏動画${bg.videos} 譲り${bg.parks} 解放${bg.releases}`);
     for (const tr of tracks) {
       const v = tr.video;
       if (!v || tr.idx < 0) continue;
@@ -2253,9 +2264,38 @@
   const SCRUB_LRU = 90;         // デコード済み画像を保持する枚数
   const scrubQueue = [];
   let scrubBusy = false;
+  // 裏の作業が開いているもの（状態表示 ?diag 用）：デコーダーの数・補助の動画の数・再生に譲って手放した回数・解放した回数
+  const bg = { decoders: 0, videos: 0, parks: 0, releases: 0 };
+  /*
+   * キャッシュの解放
+   *   メモリと、同時に開いている動画を減らす：スクラブ用に展開した画像（作り置きの JPEG は残すので、次に使うときに展開し直す）と、
+   *   サムネイル表示（小窓）用に先読みした動画のうち、いま出していないもの。編集内容は変わらない。
+   *   再生が「読み込み中」のまま 2 秒進まないときは自動で（updateStageStatus）、環境設定の「キャッシュを解放」からは手動で呼ぶ
+   */
+  function releaseCaches() {
+    let images = 0, videos = 0;
+    for (const c of allClips()) {
+      const sc = c.scrub;
+      if (sc) {
+        for (const b of sc.bitmaps.values()) { try { b.close(); } catch (e) { /* 閉じ済み */ } images++; }
+        sc.bitmaps.clear();
+        sc.last = null;
+      }
+      const pv = c.pipVideo;
+      if (pv && !c.seq && c !== pipClip) {
+        try { pv.pause(); pv.removeAttribute('src'); pv.load(); } catch (e) { /* 手放せなくても続ける */ }
+        c.pipVideo = null;
+        c.pipSnap = null;
+        videos++;
+      }
+    }
+    bg.releases++;
+    return { images, videos };
+  }
   // 再生中・書き出し中は、裏の作り置きを止めて動画の処理を譲る
   // 再生中・書き出し中・コマ送りの最中は、裏の作り置き（スクラブ用の画像・サムネイル）を休む
   //   （同じ動画を裏でシークして描くので、コマ送りのシークと描画が遅くなる）
+  function decodersBusy() { return state.playing || !!state.exporting; }
   function playbackBusy() { return state.playing || !!state.exporting || stepBusy || !!stepHold || performance.now() - stepBusyAt < 600; }
   async function runScrub() {
     if (scrubBusy) return;
@@ -2296,12 +2336,6 @@
         updateScrubProgress(c);
       }, 'image/jpeg', 0.7);
     };
-    const waitForTurn = async () => {
-      // 再生中・書き出し中は動画の処理を譲る
-      while (playbackBusy()) { sc.yielding = true; await sleep(200); }
-      sc.yielding = false;
-    };
-
     // 1) ファイルから直接、順番にデコードして作る（再生や画面の状態に左右されないので途中で止まらない）
     const O = window.ClipJoinerOffline;
     let src = null;
@@ -2309,10 +2343,21 @@
       try { src = await O.openFrameSource(c.file, 0); } catch (e) { src = null; }
     }
     if (src) {
+      bg.decoders++;
       try {
         for (let i = 0; i < n; i++) {
-          await waitForTurn();
-          const img = await src.frameAt(Math.min(i * interval, Math.max(0, c.duration - 0.001)));
+          const t = Math.min(i * interval, Math.max(0, c.duration - 0.001));
+          // 再生・書き出しに譲る間は、デコーダーも手放す。開いたまま待つと、同時に開ける数の少ない端末
+          // （iPhone・iPad）で、再生する動画の分が足りなくなり、「読み込み中」のまま止まることがある。
+          // コマ送りの合間に休むだけのときは、開いたまま待つ（毎回開き直すと重い）
+          while (playbackBusy()) {
+            if (src && decodersBusy()) { src.close(); src = null; bg.decoders--; bg.parks++; }
+            sc.yielding = true;
+            await sleep(200);
+          }
+          sc.yielding = false;
+          if (!src) { src = await O.openFrameSource(c.file, t); bg.decoders++; } // 続きの位置から開き直す
+          const img = await src.frameAt(t);
           if (!img) continue;
           cx.fillStyle = '#000';
           cx.fillRect(0, 0, cw, ch);
@@ -2323,13 +2368,13 @@
       } catch (e) {
         console.warn('scrub cache (decode)', e); // 残りは下の方法で補う
       } finally {
-        src.close();
+        if (src) { src.close(); bg.decoders--; }
       }
     }
 
     // 2) 直接デコードできない形式、または取りこぼしがあるとき：video 要素で補う
     if (sc.frames.some((f, i) => !f && !sc.frames[i - 1] && !sc.frames[i + 1])) {
-      await fillWithVideoElement(c, sc, cx, cw, ch, store, waitForTurn);
+      await fillWithVideoElement(c, sc, cx, cw, ch, store);
     }
     await sleep(80); // toBlob の完了待ち
     sc.done = true;
@@ -2337,12 +2382,13 @@
     updateScrubProgress(c);
   }
   // video 要素で、足りない位置だけシークして取り込む（遅いが確実）
-  async function fillWithVideoElement(c, sc, cx, cw, ch, store, waitForTurn) {
+  async function fillWithVideoElement(c, sc, cx, cw, ch, store) {
     const v = document.createElement('video');
     v.muted = true;
     v.playsInline = true;
     v.preload = 'auto';
     v.src = c.url;
+    bg.videos++;
     try {
       await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); setTimeout(res, 10000); });
       const seekTo = (t) => new Promise((res) => {
@@ -2353,7 +2399,19 @@
       });
       for (let i = 0; i < sc.n; i++) {
         if (sc.frames[i] || sc.frames[i - 1] || sc.frames[i + 1]) continue;
-        await waitForTurn();
+        // 再生・書き出しに譲る間は、この動画も手放す（上のデコーダーと同じ理由）
+        let parked = false;
+        while (playbackBusy()) {
+          if (!parked && decodersBusy()) { parked = true; v.removeAttribute('src'); v.load(); bg.videos--; bg.parks++; }
+          sc.yielding = true;
+          await sleep(200);
+        }
+        sc.yielding = false;
+        if (parked) {
+          v.src = c.url;
+          bg.videos++;
+          await new Promise((res) => { v.addEventListener('loadeddata', res, { once: true }); setTimeout(res, 10000); });
+        }
         await seekTo(Math.min(i * sc.interval, Math.max(0, c.duration - 0.03)));
         if (v.readyState < 2) continue;
         cx.drawImage(v, 0, 0, cw, ch);
@@ -2362,6 +2420,7 @@
     } catch (e) {
       console.warn('scrub cache (video)', e);
     } finally {
+      if (v.hasAttribute('src')) bg.videos--;
       v.removeAttribute('src');
       v.load();
     }
@@ -2467,15 +2526,25 @@
       let i = 0;
       let timer = setTimeout(done, 15000);
       const kick = () => { clearTimeout(timer); timer = setTimeout(done, 15000); }; // 進んでいる間は打ち切らない
-      function done() { clearTimeout(timer); v.removeAttribute('src'); v.load(); resolve(); }
+      let parked = false, finished = false;
+      bg.videos++;
+      function done() { if (finished) return; finished = true; clearTimeout(timer); if (!parked) bg.videos--; v.removeAttribute('src'); v.load(); resolve(); }
       function next() {
+        if (finished) return;
         if (i >= N) return done();
         kick();
-        // 再生中・書き出し中は休む（裏で別の動画をシークすると、スマホでは再生がコマ落ちする）
-        if (playbackBusy()) { setTimeout(next, 250); return; }
+        // 再生中・書き出し中は休む（裏で別の動画をシークすると、スマホでは再生がコマ落ちする）。
+        // 休む間は、動画も手放す（開いたままだと、同時に開ける数の少ない端末で、再生する動画の分が足りなくなる）
+        if (playbackBusy()) {
+          if (!parked && decodersBusy()) { parked = true; bg.videos--; bg.parks++; v.removeAttribute('src'); v.load(); }
+          setTimeout(next, 250);
+          return;
+        }
+        if (parked) { parked = false; bg.videos++; v.src = c.url; v.addEventListener('loadeddata', next, { once: true }); return; }
         v.currentTime = Math.min(c.duration - 0.05, (c.duration * (i + 0.5)) / N);
       }
       v.addEventListener('seeked', () => {
+        if (parked || finished) return;
         try {
           cx.drawImage(v, 0, 0, cv.width, cv.height);
           c.thumbs[i] = cv.toDataURL('image/jpeg', 0.6);
@@ -2486,7 +2555,7 @@
         next();
       });
       v.addEventListener('loadeddata', next, { once: true });
-      v.addEventListener('error', done, { once: true });
+      v.addEventListener('error', () => { if (!parked) done(); });
     });
   }
 
@@ -4400,8 +4469,7 @@
   }
   // ====================================================================
   // 字幕エディタ（subtitle.html を画面いっぱいに重ねて開く）
-  //   選んだ動画ファイル（ふつうは checkEditor で書き出した動画）、選んでいるクリップ、
-  //   または いまの編集結果（いったん書き出して）を渡す。
+  //   選んでいるクリップ、または いまの編集結果（いったん書き出して）を渡す。
   //   字幕入りの動画は addSubtitledVideo でクリップとして戻ってくる
   // ====================================================================
   let subFrame = null;
@@ -4410,11 +4478,7 @@
     if (state.exporting) { toast('書き出し中です。終わってから開いてください'); return; }
     stop();
     let file = null, from = '';
-    if ($('#subWhat').value === 'file') {
-      file = await pickSubtitleSource();
-      if (!file) return; // 選ばなかった
-      from = `ファイル「${file.name}」`;
-    } else if ($('#subWhat').value === 'all') {
+    if ($('#subWhat').value === 'all') {
       file = await renderProgramFile();
       if (!file) return;
       from = '編集結果（全体）';
@@ -4437,32 +4501,6 @@
       }, { once: true });
     } else send();
     subFrame.focus();
-  }
-  // 字幕をつける動画ファイルを選んでもらう
-  //   Chrome / Edge：ファイルを開く画面（書き出しの保存先と同じ id なので、最後に書き出したフォルダから始まる）
-  //   それ以外（デスクトップアプリ・ほかのブラウザ）：ふつうのファイル選択
-  //   ※ どちらもボタンを押した直後にしか出せないので、この前に await を入れないこと
-  async function pickSubtitleSource() {
-    if (window.showOpenFilePicker && window.self === window.top && !(desktop && desktop.fs)) {
-      try {
-        const [handle] = await window.showOpenFilePicker({
-          id: 'clipjoiner-export', startIn: 'videos', multiple: false,
-          types: [{ description: '動画', accept: { 'video/*': ['.mp4', '.mov', '.m4v', '.webm', '.mkv'] } }],
-        });
-        return await handle.getFile();
-      } catch (e) {
-        if (e && e.name === 'AbortError') return null; // キャンセル
-        console.warn(e); // 使えない環境：下のふつうのファイル選択で（押した直後でないと出ないことがある）
-      }
-    }
-    const inp = $('#subFileInput');
-    inp.value = '';
-    return new Promise((resolve) => {
-      const done = (f) => { inp.onchange = null; inp.oncancel = null; resolve(f); };
-      inp.onchange = () => done(inp.files[0] || null);
-      inp.oncancel = () => done(null);
-      inp.click();
-    });
   }
   function closeSubtitleEditor() {
     try { subFrame && subFrame.contentWindow.SubtitleEditor && subFrame.contentWindow.SubtitleEditor.stop(); } catch { /* */ }
@@ -4529,6 +4567,7 @@
       bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
       overlay: {
         badge: settings.badge, frameNo: settings.frameNo, pip: settings.pip, pipScale: settings.pipScale,
+        badgePos: settings.badgePos, frameNoPos: settings.frameNoPos, pipPos: settings.pipPos,
         pipCaption: pipTrackId() ? `タイムライン ${pipTrackId()}` : '元の速さ',
         pipPieces: pipTrackId() ? trackById(pipTrackId()).pieces.slice() : null, // 小窓にタイムラインを出すとき
       },
@@ -4859,7 +4898,7 @@
     const badges = new Map();
     if (settings.badge) {
       [...new Set(pieces.map(badgeTextForPiece).filter(Boolean))].forEach((label, i) => {
-        const png = O.badgePng(W, H, label);
+        const png = O.badgePng(W, H, label, settings.badgePos);
         const name = `clipjoiner_badge_${i + 1}.png`;
         badges.set(label, { name, x: png.x, y: png.y });
         files.push({ name, dataUrl: png.dataUrl });
@@ -4867,7 +4906,7 @@
     }
     let pip = null;
     if (settings.pip && settings.pipTrack === 'orig') { // タイムラインの小窓は ffmpeg では未対応
-      const png = O.pipChromePng(W, H, settings.pipScale, '元の速さ');
+      const png = O.pipChromePng(W, H, settings.pipScale, '元の速さ', settings.pipPos);
       pip = { name: 'clipjoiner_pipframe.png', x: png.x, y: png.y, bw: png.bw, bh: png.bh };
       files.push({ name: pip.name, dataUrl: png.dataUrl });
     }
@@ -5099,15 +5138,66 @@
     resetProject();
     toast('新規プロジェクトを始めました（Ctrl+Z でクリップを戻せます）');
   });
-  // 環境設定（重ねて表示・ffmpeg の場所・ショートカット）
+  // 環境設定（タブ：一般 / 重ねて表示）
+  function setPrefsTab(name) {
+    $$('[data-prefs-tab]').forEach((b) => { const on = b.dataset.prefsTab === name; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+    $$('[data-prefs-body]').forEach((x) => { x.hidden = x.dataset.prefsBody !== name; });
+  }
+  $$('[data-prefs-tab]').forEach((b) => b.addEventListener('click', () => setPrefsTab(b.dataset.prefsTab)));
   function openPrefs(focusId) {
     const d = $('#prefsDialog');
     if (!d.open) d.showModal();
-    if (focusId) { const t = $(focusId); if (t && !t.disabled) { t.focus(); t.scrollIntoView({ block: 'center' }); } }
+    if (focusId) {
+      const t = $(focusId);
+      const body = t && t.closest('[data-prefs-body]');
+      if (body) setPrefsTab(body.dataset.prefsBody); // その項目のあるタブを開く
+      if (t && !t.disabled) { t.focus(); t.scrollIntoView({ block: 'center' }); }
+    }
   }
+  /*
+   * 重ねて表示の位置（環境設定の「重ねて表示」タブ）
+   *   クリップ尺の倍率表示・フレーム番号・サムネイル表示を、画面の四隅のどこに出すか。
+   *   同じ隅に 2 つは置かない：ほかの表示がある隅を選んだら、その表示を、いままでの場所へ移す（入れ替える）
+   */
+  const OV_POS = { badge: 'badgePos', frameNo: 'frameNoPos', pip: 'pipPos' };
+  const OV_NAMES = { badge: 'クリップ尺の倍率表示', frameNo: 'フレーム番号', pip: 'サムネイル表示' };
+  const POS_NAMES = { tl: '左上', tr: '右上', bl: '左下', br: '右下' };
+  function syncOvPosUI() {
+    $$('[data-ovpos]').forEach((b) => {
+      const [key, pos] = b.dataset.ovpos.split(':');
+      const on = settings[OV_POS[key]] === pos;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    $$('[data-ovpos-cell]').forEach((cell) => {
+      const key = Object.keys(OV_POS).find((k) => settings[OV_POS[k]] === cell.dataset.ovposCell);
+      cell.textContent = key ? OV_NAMES[key] : '';
+      cell.dataset.ov = key || '';
+    });
+  }
+  function setOvPos(key, pos) {
+    const prop = OV_POS[key];
+    const old = settings[prop];
+    if (!prop || !POS_NAMES[pos] || old === pos) return;
+    const other = Object.keys(OV_POS).find((k) => k !== key && settings[OV_POS[k]] === pos);
+    if (other) settings[OV_POS[other]] = old;
+    settings[prop] = pos;
+    try { localStorage.setItem('checkEditor.ovPos', JSON.stringify({ badgePos: settings.badgePos, frameNoPos: settings.frameNoPos, pipPos: settings.pipPos })); } catch { /* 覚えられない環境 */ }
+    syncOvPosUI();
+    $('#ovPosNote').textContent = other ? `「${OV_NAMES[key]}」を${POS_NAMES[pos]}に、そこにあった「${OV_NAMES[other]}」を${POS_NAMES[old]}に入れ替えました。` : `「${OV_NAMES[key]}」を${POS_NAMES[pos]}にしました。`;
+    if (activeVideo) drawFrame(activeVideo);
+  }
+  $$('[data-ovpos]').forEach((b) => b.addEventListener('click', () => { const [key, pos] = b.dataset.ovpos.split(':'); setOvPos(key, pos); }));
   $('#prefsBtn').addEventListener('click', () => openPrefs());
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
   $('#openShortcuts').addEventListener('click', openShortcuts);
+  // キャッシュを解放（環境設定の「一般」）
+  $('#releaseCacheBtn').addEventListener('click', () => {
+    const r = releaseCaches();
+    $('#releaseCacheNote').textContent = `解放しました（スクラブ用の画像 ${r.images} 枚、先読みした動画 ${r.videos} 本）`;
+    // 再生が止まっていたら、かけ直す
+    if (state.playing && activeVideo && (activeVideo.paused || activeVideo.readyState < 3)) playEl(activeVideo);
+  });
 
   /*
    * ボタンを押したときの処理を登録する。
@@ -5259,7 +5349,7 @@
     $('#removeAllAudio').checked = !!settings.noAudio;
     syncOvBtns();
     placeToolMenus();
-    $$('[data-ov]').forEach((cb) => { cb.checked = ovOn(cb.dataset.ov); });
+    syncOvPosUI();
     syncPipScaleUI();
     allClips().forEach(updateClipGain);
     syncGuidesBtn();
@@ -5357,8 +5447,6 @@
   function setOverlay(key, on, show) {
     settings[key] = on;
     syncOvBtns();
-    const mirror = document.querySelector(`[data-ov="${key}"]`);
-    if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
     if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
     if (key === 'pip') placeToolMenus(on && show); // サムネイル表示のメニューは、プロパティに出す
@@ -5417,14 +5505,11 @@
   $$('#rulerUnit button').forEach((b) => b.addEventListener('click', () => setRulerUnit(b.dataset.unit)));
   setRulerUnit(settings.rulerUnit);
   for (const [key, id] of Object.entries(OV_BTNS)) $(id).addEventListener('click', () => setOverlay(key, !ovOn(key), true));
-  $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
-  // サムネイル表示（左上の小窓）の中身と大きさ：環境設定と、動画ビュー上のバーの「サムネイル表示」の隣の両方から選べる
+  // サムネイル表示（小窓）の中身と大きさ
   //   プルダウンは、ふだんは右のプロパティパネルに出す（サムネイル表示がオンの間）。置き場所は placeToolMenus
   function syncPipScaleUI() {
     const v = String(settings.pipScale || 0.3333);
-    $('#pipScale').value = v;
     $('#pipScaleBar').value = v;
-    $('#pipTrack').value = settings.pipTrack;
     $('#pipTrackBar').value = settings.pipTrack;
   }
   // 小窓に出すもの（元の速さ / タイムライン A・B・C）
@@ -5434,9 +5519,9 @@
     syncPipScaleUI();
     if (state.mode === 'program' && !state.playing) seekProgram(state.progT); // 非表示のタイムラインも動かす
   }
-  for (const id of ['#pipTrack', '#pipTrackBar']) $(id).addEventListener('change', (e) => setPipTrack(e.target.value));
-  for (const id of ['#pipScale', '#pipScaleBar']) {
-    $(id).addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
+  $('#pipTrackBar').addEventListener('change', (e) => setPipTrack(e.target.value));
+  {
+    $('#pipScaleBar').addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
   }
   $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
   $('#tfToolBtn').addEventListener('click', () => setTfTool(!tfTool.on));
@@ -5999,7 +6084,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
