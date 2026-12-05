@@ -559,6 +559,37 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 
 /* タイトル横のプロジェクト操作 */
 .project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
+/* 録画・レンダリングのボタン（環境設定の隣）。録画は少し目立たせる */
+.export-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
+.btn.rec { padding: 3px 12px; background: #5b1c22; border-color: #e5484d; color: #fff; }
+.btn.rec:hover { background: #7a242c; border-color: #ff6b70; }
+.btn.rec.stop { background: #c92a2f; border-color: #ff8a8e; animation: recPulse 1.4s ease-in-out infinite; }
+.btn.render { padding: 3px 12px; background: #1d3157; border-color: #4f7fd6; color: #fff; }
+.btn.render:hover { background: #26427a; border-color: #6ea0ff; }
+@keyframes recPulse { 50% { box-shadow: 0 0 0 4px #e5484d55; } }
+@media (prefers-reduced-motion: reduce) { .btn.rec.stop { animation: none; } }
+body.live-recording #recBtn { display: none; }
+.export-status { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 12px; }
+.export-status .bar { width: 120px; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; flex: none; }
+.export-status .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.export-done { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; min-width: 0; }
+.export-done[hidden] { display: none; }
+#exportDoneText { color: #5fd18a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(46vw, 520px); }
+#exportDoneText.ng { color: var(--danger); }
+.lbl-short { display: none; }
+/* 録画・レンダリングの結果：上のボタンの下に出す小さなパネル */
+.export-result { position: fixed; top: 50px; left: 14px; z-index: 60; width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 70px); overflow: auto; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
+.export-result[hidden] { display: none; }
+.er-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+/* 録画・レンダリングの間は、出力の設定（大きさ・フレームレート・音声）を変えられない */
+body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
+/* 録画設定：保存先の行 */
+.save-dir .sd-label { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.save-dir .sd-path { flex: 1; min-width: 180px; }
+.sub-options { margin: 2px 0 6px 22px; padding-left: 10px; border-left: 2px solid var(--line); }
+.sub-options[hidden] { display: none; }
+[data-prefs-body="record"] .lbl { min-width: 96px; }
+@media (max-width: 480px) { .prefs-tabs { padding: 0 6px; } .prefs-tabs button { padding: 10px 7px; font-size: 12px; } }
 #newProjDialog { max-width: 520px; }
 #seqDialog { width: min(560px, calc(100vw - 32px)); }
 /* レイアウトカメラ（別ページを画面いっぱいに重ねる） */
@@ -664,7 +695,12 @@ body.mobile .layout {
 }
 /* 上のバー：名前と環境設定だけ */
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
-body.mobile .brand { flex-wrap: nowrap; gap: 8px; min-width: 0; }
+body.mobile .brand { flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* スマホ：ボタンは短い表記にして、環境設定と同じ段に並べる */
+body.mobile .lbl-long { display: none; }
+body.mobile .lbl-short { display: inline; }
+body.mobile .export-status, body.mobile .export-done { flex-basis: 100%; }
+body.mobile #exportDoneText { max-width: 60vw; }
 body.mobile .topbar .btn { min-height: 36px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
 body.mobile #installAppBtn { display: none; }
 body.mobile #prefsBtn { margin-left: 0; }
