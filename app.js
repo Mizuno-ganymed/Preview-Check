@@ -958,14 +958,16 @@
   function frameLabel(c, srcT) {
     if (!c || c.gap) return null;
     if (c.still) return '静止画';
-    let name = c.name.replace(/\.[^.]+$/, '').replace(/[_\-. ]*#+$/, '');
-    if (name.length > 24) name = name.slice(0, 23) + '…';
+    // 2 段で出す：上の段にフレーム番号、下の段にファイル名（省略せずに全部）。段の区切りは改行
+    const name = c.name;
     if (c.seq) {
       const S = window.ImageSequence;
       const i = S.frameIndex(c.seq, srcT), n = c.seq.files.length;
       const num = c.seq.nums ? c.seq.nums[i] : null;
       const file = num != null && num !== i + 1 ? `（#${String(num).padStart(c.seq.digits, '0')}）` : '';
-      return `${name}  ${i + 1} / ${n}${file}`;
+      // 連番は、いま映っている 1 枚のファイル名を出す（分からないときは、連番の名前と番号）
+      const fname = c.seq.files[i] && c.seq.files[i].name;
+      return fname ? `${i + 1} / ${n}\n${fname}` : `${i + 1} / ${n}${file}\n${name}`;
     }
     const ft = c.frameTimes;
     if (ft && ft.length) {
@@ -973,12 +975,12 @@
       let lo = 0, hi = ft.length;
       const t = srcT + 0.0005;
       while (lo < hi) { const m = (lo + hi) >> 1; if (ft[m] <= t) lo = m + 1; else hi = m; }
-      return `${name}  ${Math.max(1, lo)} / ${ft.length}`;
+      return `${Math.max(1, lo)} / ${ft.length}\n${name}`;
     }
     if (!c.frameTimesFailed) return null; // 調べている途中
     // フレームの時刻が分からない形式：出力の fps で数える
     const fps = settings.fps;
-    return `${name}  ${Math.floor(srcT * fps + 1e-3) + 1} / ${Math.round(c.duration * fps)}（${fps}fps 換算）`;
+    return `${Math.floor(srcT * fps + 1e-3) + 1} / ${Math.round(c.duration * fps)}（${fps}fps 換算）\n${name}`;
   }
   function currentFrameText() {
     if (state.mode === 'program') {
@@ -1062,6 +1064,7 @@
     anno.on = on;
     $('#pencilBtn').classList.toggle('on', on);
     $('#pencilTools').hidden = !on;
+    placeToolMenus(on);
     stage.classList.toggle('pencil', on);
     updatePencilButtons();
     toast(on ? '鉛筆：プレビューをドラッグして書き込めます（p で終了）' : '鉛筆を終了しました');
@@ -1920,7 +1923,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1206a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1207a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -2654,6 +2657,7 @@
       attachClipMenu(li, c.id);
       li.addEventListener('click', () => {
         selectClip(c.id);
+        setTab('clip'); // プロパティに、このクリップの情報を出す
         if (state.mode === 'program') {
           // 全体の上でそのクリップの先頭へ
           buildPieces();
@@ -2938,7 +2942,11 @@
     const vol = el('input', { type: 'range', min: 0, max: 2, step: 0.05, value: c.volume });
     vol.addEventListener('input', () => { c.volume = +vol.value; updateClipGain(c); });
     vol.addEventListener('change', () => { refreshAll(); });
-    box.append(el('div', { class: 'group', id: 'tfGroup' }));
+    {
+      // 動き：ふだんは音声の下。動きツールを使っている間は、クリップの情報のすぐ下（道具のメニューの近く）
+      const tfg = el('div', { class: 'group', id: 'tfGroup' });
+      if (tfTool.on && box.firstElementChild) box.firstElementChild.after(tfg); else box.append(tfg);
+    }
     // 色抜き（キーイング）
     {
       const k = c.key;
@@ -3175,6 +3183,7 @@
     if (on && state.mode !== 'program') setMode('program');
     $('#maskToolBtn').classList.toggle('on', on);
     $('#maskTools').hidden = !on;
+    placeToolMenus(on);
     stage.classList.toggle('mask-tool', on);
     syncMaskTools();
     drawOverlay();
@@ -3290,9 +3299,11 @@
     if (on && state.mode !== 'program') setMode('program');
     $('#tfToolBtn').classList.toggle('on', on);
     $('#tfToolHint').hidden = !on;
+    placeToolMenus(on);
     stage.classList.toggle('tf-tool', on);
     tfTool.sig = '';
     drawOverlay();
+    renderInspector(); // 動きツールの間は、「動き」の欄をクリップの情報のすぐ下へ
     renderTfPanel(true);
     if (!quiet) toast(on ? '動き：ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転（t で終了）' : '動きツールを終了しました');
   }
@@ -3630,7 +3641,7 @@
   // ====================================================================
   // トラック（全体 A / B / C）の切り替えと設定
   // ====================================================================
-  // 編集するトラックを切り替える（クリップ一覧・ソース表示・クリップタブがそのトラックになる）
+  // 編集するトラックを切り替える（クリップ一覧・ソース表示・プロパティがそのトラックになる）
   function setActiveTrack(id, render = true) {
     if (activeTid === id) return;
     activeTid = id;
@@ -3698,7 +3709,7 @@
       const hasMask = tr.mask.pts.length >= 3;
       box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off') },
         el('div', { class: 'lh-row' },
-          btn('lh-name', `トラック ${id}（押すと、クリップ一覧・クリップタブがこのトラックになります）`, id, () => setActiveTrack(id)),
+          btn('lh-name', `トラック ${id}（押すと、クリップ一覧・プロパティがこのトラックになります）`, id, () => setActiveTrack(id)),
           btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
           btn('lh-audio' + (tr.muted ? ' audio-off' : ''), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
           btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
@@ -3780,10 +3791,12 @@
     buildPieces();
     if (!totalDur) return;
     const lane = e.target.closest('.lane');
+    const onClip = !!e.target.closest('.pclip'); // 下の操作でタイムラインを描き直すので、先に調べておく
     if (lane && lane._track) useTrack(lane._track);
     stop();
     if (state.mode !== 'program') setMode('program');
     progSeekAt(e.clientX);
+    if (onClip) setTab('clip'); // タイムラインのクリップを選んだら、プロパティにそのクリップの情報を出す
     drag(e, (ev) => progSeekAt(ev.clientX));
   });
 
@@ -3819,10 +3832,11 @@
       block.style.transform = '';
       if (blocked) return;
       if (!moved) {
-        // クリックだけ：その位置へ移動
+        // クリックだけ：その位置へ移動（プロパティに、このクリップの情報を出す）
         stop();
         if (state.mode !== 'program') setMode('program');
         progSeekAt(x0);
+        setTab('clip');
         return;
       }
       const from = clips.indexOf(c);
@@ -4896,6 +4910,35 @@
     $$('.tab-body').forEach((b) => b.classList.toggle('hidden', b.dataset.tabBody !== name));
   }
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+  /*
+   * プロパティパネル（右のパネルの「プロパティ」タブ）
+   *   選んだものの情報とメニューを出すところ：道具（鉛筆・マスク・動き）のメニューと、選んだクリップの情報。
+   *   道具のメニューは、ふだんはここに出す。パネルが見えていないとき（再生画面を広げたとき・幅の狭い画面で
+   *   パネルが下に回るとき・スマホ用の画面）は、これまでどおりボタンの隣に出す
+   */
+  const propsMq = window.matchMedia('(min-width: 1001px)');
+  const toolsInPanel = () => propsMq.matches && !document.body.classList.contains('fit-view') && !document.body.classList.contains('mobile');
+  function placeToolMenus(show) {
+    const inPanel = toolsInPanel();
+    const put = (elm, slot, home, before) => {
+      const to = inPanel ? slot : home;
+      if (elm.parentElement !== to) to.insertBefore(elm, inPanel ? null : before || null);
+    };
+    put($('#pencilTools'), $('#propPencilSlot'), $('#pencilBar'));
+    put($('#maskTools'), $('#propMaskSlot'), $('.tf-bar'), $('#tfToolBtn'));
+    put($('#tfToolHint'), $('#propTfSlot'), $('.tf-bar'));
+    $('#propPencil').hidden = !(inPanel && anno.on);
+    $('#propMask').hidden = !(inPanel && maskTool.on);
+    $('#propTf').hidden = !(inPanel && tfTool.on);
+    // 道具をオンにしたときは、プロパティを開いて、メニューが見えるところまで戻す
+    if (show && inPanel) { setTab('clip'); const p = $('.inspector'); if (p) p.scrollTop = 0; }
+  }
+  propsMq.addEventListener('change', () => placeToolMenus());
+  $$('[data-tool-end]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.toolEnd;
+    if (k === 'pencil') setPencil(false); else if (k === 'mask') setMaskTool(false); else setTfTool(false);
+  }));
+  placeToolMenus();
 
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   $('#saveFrameBtn').addEventListener('click', saveCurrentFrame);
@@ -4981,6 +5024,7 @@
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? '元の画面に戻す (f / Esc)' : '再生画面を画面いっぱいに表示 (f)';
+    placeToolMenus();
     layoutStage();
     if (on) toast(document.body.classList.contains('mobile') ? '再生画面を広げました（もう一度押すと戻ります）' : '再生画面を広げました（もう一度押すか、Esc で戻ります）');
   }
@@ -5045,7 +5089,14 @@
   onTap($('#addKeyBtn'), cmdAddKey);
 
   // ガイド設定
-  $('#guidesToggle').addEventListener('change', (e) => { guides.enabled = e.target.checked; drawOverlay(); });
+  // 構図ガイドの表示／非表示（「構図ガイド」のボタン。オンの間は色が付く）
+  function syncGuidesBtn() {
+    const b = $('#guidesToggle');
+    b.classList.toggle('on', !!guides.enabled);
+    b.setAttribute('aria-pressed', String(!!guides.enabled));
+  }
+  function setGuidesOn(on) { guides.enabled = on; syncGuidesBtn(); drawOverlay(); }
+  $('#guidesToggle').addEventListener('click', () => setGuidesOn(!guides.enabled));
   $$('[data-guide]').forEach((cb) => cb.addEventListener('change', () => { guides[cb.dataset.guide] = cb.checked; drawOverlay(); }));
   const bindGuide = (sel, key, conv = (v) => v, ev = 'input') => $(sel).addEventListener(ev, (e) => { guides[key] = conv(e.target.value); drawOverlay(); });
   bindGuide('#spiralOrient', 'spiralOrient', Number, 'change');
@@ -5091,7 +5142,7 @@
     $$('[data-ov]').forEach((cb) => { cb.checked = cb.dataset.ov === 'pip' ? !!settings.pip : settings.badge !== false; });
     syncPipScaleUI();
     allClips().forEach(updateClipGain);
-    $('#guidesToggle').checked = guides.enabled;
+    syncGuidesBtn();
     $$('[data-guide]').forEach((cb) => { cb.checked = !!guides[cb.dataset.guide]; });
     $('#spiralOrient').value = String(guides.spiralOrient);
     $('#gridCols').value = guides.gridCols;
@@ -5198,6 +5249,7 @@
     $('#uiMode').value = pref;
     if (document.body.classList.contains('mobile') === mobile) return;
     document.body.classList.toggle('mobile', mobile);
+    placeToolMenus();
     if (mobile) {
       // 隠す道具は終了しておく
       if (anno.on) setPencil(false);
@@ -5237,15 +5289,14 @@
   $('#ovFrame').addEventListener('change', (e) => setOverlay('frameNo', e.target.checked));
   $('#ovPip').addEventListener('change', (e) => setOverlay('pip', e.target.checked));
   $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
-  // 元動画の大きさ：構図ガイドタブと、ツールバーの「元動画」の隣の両方から選べる
+  // サムネイル表示（左上の小窓）の中身と大きさ：環境設定と、動画ビュー上のバーの「サムネイル表示」の隣の両方から選べる
+  //   バーのプルダウンは、チェックがオフの間も出したままにする（オンにする前に選んでおける）
   function syncPipScaleUI() {
     const v = String(settings.pipScale || 0.3333);
     $('#pipScale').value = v;
     $('#pipScaleBar').value = v;
-    $('#pipScaleBar').hidden = !settings.pip;
     $('#pipTrack').value = settings.pipTrack;
     $('#pipTrackBar').value = settings.pipTrack;
-    $('#pipTrackBar').hidden = !settings.pip;
   }
   // 小窓に出すもの（元の速さ / タイムライン A・B・C）
   function setPipTrack(v) {
@@ -5776,7 +5827,7 @@
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
       case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
-      case 'g': e.preventDefault(); guides.enabled = !guides.enabled; $('#guidesToggle').checked = guides.enabled; drawOverlay(); break;
+      case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
       case 'Delete': case 'Backspace': {
