@@ -4810,9 +4810,25 @@
     const v = box.querySelector('video');
     if (v && v.src.startsWith('blob:')) { v.pause(); URL.revokeObjectURL(v.src); }
     box.innerHTML = '';
-    $('#exportResultBox').hidden = true;
+    showResultPanel(false);
+    $('#exportDone').hidden = true;
   }
-  $('#exportResultClose').addEventListener('click', clearExportResult);
+  // 終わったあとの知らせ（ボタンの右の 1 行）。詳しい結果のパネルは、「結果を見る」で開く
+  function showResultPanel(open) {
+    $('#exportResultBox').hidden = !open;
+    $('#exportDoneShow').setAttribute('aria-expanded', String(open));
+    $('#exportDoneShow').textContent = open ? '結果を閉じる' : '結果を見る';
+  }
+  function setExportDone(text, ng = false) {
+    const t = $('#exportDoneText');
+    t.textContent = text;
+    t.title = text;
+    t.classList.toggle('ng', ng);
+    $('#exportDone').hidden = false;
+  }
+  $('#exportResultClose').addEventListener('click', () => showResultPanel(false));
+  $('#exportDoneShow').addEventListener('click', () => showResultPanel($('#exportResultBox').hidden));
+  $('#exportDoneClose').addEventListener('click', clearExportResult);
   // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は、上のボタンの右に出す）
   async function renderProgramFile() {
     buildPieces();
@@ -4916,7 +4932,7 @@
     const url = URL.createObjectURL(blob);
     clearExportResult();
     const box = $('#exportResult');
-    $('#exportResultBox').hidden = false;
+    setExportDone('保存しています…');
     const status = el('p', { class: 'note' }, '保存しています…');
     const again = el('button', { class: 'btn block', onclick: () => download(blob, target.name) }, `⬇ ${target.name} を別に保存（${(blob.size / 1048576).toFixed(1)} MB）`);
     box.append(status, ...notes.map((n) => el('p', { class: 'note' }, n)), el('video', { src: url, controls: true }));
@@ -4927,12 +4943,16 @@
       status.className = 'note ng';
       status.textContent = '保存できませんでした: ' + (target.kind === 'path' ? explainDesktopError(e) : ((e && e.message) || e)) + '　下のボタンで保存し直せます。';
       box.insertBefore(again, status.nextSibling);
+      setExportDone('保存できませんでした（下のパネルから保存し直せます）', true);
+      showResultPanel(true);
       toast('書き出しは完了しましたが、保存できませんでした');
       return;
     }
     if (ok === false) {
       status.textContent = '保存されませんでした。下のボタンで保存できます。';
       box.insertBefore(again, status.nextSibling);
+      setExportDone('保存されませんでした（下のパネルから保存できます）', true);
+      showResultPanel(true);
       toast('書き出しが完了しました（保存はされていません）');
       return;
     }
@@ -4943,6 +4963,7 @@
         el('button', { class: 'btn small', onclick: () => desktop.shell.showItemInFolder(target.path).catch((e) => toast(explainDesktopError(e))) }, 'フォルダで表示'),
         el('button', { class: 'btn small', onclick: () => desktop.shell.openPath(target.path).catch((e) => toast(explainDesktopError(e))) }, '開く')), status.nextSibling);
     }
+    setExportDone('✓ ' + status.textContent);
     toast('書き出して保存しました');
   }
 
