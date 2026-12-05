@@ -531,6 +531,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .lc-overlay[hidden] { display: none; }
 .lc-overlay iframe { flex: 1; border: 0; width: 100%; height: 100%; background: #141518; }
 #layoutCamBtn { margin-top: 6px; }
+#subtitleBtn { margin-top: 6px; }
 #refDialog { width: min(520px, calc(100vw - 32px)); }
 #refDialog input[type=file] { width: 100%; margin-bottom: 8px; }
 #refMsg:empty { display: none; }

@@ -4384,12 +4384,113 @@
     $('#lcOverlay').hidden = true;
     stage.focus && document.activeElement && document.activeElement.blur && document.activeElement.blur();
   }
+  // ====================================================================
+  // 字幕エディタ（subtitle.html を画面いっぱいに重ねて開く）
+  //   選んでいるクリップ、または いまの編集結果（いったん書き出して）を渡す。
+  //   字幕入りの動画は addSubtitledVideo でクリップとして戻ってくる
+  // ====================================================================
+  let subFrame = null;
+  async function openSubtitleEditor() {
+    if (blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中です。終わってから開いてください'); return; }
+    stop();
+    let file = null, from = '';
+    if ($('#subWhat').value === 'all') {
+      file = await renderProgramFile();
+      if (!file) return;
+      from = '編集結果（全体）';
+    } else {
+      const c = state.mode === 'source' ? selectedClip() : ((pieces[state.pieceIdx] || {}).clip || selectedClip());
+      if (!c) { toast('字幕をつけるクリップを選んでください'); return; }
+      if (c.seq) { showMessage('PNG 連番・静止画には音声がないため、字幕エディタでは開けません。「全体（いまの編集結果）」を選ぶと、音声つきの編集結果ごと開けます。'); return; }
+      file = c.file;
+      from = `クリップ「${c.name}」`;
+    }
+    const ov = $('#subOverlay');
+    ov.hidden = false;
+    const send = () => { try { subFrame.contentWindow.SubtitleEditor.open({ file, from }); } catch (e) { console.error(e); } };
+    if (!subFrame) {
+      subFrame = el('iframe', { src: 'subtitle.html', title: '字幕エディタ', allow: 'clipboard-write' });
+      ov.append(subFrame);
+      subFrame.addEventListener('load', () => {
+        const w = subFrame.contentWindow;
+        if (w.SubtitleEditor) send(); else w.addEventListener('subtitleeditor-ready', send, { once: true });
+      }, { once: true });
+    } else send();
+    subFrame.focus();
+  }
+  function closeSubtitleEditor() {
+    try { subFrame && subFrame.contentWindow.SubtitleEditor && subFrame.contentWindow.SubtitleEditor.stop(); } catch { /* */ }
+    $('#subOverlay').hidden = true;
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  }
+  // 字幕エディタから：字幕入りの動画を、編集中のトラックの最後にクリップとして追加する
+  function addSubtitledVideo(file) {
+    closeSubtitleEditor();
+    addFiles([file]);
+    toast(`字幕入りの動画「${file.name}」をクリップに追加しました`);
+  }
+  // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は「書き出し」タブに出す）
+  async function renderProgramFile() {
+    buildPieces();
+    if (!anyPieces()) { toast('クリップがありません'); return null; }
+    if (!window.ClipJoinerOffline || !window.ClipJoinerOffline.supported()) { showMessage('このブラウザでは編集結果を書き出せないため、字幕エディタに渡せません。クリップを選んで開いてください。'); return null; }
+    stop();
+    applyOutputSize();
+    const [W, H] = outputSize();
+    const controller = new AbortController();
+    state.exporting = { offline: true, controller, running: false };
+    $('#exportProgress').classList.remove('hidden');
+    $('#exportResult').innerHTML = '';
+    $('#exportBtn').disabled = true;
+    $('#subtitleBtn').disabled = true;
+    $('#exportBar').style.width = '0%';
+    $('#exportStatus').textContent = '字幕エディタに渡すため、編集結果を書き出しています…';
+    try {
+      const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
+        $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
+        $('#exportStatus').textContent = '字幕エディタに渡す動画を作っています… ' + text;
+      }, controller.signal);
+      return new File([res.blob], `checkEditor_${frameStamp()}.mp4`, { type: 'video/mp4' });
+    } catch (e) {
+      if (e && e.name === 'AbortError') toast('中止しました');
+      else { console.error(e); showMessage('編集結果を書き出せませんでした: ' + ((e && e.message) || e)); }
+      return null;
+    } finally {
+      state.exporting = null;
+      $('#exportBtn').disabled = false;
+      $('#subtitleBtn').disabled = false;
+      $('#exportProgress').classList.add('hidden');
+    }
+  }
+
   // レイアウトカメラから：画像を、保存先を聞いて保存する
   async function saveBlobAs(blob, name) {
     const target = await chooseSaveTarget('png', name);
     if (!target) return false;
     try { return (await saveToTarget(target, blob)) !== false; }
     catch (e) { if (target.kind === 'path') showPermissionHelp(e); throw new Error(target.kind === 'path' ? explainDesktopError(e) : ((e && e.message) || e)); }
+  }
+
+  // 書き出しのジョブ（いまの編集結果そのもの）。字幕エディタに「全体」を渡すときにも使う
+  function programJob(W, H) {
+    const vis = stackOrder.map(trackById).filter((tr) => tr.visible && tr.pieces.length);
+    return {
+      // 映像：表示しているトラックを下から順に重ねる。音声：表示していて音声off でないトラックを混ぜる
+      tracks: vis.map((tr) => ({ pieces: tr.pieces.slice(), total: tr.total, opacity: tr.opacity, mask: tr.mask })),
+      pieces: vis.filter((tr) => !tr.muted).flatMap((tr) => tr.pieces),
+      leadPieces: activeTrack().pieces.slice(), // 右上の倍率・左上の元動画は、編集中のトラックのもの
+      totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
+      bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
+      overlay: {
+        badge: settings.badge, frameNo: settings.frameNo, pip: settings.pip, pipScale: settings.pipScale,
+        pipCaption: pipTrackId() ? `タイムライン ${pipTrackId()}` : '元の速さ',
+        pipPieces: pipTrackId() ? trackById(pipTrackId()).pieces.slice() : null, // 小窓にタイムラインを出すとき
+      },
+      badgeText: badgeTextForPiece,
+      frameText: (p, t) => frameLabel(p.clip, srcTimeInPiece(p, t)),
+      tfAt: tfForDraw,
+    };
   }
 
   async function startOfflineExport(target) {
@@ -4408,23 +4509,7 @@
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '準備中…';
     try {
-      const vis = stackOrder.map(trackById).filter((tr) => tr.visible && tr.pieces.length);
-      const res = await window.ClipJoinerOffline.render({
-        // 映像：表示しているトラックを下から順に重ねる。音声：表示していて音声off でないトラックを混ぜる
-        tracks: vis.map((tr) => ({ pieces: tr.pieces.slice(), total: tr.total, opacity: tr.opacity, mask: tr.mask })),
-        pieces: vis.filter((tr) => !tr.muted).flatMap((tr) => tr.pieces),
-        leadPieces: activeTrack().pieces.slice(), // 右上の倍率・左上の元動画は、編集中のトラックのもの
-        totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
-        bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
-        overlay: {
-          badge: settings.badge, frameNo: settings.frameNo, pip: settings.pip, pipScale: settings.pipScale,
-          pipCaption: pipTrackId() ? `タイムライン ${pipTrackId()}` : '元の速さ',
-          pipPieces: pipTrackId() ? trackById(pipTrackId()).pieces.slice() : null, // 小窓にタイムラインを出すとき
-        },
-        badgeText: badgeTextForPiece,
-        frameText: (p, t) => frameLabel(p.clip, srcTimeInPiece(p, t)),
-        tfAt: tfForDraw,
-      }, ({ ratio, text }) => {
+      const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = text;
       }, controller.signal);
@@ -4901,8 +4986,9 @@
   $('#saveFrameBtn').addEventListener('click', saveCurrentFrame);
   $('#placeRefBtn').addEventListener('click', openPlaceRef);
   $('#layoutCamBtn').addEventListener('click', openLayoutCamera);
+  $('#subtitleBtn').addEventListener('click', openSubtitleEditor);
   // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
-  if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; }
+  if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; $('#subtitleBtn').hidden = true; $('#subtitleNote').hidden = false; }
   $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
   function resetProject() {
@@ -5727,7 +5813,7 @@
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
     if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
-    if (!$('#lcOverlay').hidden) return; // レイアウトカメラを開いている間も
+    if (!$('#lcOverlay').hidden || !$('#subOverlay').hidden) return; // レイアウトカメラ・字幕エディタを開いている間も
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     const k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
@@ -5819,7 +5905,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
