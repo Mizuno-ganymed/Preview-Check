@@ -1923,7 +1923,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1207f'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1207g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -4400,7 +4400,8 @@
   }
   // ====================================================================
   // 字幕エディタ（subtitle.html を画面いっぱいに重ねて開く）
-  //   選んでいるクリップ、または いまの編集結果（いったん書き出して）を渡す。
+  //   選んだ動画ファイル（ふつうは checkEditor で書き出した動画）、選んでいるクリップ、
+  //   または いまの編集結果（いったん書き出して）を渡す。
   //   字幕入りの動画は addSubtitledVideo でクリップとして戻ってくる
   // ====================================================================
   let subFrame = null;
@@ -4409,7 +4410,11 @@
     if (state.exporting) { toast('書き出し中です。終わってから開いてください'); return; }
     stop();
     let file = null, from = '';
-    if ($('#subWhat').value === 'all') {
+    if ($('#subWhat').value === 'file') {
+      file = await pickSubtitleSource();
+      if (!file) return; // 選ばなかった
+      from = `ファイル「${file.name}」`;
+    } else if ($('#subWhat').value === 'all') {
       file = await renderProgramFile();
       if (!file) return;
       from = '編集結果（全体）';
@@ -4432,6 +4437,32 @@
       }, { once: true });
     } else send();
     subFrame.focus();
+  }
+  // 字幕をつける動画ファイルを選んでもらう
+  //   Chrome / Edge：ファイルを開く画面（書き出しの保存先と同じ id なので、最後に書き出したフォルダから始まる）
+  //   それ以外（デスクトップアプリ・ほかのブラウザ）：ふつうのファイル選択
+  //   ※ どちらもボタンを押した直後にしか出せないので、この前に await を入れないこと
+  async function pickSubtitleSource() {
+    if (window.showOpenFilePicker && window.self === window.top && !(desktop && desktop.fs)) {
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          id: 'clipjoiner-export', startIn: 'videos', multiple: false,
+          types: [{ description: '動画', accept: { 'video/*': ['.mp4', '.mov', '.m4v', '.webm', '.mkv'] } }],
+        });
+        return await handle.getFile();
+      } catch (e) {
+        if (e && e.name === 'AbortError') return null; // キャンセル
+        console.warn(e); // 使えない環境：下のふつうのファイル選択で（押した直後でないと出ないことがある）
+      }
+    }
+    const inp = $('#subFileInput');
+    inp.value = '';
+    return new Promise((resolve) => {
+      const done = (f) => { inp.onchange = null; inp.oncancel = null; resolve(f); };
+      inp.onchange = () => done(inp.files[0] || null);
+      inp.oncancel = () => done(null);
+      inp.click();
+    });
   }
   function closeSubtitleEditor() {
     try { subFrame && subFrame.contentWindow.SubtitleEditor && subFrame.contentWindow.SubtitleEditor.stop(); } catch { /* */ }
