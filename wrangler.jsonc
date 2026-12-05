@@ -1,12 +1,25 @@
-// Cloudflare Workers の設定（GitHub の main に変更が入ると、Workers Builds がこの設定で公開し直す）
-// ・name は Cloudflare のダッシュボードの Worker の名前と同じにする（違うとビルドが失敗する）
-// ・ビルドは不要。リポジトリの中身（index.html など）をそのまま静的ファイルとして配信する
+// Cloudflare Workers の設定。同じリポジトリから、2 つのサイトを出す（Workers Builds が、この設定で公開し直す）
+//
+//   開発用のサイト  Worker「preview-check」     GitHub の main に変更が入ると出る
+//                   デプロイコマンド：npx wrangler deploy（最初から入っているもの）
+//   公開用のサイト  Worker「motioncheck-video」 GitHub の release に変更が入ると出る
+//                   デプロイコマンド：npx wrangler deploy --env release
+//
+// ・一番上の name は、開発用の Worker の名前。env.release の name は、公開用の Worker の名前。
+//   どちらも、Cloudflare のダッシュボードの Worker の名前と同じにする
+// ・ビルドは不要。リポジトリの中身（index.html など）をそのまま静的ファイルとして配信する（公開用も同じ設定を引き継ぐ）
 // ・配信しないファイルは .assetsignore に書く。レスポンスヘッダーは _headers
+// ・手順は README の「公開（Cloudflare Workers）」
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "preview-check",
   "compatibility_date": "2026-11-29",
   "assets": {
     "directory": "./"
+  },
+  "env": {
+    "release": {
+      "name": "motioncheck-video"
+    }
   }
 }

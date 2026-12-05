@@ -1,8 +1,8 @@
 # MotionCheck Video — 動画連結・タイミング編集・重ね合わせツール
 
-**公開URL：<https://preview-check.kouitimizuno.workers.dev/>**（アカウント不要。パソコンの Chrome / Edge 推奨）
+**公開URL：<https://motioncheck-video.kouitimizuno.workers.dev/>**（アカウント不要。パソコンの Chrome / Edge 推奨）
 
-**説明書：<https://preview-check.kouitimizuno.workers.dev/manual>**（使う人向けの、画面写真つきの説明書。ツールの画面の上、「⚙ 環境設定」の隣の **？ ヘルプ** からも開けます。この README は、仕組みや細かい動きまで書いた、作る人・くわしく知りたい人向けの資料です）
+**説明書：<https://motioncheck-video.kouitimizuno.workers.dev/manual>**（使う人向けの、画面写真つきの説明書。ツールの画面の上、「⚙ 環境設定」の隣の **？ ヘルプ** からも開けます。この README は、仕組みや細かい動きまで書いた、作る人・くわしく知りたい人向けの資料です）
 
 複数の動画を並べて1本の動画にするブラウザ用ツールです。インストールは不要で、上の公開URL を開くか、`index.html` をブラウザ（Chrome / Edge 推奨）で開けばすぐ使えます。動画ファイルはどこにもアップロードされず、すべて手元のブラウザ内で処理されます。
 
@@ -284,7 +284,7 @@ PNG の連番（アルファチャンネル付きも可）を、動画と同じ�
   - 記憶した絵を表示したまま、再生する・位置を動かす（フレーム送り・スクラブ）・ソース／全体を切り替えると、表示は自動で元に戻ります。再生中に **記憶を表示** を押すと、再生を止めて表示します。
   - ソース表示でも全体表示でも使えます。スマホ・タブレットでは、再生ボタンの下の段に出ます。
   - 「チェック動画の録画」の録画中に表示すると、画面に映っているとおり、記憶した絵も録画に入ります。
-- **再生の状態表示（調べるとき用）**：アドレスの最後に `?diag` を付けて開くと（例：`https://preview-check.kouitimizuno.workers.dev/?diag`）、全体表示のとき、画面の左下に再生の状態が小さく出ます。描き直しの回数（回/秒）、トラックごとに動画が実際に出した枚数（枚/秒）、先導とのずれ、速度を変えた回数、シークした回数、止まった回数（止）・読み込み待ちの回数（待）、再生位置、音声のあり・なし、消音に切り替えたかどうか、動画の大きさ・ビットレート・先読みの長さ、裏で開いているデコーダー・補助の動画の数（裏デコーダー・裏動画）、再生に譲って手放した回数（譲り）、キャッシュを解放した回数（解放）などです。1 行目の英数字は版の番号で、**⚙ 環境設定** の「このツールについて」にも出ます（どの版を開いているかの確認用）。スマホなどで再生がかくつくときに、どこで引っかかっているかを調べるためのものです。
+- **再生の状態表示（調べるとき用）**：アドレスの最後に `?diag` を付けて開くと（例：`https://motioncheck-video.kouitimizuno.workers.dev/?diag`）、全体表示のとき、画面の左下に再生の状態が小さく出ます。描き直しの回数（回/秒）、トラックごとに動画が実際に出した枚数（枚/秒）、先導とのずれ、速度を変えた回数、シークした回数、止まった回数（止）・読み込み待ちの回数（待）、再生位置、音声のあり・なし、消音に切り替えたかどうか、動画の大きさ・ビットレート・先読みの長さ、裏で開いているデコーダー・補助の動画の数（裏デコーダー・裏動画）、再生に譲って手放した回数（譲り）、キャッシュを解放した回数（解放）などです。1 行目の英数字は版の番号で、**⚙ 環境設定** の「このツールについて」にも出ます（どの版を開いているかの確認用）。スマホなどで再生がかくつくときに、どこで引っかかっているかを調べるためのものです。
 - 元に戻す（Ctrl+Z）は、トラックの設定（表示・不透明度・音声・重ね順・マスク）にも使えます。
 - ffmpeg での書き出し（いまは非表示）は、重ね合わせに対応していません（選んでいるトラックだけを書き出します）。
 
@@ -395,28 +395,53 @@ PNG の連番（アルファチャンネル付きも可）を、動画と同じ�
 
 ## 公開（Cloudflare Workers）
 
-いま公開しているURL：**<https://preview-check.kouitimizuno.workers.dev/>**
+同じリポジトリから、**公開用**と**開発用**の 2 つのサイトを出しています。中身のファイルは同じで、どのブランチの内容が出るかだけが違います。
 
-この Worker は GitHub と連携済みです（Workers Builds）。`main` に変更を入れると、自動でビルドと公開が行われます。
+| | URL | Cloudflare の Worker | 出るブランチ | 使いみち |
+| --- | --- | --- | --- | --- |
+| 公開用 | <https://motioncheck-video.kouitimizuno.workers.dev/> | `motioncheck-video` | `release` | みなさんに使ってもらう、安定した版 |
+| 開発用 | <https://preview-check.kouitimizuno.workers.dev/> | `preview-check` | `main` | 新しい変更を、公開の前に確かめる版 |
 
-ビルドの必要がない静的なサイトなので、リポジトリの中身をそのまま配信するだけで動きます。Cloudflare の Worker（名前：`preview-check`）を GitHub につなぐと（Workers Builds）、`main` に変更を入れるたびに自動で公開し直されます。
+- **ふだんの更新**：変更は `main` に入れます（PR のマージ）。出るのは開発用のサイトだけで、公開用のサイトは変わりません。
+- **公開するとき**：開発用のサイトで確かめたあと、`main` の内容を `release` に入れます（`main` から `release` への PR を作ってマージ）。公開用のサイトが、その内容に変わります。
+- **元に戻すとき**：`release` を前の内容に戻す（PR を取り消す）か、Cloudflare の Worker の **Deployments** で、前のデプロイに戻します（Rollback）。
+- 開発用のサイトで開いているときは、上のバーのツール名の隣に **開発版** の目印が出ます（押すと公開用のサイトを開きます）。タブの名前にも「【開発版】」が付きます。公開用のサイトでは出ません。
+- 開発用のサイトには、検索に出さないためのヘッダー（`X-Robots-Tag: noindex`）を付けています（`_headers`）。
+- どちらもビルドの必要がない静的なサイトで、リポジトリの中身をそのまま配信します。Worker を GitHub につなぐと（Workers Builds）、決めたブランチに変更が入るたびに自動で公開し直されます（1〜2 分）。
 
-### GitHub とつなぐ（最初の1回）
+### 公開用のサイトを作る（最初の1回）
 
-1. [Cloudflare](https://dash.cloudflare.com/) の **Workers & Pages** で、Worker **preview-check** を開きます。
-2. **Settings（設定）** → **Builds（ビルド）** → **Connect（接続）** を選び、GitHub の `Mizuno-ganymed/Preview-Check` を選びます。
-3. 設定は次のとおりにします。
+`release` ブランチを作ってから行います。
+
+1. [Cloudflare](https://dash.cloudflare.com/) の **Workers & Pages** で **Create application** を選び、**GitHub** から `Mizuno-ganymed/Preview-Check` を選びます。
+2. 設定は次のとおりにします。
+   - Project name（Worker の名前）：`motioncheck-video`（`wrangler.jsonc` の `env.release.name` と同じにします。最初に `preview-check` と入っていたら書き換えます）
+   - Git branch（ブランチ）：`release`
+   - Build command（ビルドコマンド）：空欄
+   - Deploy command（デプロイコマンド）：`npx wrangler deploy --env release`
+   - Root directory（ルートディレクトリ）：空欄（リポジトリの一番上）
+3. **Save and Deploy** を押します。1〜2 分で、公開用の URL で開けるようになります。
+4. できた Worker の **Settings** → **Build** → **Branch control** で、**Enable Preview Builds**（`release` 以外のブランチのビルド）のチェックを外します。付いたままだと、`main` や作業用のブランチに変更が入るたびに、公開用の Worker でも確認用のビルドが走ります。
+
+### 開発用のサイト（Worker `preview-check`）の設定
+
+1. **Workers & Pages** で、Worker **preview-check** を開きます。
+2. **Settings（設定）** → **Build（ビルド）** で、GitHub の `Mizuno-ganymed/Preview-Check` につながっていることを確かめます（つながっていないときは **Connect**）。
+3. 設定は次のとおりです。
    - Git branch（ブランチ）：`main`
    - Build command（ビルドコマンド）：空欄
    - Deploy command（デプロイコマンド）：`npx wrangler deploy`（最初から入っているもの）
    - Root directory（ルートディレクトリ）：空欄（リポジトリの一番上）
-4. 保存したら、`main` に変更を入れると（PR のマージなど）自動でビルドと公開が行われます。進み具合とログは、Worker の **Deployments（デプロイ）** タブの下の **View build history** で見られます。
+   - Enable Preview Builds：チェックを外す（`main` 以外のブランチのビルドは使いません）
+4. `main` に変更を入れると（PR のマージなど）自動でビルドと公開が行われます。進み具合とログは、Worker の **Deployments（デプロイ）** タブの下の **View build history** で見られます。
 
-- 公開の設定はリポジトリの `wrangler.jsonc` にあります。`name` は Cloudflare の Worker の名前（`preview-check`）と同じにしてください（違うとビルドが失敗します）。
+- 公開の設定はリポジトリの `wrangler.jsonc` にあります。一番上の `name` は開発用の Worker の名前（`preview-check`）、`env.release` の `name` は公開用の Worker の名前（`motioncheck-video`）です。Cloudflare の Worker の名前と同じにしてください。
+- 開発用のビルドのログに「Multiple environments are defined …」という警告が出ますが、そのままで問題ありません（気になるときは、開発用の Deploy command を `npx wrangler deploy --env=""` にすると出なくなります）。
+- Cloudflare から「Worker の名前を直す」という PR が届いても、マージしないでください（2 つのサイトで名前を分けているためです）。
 - 公開しないファイル（`.git`、`README.md`、`wrangler.jsonc` など）は `.assetsignore` に書いています。
-- `_headers` はレスポンスヘッダーの設定です（基本的なセキュリティヘッダー、ライセンスをブラウザで読めるようにする設定など）。
-- `main` に変更を入れても公開されない（Cloudflare のビルド履歴に何も出ない）ときは、GitHub の **Settings → Applications → Installed GitHub Apps**（<https://github.com/settings/installations>）で、**Cloudflare Workers and Pages** にこのリポジトリへのアクセスが許可されているか確認してください。
-- ダッシュボードでファイルをアップロードして公開した Worker は、GitHub とつながっていないため、`main` を変えても更新されません（デプロイの一覧でコミットメッセージが空になります）。上の手順で GitHub とつないでください。
+- `_headers` はレスポンスヘッダーの設定です（基本的なセキュリティヘッダー、開発用のサイトを検索に出さない設定、ライセンスをブラウザで読めるようにする設定など）。
+- 変更を入れても公開されない（Cloudflare のビルド履歴に何も出ない）ときは、GitHub の **Settings → Applications → Installed GitHub Apps**（<https://github.com/settings/installations>）で、**Cloudflare Workers and Pages** にこのリポジトリへのアクセスが許可されているか確認してください。
+- ダッシュボードでファイルをアップロードして公開した Worker は、GitHub とつながっていないため、ブランチを変えても更新されません（デプロイの一覧でコミットメッセージが空になります）。上の手順で GitHub とつないでください。
 - Cloudflare の画面の名前や手順は変わることがあります。見つからないときは、Cloudflare のヘルプで「Workers Builds」を探してください。
 
 ## ライセンス

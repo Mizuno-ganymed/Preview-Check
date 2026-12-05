@@ -1,4 +1,4 @@
-# Cloudflare Pages のレスポンスヘッダー
+# Cloudflare（Workers の静的ファイル）のレスポンスヘッダー
 # （GitHub Pages など、ほかの場所に置くときは使われないだけで害はありません）
 
 # マイク（実時間で録画のナレーション）は、このサイト自身だけに許可
@@ -6,6 +6,10 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: microphone=(self), camera=(), geolocation=()
+
+# 開発用のサイトは、検索に出さない（公開用のサイトには付けない）
+https://preview-check.kouitimizuno.workers.dev/*
+  X-Robots-Tag: noindex
 
 # ライセンスはブラウザでそのまま読めるように
 /LICENSE

@@ -25,7 +25,11 @@
 <header class="topbar">
   <div class="brand">
     <!-- ツール名：会社のホームページへ（別のタブ。録画中は開かない） -->
+    <span class="brand-id">
     <a class="brand-name site-link" id="brandLink" href="https://www.ganymed.jp/" target="_blank" rel="noopener" title="ガニュメート Inc. のホームページを、別のタブで開きます">MotionCheck Video</a>
+    <!-- 開発用のサイトで開いているときだけ出す目印（押すと、公開版を別のタブで開く。録画中は開かない） -->
+    <a class="dev-badge site-link" id="devBadge" href="https://motioncheck-video.kouitimizuno.workers.dev/" target="_blank" rel="noopener" hidden title="開発中の版です。新しい機能を先に試せますが、不具合が残っていることがあります。押すと、公開版（安定した版）を別のタブで開きます">開発版</a>
+    </span>
     <div class="project-actions">
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）"><span class="lbl-long">＋ 新規プロジェクト</span><span class="lbl-short">＋ 新規</span></button>
     </div>
