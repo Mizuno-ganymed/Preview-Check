@@ -51,6 +51,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: var(--accent-2); }
 .btn.small { padding: 2px 8px; font-size: 12px; }
+.ico { flex: none; display: block; } /* 文字で出せないアイコン（index.html の先頭の symbol を使う） */
+.with-ico { display: inline-flex; align-items: center; gap: 4px; }
+.lh-btn .ico { display: inline-block; vertical-align: -2px; }
 .btn.block { width: 100%; margin-top: 8px; }
 .btn.icon { width: 34px; padding: 5px 0; }
 .btn.play { width: 44px; font-size: 15px; }
@@ -313,6 +316,10 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .lg.in { background: var(--in); }
 .lg.kf { background: var(--key); transform: rotate(45deg) scale(.8); }
 .lg.seg { background: #5a6274; }
+/* 速度のキーを隠している間（app.js の SPEED_KEYS）：sk-on は速度のキー用の説明、sk-off はその代わりの説明 */
+.tl-legend .sk-on, .tl-legend .sk-off { display: contents; } /* 凡例の並び（すき間）は、ほかの項目と同じに */
+body.no-speed-keys .sk-on, body.no-speed-keys .tl-legend .sk-on { display: none; }
+body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { display: none; }
 .lg.slow { background: var(--slow); }
 .lg.fast { background: var(--fast); }
 .lg.hold { background: repeating-linear-gradient(45deg, var(--hold) 0 2px, #3a2f66 2px 4px); }

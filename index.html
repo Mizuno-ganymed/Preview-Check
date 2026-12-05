@@ -4,11 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>checkEditor</title>
-<meta name="description" content="アニメーションのチェックバック用の動画編集ツール。複数の動画をつなぎ、頭とお尻のカット、キーごとのタイミング調整、3本のタイムラインの重ね合わせ、構図ガイドができます。動画はパソコンの中だけで処理し、どこにも送りません。">
+<meta name="description" content="アニメーションのチェックバック用の動画編集ツール。複数の動画をつなぎ、頭とお尻のカット、タイミング（伸縮率）の調整、3本のタイムラインの重ね合わせ、構図ガイドができます。動画はパソコンの中だけで処理し、どこにも送りません。">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- 文字で出せないアイコン（<svg class="ico"><use href="#…"/></svg> で使う。色は文字の色） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- マスク：点線の輪と鉛筆 -->
+  <symbol id="icoMask" viewBox="0 0 16 16">
+    <mask id="icoMaskCut" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><path d="M6.8 9.2 7.58 6.3 13.34 .54 15.46 2.66 9.7 8.42Z" fill="#000" stroke="#000" stroke-width="2.2" stroke-linejoin="round"/></mask>
+    <circle cx="7" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2" mask="url(#icoMaskCut)"/>
+    <path d="M6.8 9.2 7.58 6.3 13.34 .54 15.46 2.66 9.7 8.42Z" fill="currentColor"/>
+  </symbol>
+</svg>
 <div class="browser-note" id="browserNote" hidden>
   <span id="browserNoteText"></span>
   <button class="btn small" id="browserNoteClose" title="閉じる">✕</button>
@@ -112,7 +121,7 @@
         </div>
       </div>
       <div class="tf-bar">
-        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（全体表示）">✂ マスク</button>
+        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（全体表示）"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</button>
         <div class="pencil-tools" id="maskTools" hidden>
           <span class="tf-hint">トラック <b id="maskTrack">A</b>：なぞって範囲を描く</span>
           <div class="trow"><span class="lbl">マスク</span>
@@ -157,7 +166,7 @@
       </div>
       <div class="tp-right">
         <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>
-        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
+        <button class="btn" id="addKeyBtn" title="現在位置に、動き（位置・スケール・回転）のキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
         <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out <span class="kbd-hint">[o]</span></button>
       </div>
     </div>
@@ -180,7 +189,7 @@
         <p class="note">プレビューをドラッグして書き込みます。書いた線は「チェック動画を録画」の動画に入ります。</p>
       </div>
       <div class="group prop-tool" id="propMask" hidden>
-        <div class="group-title">✂ マスク<button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
+        <div class="group-title"><span class="with-ico"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</span><button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
         <div id="propMaskSlot"></div>
       </div>
       <div class="group prop-tool" id="propTf" hidden>
@@ -419,8 +428,8 @@
         <span class="muted" id="srcTlInfo">クリップ未選択</span>
         <span class="tl-legend">
           <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
-          <span class="lg kf"></span>キー（ドラッグで移動）
-          <span class="lg seg"></span>区間（クリックで伸縮率を編集）
+          <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
+          <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
         </span>
       </div>
       <div class="src-tl" id="srcTl">
@@ -442,7 +451,8 @@
         <span class="muted" id="progTlInfo"></span>
         <span class="seg-toggle tool-toggle" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">フレーム</button><button data-unit="sec">秒</button></span>
         <span class="tl-legend">
-          クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更
+          <span class="sk-on">クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
+          <span class="sk-off">クリップ名の帯をドラッグで並べ替え ／ クリップの右端をドラッグで長さ（＝伸縮率）を変更</span>
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー
         </span>
       </div>

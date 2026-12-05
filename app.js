@@ -36,6 +36,19 @@
     if (parts.some((p) => !isFinite(p))) return NaN;
     return parts.reduce((acc, p) => acc * 60 + p, 0);
   }
+  // 文字で出せないアイコン（index.html の先頭の <symbol id="…"> を使う。色は文字の色）
+  function icon(id, size = 14) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', 'ico');
+    s.setAttribute('width', size);
+    s.setAttribute('height', size);
+    s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS(NS, 'use');
+    u.setAttribute('href', '#' + id);
+    s.append(u);
+    return s;
+  }
   function el(tag, attrs = {}, ...children) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -1934,7 +1947,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1208d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208f'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -2587,6 +2600,15 @@
     const b = srcBounds(c);
     c.out = b[clamp(nearestBound(c, t), nearestBound(c, c.in) + 1, b.length - 1)];
   }
+  /*
+   * 速度のキー（キーを打って、キーとキーの間の区間ごとに伸縮率・静止を変える）
+   *   いまは隠している（false）。機能は残してあり、true に戻すと、再生ボタンの並びの「◆ キー」・k キー・
+   *   「プロパティ」のキー一覧・ソースタイムラインの凡例が、速度のキー用に戻る。
+   *   隠している間：「◆ キー」と k は、動き（位置・スケール・回転）のキーを打つ。伸縮率はクリップ全体にかける。
+   *   すでに速度のキーを持っているクリップ（元に戻す・テスト用の addKey）は、そのまま編集できる。
+   */
+  const SPEED_KEYS = false;
+  document.body.classList.toggle('no-speed-keys', !SPEED_KEYS);
   function addKey(c, t) {
     const j = nearestBound(c, t);
     t = srcBounds(c)[j];
@@ -2931,14 +2953,15 @@
     );
     box.append(trim);
 
-    // 区間（速度）
+    // 区間（速度）。速度のキーを隠している間は、クリップ全体の伸縮率（キーを持っているクリップだけ、区間ごと）
+    const speedKeysUi = SPEED_KEYS || c.keys.length > 0;
     const segGroup = el('div', { class: 'group' },
-      el('div', { class: 'group-title' }, 'キー区間のタイミング',
-        el('button', { class: 'btn small', title: '全区間を伸縮率1倍に戻す（静止も解除）', onclick: () => {
+      el('div', { class: 'group-title' }, speedKeysUi ? 'キー区間のタイミング' : 'クリップの伸縮率（速度）',
+        el('button', { class: 'btn small', title: speedKeysUi ? '全区間を伸縮率1倍に戻す（静止も解除）' : '伸縮率を1倍に戻す（静止も解除）', onclick: () => {
           commit(); c.startSpeed = 1; c.keys.forEach((k) => { k.speed = 1; k.hold = 0; }); c.holdStart = c.holdEnd = 0; refreshAll();
-        } }, '全部1倍に')),
+        } }, speedKeysUi ? '全部1倍に' : '1倍に戻す')),
     );
-    if (segs.length === 1) segGroup.append(el('p', { class: 'note' }, 'k キーでキーを打つと、キーとキーの間の区間ごとに伸縮率（長さ）を変えられます。キーがなくてもクリップ全体の伸縮率は変えられます。'));
+    if (segs.length === 1 && SPEED_KEYS) segGroup.append(el('p', { class: 'note' }, 'k キーでキーを打つと、キーとキーの間の区間ごとに伸縮率（長さ）を変えられます。キーがなくてもクリップ全体の伸縮率は変えられます。'));
     // 区間セレクタ
     if (segs.length > 1) {
       const sel = el('select', { onchange: (e) => { state.selectedSeg = +e.target.value; state.selectedKeyId = segs[state.selectedSeg].startKey?.id ?? null; refreshAll(); } },
@@ -2973,15 +2996,17 @@
             const n = playFrames(c, outLen), n1 = playFrames(c, srcLen);
             return `（${fmt(n / settings.fps)}${n > n1 ? `・${n - n1} フレーム延長` : n < n1 ? `・${n1 - n} フレーム短縮` : ''}）`;
           })())),
-        el('p', { class: 'note' }, '伸縮率 2倍で区間が2倍の長さ（スロー）、0.5倍で半分の長さ（早送り）になります。After Effects のタイムストレッチと同じ考え方です。全体タイムラインで区間の右端をドラッグしても変更できます。'),
+        el('p', { class: 'note' }, speedKeysUi
+          ? '伸縮率 2倍で区間が2倍の長さ（スロー）、0.5倍で半分の長さ（早送り）になります。After Effects のタイムストレッチと同じ考え方です。全体タイムラインで区間の右端をドラッグしても変更できます。'
+          : '伸縮率 2倍でクリップが2倍の長さ（スロー）、0.5倍で半分の長さ（早送り）になります。After Effects のタイムストレッチと同じ考え方です。全体タイムラインでクリップの右端をドラッグしても変更できます。'),
       ));
     }
     box.append(segGroup);
 
     // キー一覧
     const keyGroup = el('div', { class: 'group' },
-      el('div', { class: 'group-title' }, `キー (${c.keys.length})`,
-        el('button', { class: 'btn small', onclick: () => cmdAddKey() }, '◆ 現在位置に追加 [k]')));
+      el('div', { class: 'group-title' }, speedKeysUi ? `キー (${c.keys.length})` : '静止（フリーズフレーム）',
+        SPEED_KEYS ? el('button', { class: 'btn small', onclick: () => cmdAddKey() }, '◆ 現在位置に追加 [k]') : null));
     const ul = el('ul', { class: 'key-list' });
     const holdRow = (label, value, set) => el('li', {},
       el('span', { class: 'dia', style: 'color:var(--in)' }, '■'), el('span', { class: 'grow' }, label),
@@ -3781,7 +3806,7 @@
           btn('lh-name', `トラック ${id}（押すと、クリップ一覧・プロパティがこのトラックになります）`, id, () => setActiveTrack(id)),
           btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
           btn('lh-audio' + (tr.muted ? ' audio-off' : ''), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
-          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
+          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', icon('icoMask', 14), () => {
             if (!hasMask) { setActiveTrack(id); setMaskTool(true); return; }
             if (blockedWhileRec()) return;
             commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
@@ -4079,6 +4104,14 @@
     toast(`アウト点：${nearestBound(c, c.out)} フレーム目まで（${fmt(c.out)}）`);
     if (state.mode === 'program') seekProgram(state.progT);
     refreshAll();
+  }
+  // 再生ボタンの並びの「◆ キー」・k キー：速度のキーを隠している間は、動き（位置・スケール・回転）のキーを打つ
+  function cmdKey() { if (SPEED_KEYS) cmdAddKey(); else cmdAddTfKey(); }
+  function cmdAddTfKey() {
+    const pos = currentSourcePos();
+    if (!pos || pos.clip.gap) { toast('動きのキーは、クリップの上で打ってください'); return; }
+    if (pos.clip.id !== state.selectedId) selectClip(pos.clip.id, { keepTime: true });
+    addTfKey(pos.clip);
   }
   function cmdAddKey() {
     const pos = currentSourcePos();
@@ -5325,7 +5358,8 @@
   onTap($('#toEndBtn'), () => { stop(); if (state.mode === 'program') seekProgram(totalDur); else { const c = selectedClip(); if (c && c.ready) seekSource(srcBounds(c)[nearestBound(c, c.out) - 1]); } }); // ソース表示は、使う範囲の最後のフレームへ
   onTap($('#setInBtn'), cmdSetIn);
   onTap($('#setOutBtn'), cmdSetOut);
-  onTap($('#addKeyBtn'), cmdAddKey);
+  onTap($('#addKeyBtn'), cmdKey);
+  $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、動き（位置・スケール・回転）のキーを打つ (k)';
 
   // ガイド設定
   // 構図ガイドの表示／非表示（「構図ガイド」のボタン。オンの間は色が付く）
@@ -6059,7 +6093,7 @@
       case 'End': e.preventDefault(); $('#toEndBtn').click(); break;
       case 'i': e.preventDefault(); cmdSetIn(); break;
       case 'o': e.preventDefault(); cmdSetOut(); break;
-      case 'k': e.preventDefault(); cmdAddKey(); break;
+      case 'k': e.preventDefault(); cmdKey(); break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
@@ -6113,7 +6147,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
