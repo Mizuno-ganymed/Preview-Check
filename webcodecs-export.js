@@ -52,6 +52,20 @@
     }
     if (!info) mp4.flush();
     if (failed || !info) throw new Error('MP4 の構造を読めませんでした');
+    // フラグメント形式（画面録画・配信・一部のカメラのアプリなど）：moov には最初の分しか入っておらず、
+    // 残りのフレームはファイル全体に散らばった moof に入っている。最後まで読んで、すべての moof を拾う
+    // （フレームのデータ（mdat）は読み捨てる。データは書き出しのときにファイルから直接読む）
+    if (info.isFragmented && !failed) {
+      mp4.discardMdatData = true;
+      while (!failed && pos < file.size) {
+        const buf = await file.slice(pos, Math.min(file.size, pos + CH)).arrayBuffer();
+        buf.fileStart = pos;
+        const next = mp4.appendBuffer(buf);
+        pos = typeof next === 'number' && next > pos ? next : pos + buf.byteLength;
+      }
+      mp4.flush();
+      if (failed) throw new Error('MP4 の構造を読めませんでした');
+    }
     const track = info.videoTracks && info.videoTracks[0];
     if (!track) throw new Error('映像トラックがありません');
     const trak = mp4.getTrackById(track.id);
@@ -505,7 +519,7 @@
   // 書き出し本体
   // ==================================================================
   /*
-   * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip) }
+   * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip), drawOver?(g, t, W, H) }
    * onProgress({ phase, ratio, text })
    */
   async function render(job, onProgress, signal) {
@@ -527,7 +541,7 @@
 
     const muxer = new Mp4Muxer.Muxer({
       target: new Mp4Muxer.ArrayBufferTarget(),
-      video: { codec: vsel.mux, width: W, height: H, frameRate: fps },
+      video: { codec: vsel.mux, width: W, height: H, frameRate: Number.isInteger(fps) ? fps : undefined }, // 23.976 などは時間の単位を細かく（57600）
       audio: asel ? { codec: asel.mux, numberOfChannels: 2, sampleRate: SR } : undefined,
       fastStart: 'in-memory',
       firstTimestampBehavior: 'offset',
@@ -655,8 +669,9 @@
         }
         if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p), ov.badgePos);
         if (ov.frameNo && job.frameText && p) { const ft = job.frameText(p, t); if (ft) drawFrameNo(g, W, H, ft, ov.frameNoPos); }
+        if (job.drawOver) job.drawOver(g, t, W, H); // 最後に重ねる絵（字幕エディタの字幕など）
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
-        venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
+        venc.encode(vf, { keyFrame: f % Math.max(1, Math.round(fps * 2)) === 0 }); // 23.976fps などでも 2 秒ごとにキーフレーム
         vf.close();
         while (venc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 1));
         if (pipSource && (!clip || pipSource.clip !== clip)) { pipSource.src.close(); pipSource = null; }
