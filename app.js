@@ -2036,8 +2036,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 17:24:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 17:59:42'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -4208,7 +4208,7 @@
   }
 
   // ====================================================================
-  // フレームンド
+  // コマンド
   // ====================================================================
   function cmdSetIn() {
     const pos = currentSourcePos();
@@ -5159,7 +5159,7 @@
   }
 
   // ====================================================================
-  // ffmpeg フレームンド生成
+  // ffmpeg コマンド生成
   // ====================================================================
   function ffNum(v) { return (Math.round(v * 1e6) / 1e6).toString(); }
   function atempoChain(s) {
@@ -5232,8 +5232,8 @@
     return win ? `"${s.replace(/"/g, '""')}"` : `'${s.replace(/'/g, `'\\''`)}'`;
   }
   /*
-   * ffmpeg の引数（配列）を組み立てる。フレームンド文字列の生成と、直接書き出しの両方で使う。
-   *   resolve(clip) : 入力ファイルのパス（フレームンド生成ではファイル名だけ）
+   * ffmpeg の引数（配列）を組み立てる。コマンド文字列の生成と、直接書き出しの両方で使う。
+   *   resolve(clip) : 入力ファイルのパス（コマンド生成ではファイル名だけ）
    *   output        : 出力ファイルのパス
    *   progress      : true なら進み具合を標準出力に出す（-progress pipe:1）
    */
@@ -5263,8 +5263,8 @@
     return { badges: settings.badge ? badges : null, pip, files };
   }
   /*
-   * ffmpeg の引数（配列）を組み立てる。フレームンド文字列の生成と、直接書き出しの両方で使う。
-   *   resolve(clip)    : 入力ファイルのパス（フレームンド生成ではファイル名だけ）
+   * ffmpeg の引数（配列）を組み立てる。コマンド文字列の生成と、直接書き出しの両方で使う。
+   *   resolve(clip)    : 入力ファイルのパス（コマンド生成ではファイル名だけ）
    *   output           : 出力ファイルのパス
    *   progress         : true なら進み具合を標準出力に出す（-progress pipe:1）
    *   overlay          : ffOverlayPlan() の結果（null なら重ね表示なし）
@@ -5361,8 +5361,8 @@
     return args;
   }
   /*
-   * フレームンドが長すぎるとき（動きのキーが多いなど）は、フィルタの部分をファイルにして -filter_complex_script で渡す。
-   *   Windows のフレームンドプロンプトは1行 8191 文字まで、プログラムの起動は 32767 文字までのため。
+   * コマンドが長すぎるとき（動きのキーが多いなど）は、フィルタの部分をファイルにして -filter_complex_script で渡す。
+   *   Windows のコマンドプロンプトは1行 8191 文字まで、プログラムの起動は 32767 文字までのため。
    * ファイルは1行が長くなりすぎないように改行を入れる。改行を入れてよいのは、フィルタの区切り（; ,）の後と、
    * 式（' ' で囲んだ部分）の中だけ（ffmpeg は式の中の空白・改行を読み飛ばす）。
    */
@@ -5615,6 +5615,8 @@
   $('#prefsBtn').addEventListener('click', () => openPrefs());
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
   $('#openShortcuts').addEventListener('click', openShortcuts);
+  // 説明書：ふつうは同じ場所の manual.html。claude.ai のページには説明書のファイルがないので、公開サイトのものを開く
+  if (hosted) $$('.manual-link').forEach((a) => { a.href = 'https://preview-check.kouitimizuno.workers.dev/manual'; });
   // キャッシュを解放（環境設定の「一般」）
   $('#releaseCacheBtn').addEventListener('click', () => {
     const r = releaseCaches();
@@ -6337,7 +6339,7 @@
     await loadSaveDirs();
     const ffDesktop = !!(desktop && desktop.childProcess && desktop.fs);
     for (const id of ['#ffPath', '#ffDetect', '#ffCheck']) $(id).disabled = !ffDesktop;
-    if (!ffDesktop) $('#ffPrefsNote').textContent = 'ffmpeg の場所は、Claude デスクトップアプリでこのツールをアプリとしてインストールし、そのアプリから開いたときに指定できます（ffmpeg で直接書き出すときに使います）。いまの環境では、「書き出し」タブの「ffmpeg フレームンドで書き出し」をお使いください。';
+    if (!ffDesktop) $('#ffPrefsNote').textContent = 'ffmpeg の場所は、Claude デスクトップアプリでこのツールをアプリとしてインストールし、そのアプリから開いたときに指定できます（ffmpeg で直接書き出すときに使います）。いまの環境では、「書き出し」タブの「ffmpeg コマンドで書き出し」をお使いください。';
     if (ffDesktop) {
       $('#directUnavailable').hidden = true;
       $('#directForm').hidden = false;

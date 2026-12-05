@@ -46,6 +46,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--panel-2); cursor: pointer; white-space: nowrap; user-select: none;
 }
 .btn:hover { border-color: #4a5164; background: #2c313c; }
+a.btn { color: var(--text); text-decoration: none; }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
