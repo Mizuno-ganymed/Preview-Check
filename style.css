@@ -37,6 +37,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .brand { font-weight: 700; font-size: 15px; letter-spacing: .02em; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .brand .btn { font-weight: 600; letter-spacing: 0; }
+/* ツール名は、会社のホームページへのリンク（見た目は文字のまま。マウスを乗せると下線） */
+a.brand-name { color: inherit; text-decoration: none; border-radius: 3px; }
+a.brand-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+a.brand-name:focus-visible, #companyLink:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #prefsBtn { margin-left: -6px; } /* 「新規プロジェクト」とのすき間を、ボタンどうしの間隔（6px）にそろえる */
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 
@@ -556,6 +560,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
+.live-recording .site-link { pointer-events: none; } /* 録画中は、ほかのタブを開かない */
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }
 
@@ -679,6 +684,8 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 .about-name { margin: 0 0 8px; font-size: 14px; }
 .about-lines { margin: 0 0 10px; font-size: 13px; line-height: 1.9; }
 #aboutMail { user-select: all; -webkit-user-select: all; }
+#companyLink { color: inherit; text-decoration: underline; text-decoration-color: #ffffff59; text-underline-offset: 3px; }
+#companyLink:hover { color: var(--accent); text-decoration-color: currentColor; }
 .about-env { align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 #envInfo { display: block; width: 100%; height: 132px; margin-top: 8px; padding: 8px; resize: vertical; background: #0004; color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #envInfo[hidden] { display: none; }
