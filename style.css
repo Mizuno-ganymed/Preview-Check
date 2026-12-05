@@ -318,6 +318,32 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .tl-block { margin-top: 4px; }
 .tl-head { display: flex; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 4px; flex-wrap: wrap; }
 .tl-title { font-weight: 600; }
+/* 見出し（タイトルと情報）：畳まれているときに押すと、その表示に切り替わって開く */
+.tl-open { display: inline-flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.tl-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.tl-chev { display: none; }
+/* タイムラインの本体。パソコン用の画面では、いま見ていないほうを畳む（ソース表示＝全体タイムラインを下へ、全体表示＝ソースのタイムラインを上へ） */
+.tl-fold { display: grid; grid-template-rows: 1fr; }
+.tl-fold-in { min-height: 0; }
+body:not(.mobile) .tl-fold { transition: grid-template-rows .26s ease; }
+/* 左右と上の余白は、つまみ・再生位置の印が枠の外に少し出るぶん（切れないように） */
+body:not(.mobile) .tl-fold-in { overflow: hidden; display: flex; flex-direction: column; margin: -2px -8px 0; padding: 2px 8px 0; }
+body:not(.mobile) .tl-fold-in > * { flex: none; }
+body:not(.mobile) .tl-src .tl-fold-in { justify-content: flex-end; } /* 上へ隠れる：下の端を見出しのほうへ引き上げる */
+body:not(.mobile) .timelines { transition: padding .26s ease, background-color .15s; }
+body:not(.mobile) .tl-chev { display: inline-block; flex: none; width: 0; height: 0; margin-right: -3px; border: 4px solid transparent; border-top: 6px solid var(--muted); border-bottom-width: 0; transition: transform .2s; }
+body:not(.mobile) .timelines.folded { padding-top: 3px; padding-bottom: 7px; cursor: pointer; }
+body:not(.mobile) .timelines.folded:hover { background: #232733; }
+body:not(.mobile) .timelines.folded .tl-fold { grid-template-rows: 0fr; }
+body:not(.mobile) .timelines.folded .tl-fold-in { visibility: hidden; transition: visibility 0s linear .26s; } /* 畳み終えたら、中のボタンにキーボードで入れないように */
+body:not(.mobile) .timelines.folded .tl-head { margin-bottom: 0; }
+body:not(.mobile) .timelines.folded .tl-open { cursor: pointer; }
+body:not(.mobile) .timelines.folded .tl-chev { transform: rotate(-90deg); }
+body:not(.mobile) .timelines.folded .tl-legend, body:not(.mobile) .timelines.folded #rulerUnit { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  body:not(.mobile) .tl-fold, body:not(.mobile) .timelines, body:not(.mobile) .tl-chev { transition: none; }
+  body:not(.mobile) .timelines.folded .tl-fold-in { transition: none; }
+}
 .tl-legend { margin-left: auto; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; }
 .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; }
 .lg.in { background: var(--in); }
