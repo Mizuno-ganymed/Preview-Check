@@ -505,7 +505,7 @@
   // 書き出し本体
   // ==================================================================
   /*
-   * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip) }
+   * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip), drawOver?(g, t, W, H) }
    * onProgress({ phase, ratio, text })
    */
   async function render(job, onProgress, signal) {
@@ -527,7 +527,7 @@
 
     const muxer = new Mp4Muxer.Muxer({
       target: new Mp4Muxer.ArrayBufferTarget(),
-      video: { codec: vsel.mux, width: W, height: H, frameRate: fps },
+      video: { codec: vsel.mux, width: W, height: H, frameRate: Number.isInteger(fps) ? fps : undefined }, // 23.976 などは時間の単位を細かく（57600）
       audio: asel ? { codec: asel.mux, numberOfChannels: 2, sampleRate: SR } : undefined,
       fastStart: 'in-memory',
       firstTimestampBehavior: 'offset',
@@ -655,8 +655,9 @@
         }
         if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p));
         if (ov.frameNo && job.frameText && p) { const ft = job.frameText(p, t); if (ft) drawFrameNo(g, W, H, ft); }
+        if (job.drawOver) job.drawOver(g, t, W, H); // 最後に重ねる絵（字幕エディタの字幕など）
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
-        venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
+        venc.encode(vf, { keyFrame: f % Math.max(1, Math.round(fps * 2)) === 0 }); // 23.976fps などでも 2 秒ごとにキーフレーム
         vf.close();
         while (venc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 1));
         if (pipSource && (!clip || pipSource.clip !== clip)) { pipSource.src.close(); pipSource = null; }
