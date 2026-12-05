@@ -39,6 +39,7 @@ h1{font-size:20px;line-height:1.1;margin:0;font-weight:700}
 .spacer{flex:1}
 .tl-wrap{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 #tl{display:block;width:100%;height:132px;touch-action:none;cursor:default}
+#tlScroll{display:block;width:100%;height:18px;touch-action:none;cursor:pointer;border-top:1px solid var(--line)}
 .hint{margin:0;color:var(--mute);font-size:12.5px}
 aside{background:var(--panel);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;max-height:calc(100vh - 70px);position:sticky;top:8px}
 .tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
@@ -144,14 +145,14 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
       <span class="spacer"></span>
       <label class="chk"><input type="checkbox" id="showSubs" checked> 字幕を表示</label>
     </div>
-    <div class="tl-wrap"><canvas id="tl" aria-label="タイムライン（音声の波形と字幕の帯）"></canvas></div>
+    <div class="tl-wrap"><canvas id="tl" aria-label="タイムライン（音声の波形と字幕の帯）"></canvas><canvas id="tlScroll" title="ドラッグかクリックで、タイムラインの表示する所を動かします" aria-label="タイムラインのスクロール（全体のどこを表示しているか）"></canvas></div>
     <div class="bar">
       <button class="btn small" id="zoomOut" title="縮小（Ctrl+ホイール）">－</button>
       <input type="range" id="zoom" min="0" max="1000" value="400" style="width:160px" aria-label="タイムラインの拡大">
       <button class="btn small" id="zoomIn" title="拡大（Ctrl+ホイール）">＋</button>
       <button class="btn small" id="zoomFit" title="全体を表示">全体</button>
       <span class="spacer"></span>
-      <p class="hint">帯をドラッグで移動・端で長さ／空いた所をダブルクリックで追加／ホイールで左右</p>
+      <p class="hint">帯をドラッグで移動・端で長さ／空いた所をダブルクリックで追加／下のバーかホイールで左右</p>
     </div>
   </section>
 
@@ -725,7 +726,7 @@ function onTime() {
   const t = video.currentTime;
   // タイムラインがついていくように
   const W = tlCanvas.clientWidth;
-  if (!video.paused && (t < S.view.start || t > S.view.start + W / S.view.pps * 0.92)) S.view.start = Math.max(0, t - W / S.view.pps * 0.1);
+  if (!video.paused && (t < S.view.start || t > S.view.start + W / S.view.pps * 0.92)) { S.view.start = t - W / S.view.pps * 0.1; clampView(); }
   drawTl();
   // 一覧：いま出ている字幕
   const now = cuesAt(t).map((c) => c.id).join(',');
@@ -744,9 +745,15 @@ function onTime() {
 }
 function play() { if (!S.file) return; video.play().catch(() => {}); }
 function togglePlay() { if (!S.file) return; if (video.paused) { stopAt = null; play(); } else video.pause(); }
-function seek(t) { if (!S.file) return; stopAt = null; video.currentTime = clamp(t, 0, Math.max(0, S.duration - 0.0005)); onTime(); }
+function seek(t, keepView) {
+  if (!S.file) return;
+  stopAt = null;
+  video.currentTime = clamp(t, 0, Math.max(0, S.duration - 0.0005));
+  if (!keepView) revealTime(video.currentTime);
+  onTime();
+}
 function stepFrames(n) { if (!S.file) return; video.pause(); const f = Math.round(video.currentTime * S.fps) + n; seek(f / S.fps + 0.0005); }
-function playCue(c) { if (!c) return; video.currentTime = c.start + 0.0005; stopAt = c.end; play(); }
+function playCue(c) { if (!c) return; video.currentTime = c.start + 0.0005; revealTime(c.start); stopAt = c.end; play(); }
 video.addEventListener('play', () => { $('playBtn').textContent = '❚❚ 停止'; if (!raf) raf = requestAnimationFrame(tick); });
 video.addEventListener('pause', () => { $('playBtn').textContent = '▶ 再生'; onTime(); });
 video.addEventListener('seeked', onTime);
@@ -781,6 +788,7 @@ function drawTl() {
   const dpr = window.devicePixelRatio || 1;
   const W = tlCanvas.clientWidth, H = tlCanvas.clientHeight;
   if (!W) return;
+  drawScroll();
   if (tlCanvas.width !== Math.round(W * dpr) || tlCanvas.height !== Math.round(H * dpr)) { tlCanvas.width = Math.round(W * dpr); tlCanvas.height = Math.round(H * dpr); }
   const g = tlCanvas.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -859,6 +867,101 @@ function drawTl() {
     g.fillStyle = red; g.beginPath(); g.moveTo(xp - 5, 0); g.lineTo(xp + 5, 0); g.lineTo(xp, 7); g.fill();
   }
 }
+// ---------- 表示する範囲 ----------
+const visibleSec = () => (tlCanvas.clientWidth || 600) / S.view.pps;
+// 左端は 0 〜（動画の終わりが右端の少し手前に来る所）まで
+function clampView() {
+  const vis = visibleSec();
+  S.view.start = clamp(S.view.start, 0, Math.max(0, (S.duration || 0) - vis * 0.95));
+}
+// 時刻 t が画面の外なら、左から 3 割の所に来るように動かす
+function revealTime(t) {
+  const vis = visibleSec();
+  if (t >= S.view.start && t <= S.view.start + vis * 0.97) return;
+  S.view.start = t - vis * 0.3;
+  clampView();
+}
+
+// ---------- スクロールバー（全体のどこを表示しているか） ----------
+//   つまみ＝いま表示している範囲。つまみをドラッグ、またはバーをクリックで移動
+//   細い印＝字幕の位置、赤い線＝再生位置
+const scCanvas = $('tlScroll');
+let scDrag = null; // ドラッグ中：{ grab: つまみの中のどこを持ったか（px） }
+function scrollMetrics() {
+  const W = scCanvas.clientWidth, D = Math.max(S.duration || 0, 0.001);
+  const vis = visibleSec();
+  const tw = Math.min(W, Math.max(24, vis / D * W));
+  const room = Math.max(0, W - tw);
+  const maxStart = Math.max(0, D - vis * 0.95);
+  const tx = maxStart > 0 ? clamp(S.view.start / maxStart, 0, 1) * room : 0;
+  return { W, D, vis, tw, tx, room, maxStart };
+}
+function drawScroll() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = scCanvas.clientWidth, H = scCanvas.clientHeight;
+  if (!W) return;
+  if (scCanvas.width !== Math.round(W * dpr) || scCanvas.height !== Math.round(H * dpr)) { scCanvas.width = Math.round(W * dpr); scCanvas.height = Math.round(H * dpr); }
+  const g = scCanvas.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = css('--soft'); g.fillRect(0, 0, W, H);
+  if (!S.file || !S.duration) return;
+  const m = scrollMetrics();
+  // 字幕の位置
+  g.fillStyle = css('--mute'); g.globalAlpha = 0.6;
+  for (const c of S.cues) {
+    const x0 = c.start / m.D * W, x1 = c.end / m.D * W;
+    g.fillRect(x0, H / 2 - 2, Math.max(1, x1 - x0), 4);
+  }
+  g.globalAlpha = 1;
+  // つまみ
+  const r = 4, x = m.tx + 1, y = 2, w = m.tw - 2, h = H - 4;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+  g.fillStyle = css('--ink'); g.globalAlpha = scDrag ? 0.28 : 0.16; g.fill(); g.globalAlpha = 1;
+  g.strokeStyle = css('--mute'); g.lineWidth = 1; g.stroke();
+  // 再生位置
+  const xp = Math.round(video.currentTime / m.D * W) + 0.5;
+  g.strokeStyle = css('--red'); g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(xp, 0); g.lineTo(xp, H); g.stroke();
+  g.lineWidth = 1;
+}
+function scrollTo(px) {
+  const m = scrollMetrics();
+  if (m.room <= 0) { S.view.start = 0; drawTl(); return; }
+  S.view.start = clamp((px - scDrag.grab) / m.room, 0, 1) * m.maxStart;
+  clampView();
+  drawTl();
+}
+scCanvas.addEventListener('pointerdown', (e) => {
+  if (!S.file || e.button > 0) return;
+  e.preventDefault();
+  const x = e.clientX - scCanvas.getBoundingClientRect().left;
+  const m = scrollMetrics();
+  scCanvas.setPointerCapture(e.pointerId);
+  // つまみを持ったら、持った所のまま動かす。バーの他の所なら、そこが真ん中に来るように
+  scDrag = { grab: x >= m.tx && x <= m.tx + m.tw ? x - m.tx : m.tw / 2 };
+  scCanvas.style.cursor = 'grabbing';
+  scrollTo(x);
+});
+scCanvas.addEventListener('pointermove', (e) => {
+  const x = e.clientX - scCanvas.getBoundingClientRect().left;
+  if (scDrag) { scrollTo(x); return; }
+  if (!S.file) return;
+  const m = scrollMetrics();
+  scCanvas.style.cursor = x >= m.tx && x <= m.tx + m.tw ? 'grab' : 'pointer';
+});
+const endScDrag = () => { if (!scDrag) return; scDrag = null; scCanvas.style.cursor = 'grab'; drawScroll(); };
+scCanvas.addEventListener('pointerup', endScDrag);
+scCanvas.addEventListener('pointercancel', endScDrag);
+scCanvas.addEventListener('wheel', (e) => {
+  if (!S.file) return;
+  e.preventDefault();
+  const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  S.view.start += d / S.view.pps;
+  clampView();
+  drawTl();
+}, { passive: false });
+
 // 拡大（スライダーは対数）
 const PPS_MIN = 4, PPS_MAX = 800;
 const zoomToPps = (v) => PPS_MIN * Math.pow(PPS_MAX / PPS_MIN, v / 1000);
@@ -868,7 +971,8 @@ function setPps(p, anchorX) {
   if (anchorX == null) anchorX = clamp(tToX(video.currentTime), 0, W);
   const ta = xToT(anchorX);
   S.view.pps = clamp(p, PPS_MIN, PPS_MAX);
-  S.view.start = Math.max(0, ta - anchorX / S.view.pps);
+  S.view.start = ta - anchorX / S.view.pps;
+  clampView();
   $('zoom').value = ppsToZoom(S.view.pps);
   drawTl();
 }
@@ -890,7 +994,8 @@ tlCanvas.addEventListener('wheel', (e) => {
   if (e.ctrlKey || e.metaKey) setPps(S.view.pps * Math.exp(-e.deltaY * 0.002), e.clientX - r.left);
   else {
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    S.view.start = clamp(S.view.start + d / S.view.pps, 0, Math.max(0, S.duration - 1));
+    S.view.start += d / S.view.pps;
+    clampView();
     drawTl();
   }
 }, { passive: false });
@@ -926,7 +1031,7 @@ tlCanvas.addEventListener('pointerdown', (e) => {
   } else {
     drag = { kind: 'seek' };
     video.pause();
-    seek(xToT(x));
+    seek(xToT(x), true);
   }
 });
 tlCanvas.addEventListener('pointermove', (e) => {
@@ -937,7 +1042,7 @@ tlCanvas.addEventListener('pointermove', (e) => {
     tlCanvas.style.cursor = hit ? (hit.part === 'body' ? 'grab' : 'ew-resize') : 'default';
     return;
   }
-  if (drag.kind === 'seek') { seek(xToT(x)); return; }
+  if (drag.kind === 'seek') { seek(xToT(x), true); return; }
   const dt = (x - drag.x0) / S.view.pps;
   if (!drag.moved && Math.abs(x - drag.x0) < 3) return;
   if (!drag.moved) { commit(); drag.moved = true; }
@@ -1046,6 +1151,9 @@ function select(id, scroll) {
   S.selId = id;
   const li = rowOf(id);
   if (li) { li.classList.add('sel'); if (scroll) li.scrollIntoView({ block: 'nearest' }); }
+  // 選んだ字幕がタイムラインの外なら、見える所へ
+  const c = cueById(id);
+  if (c && S.file && (c.end < S.view.start || c.start > S.view.start + visibleSec())) revealTime(c.start);
   drawTl();
 }
 function focusText(id) {
