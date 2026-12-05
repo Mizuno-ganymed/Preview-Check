@@ -198,6 +198,15 @@
       <div class="drop-veil" id="dropVeil">ここにドロップして追加</div>
       <div class="stage-status" id="stageStatus" hidden></div>
       <div class="mem-badge" id="memBadge" hidden></div>
+      <!-- レンダリング中の知らせ（動画ビューの上）。画面にフィット中は上のバーが見えないので、進み具合をここにも出す -->
+      <div class="render-veil" id="renderVeil" role="status" aria-live="polite">
+        <div class="rv-box">
+          <div class="rv-title">レンダリング中<span id="renderVeilPct">0%</span></div>
+          <div class="rv-bar"><div id="renderVeilBar"></div></div>
+          <div class="rv-text" id="renderVeilText"></div>
+          <button class="btn small" id="renderVeilCancel" title="レンダリングをやめます（保存しません）">中止</button>
+        </div>
+      </div>
     </div>
     <div class="transport">
       <div class="tp-left">

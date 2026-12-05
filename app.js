@@ -2062,8 +2062,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 21:18:53'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209m'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 21:48:29'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -4830,6 +4830,15 @@
     $('#renderBtn').disabled = busy || !offlineOk;
     document.body.classList.toggle('export-busy', busy);
   }
+  // レンダリング中の知らせ（動画ビューの上）：画面にフィット中は上のバーが見えないので、進み具合をここにも出す（録画では出さない）
+  function renderVeil(on, ratio = 0, text = '') {
+    $('#renderVeil').classList.toggle('on', !!on);
+    if (!on) return;
+    const r = clamp(ratio, 0, 1);
+    $('#renderVeilBar').style.width = (r * 100).toFixed(1) + '%';
+    $('#renderVeilPct').textContent = Math.floor(r * 100) + '%';
+    $('#renderVeilText').textContent = text;
+  }
   // 結果のパネル（保存したファイル・確認用の再生）を閉じる
   function clearExportResult() {
     const box = $('#exportResult');
@@ -4873,10 +4882,12 @@
     $('#subtitleBtn').disabled = true;
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '字幕エディタに渡すため、編集結果を書き出しています…';
+    renderVeil(true, 0, '字幕エディタに渡すため、編集結果を書き出しています…');
     try {
       const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = '字幕エディタに渡す動画を作っています… ' + text;
+        renderVeil(true, ratio, '字幕エディタに渡す動画を作っています… ' + text);
       }, controller.signal);
       return new File([res.blob], `MotionCheckVideo_${frameStamp()}.mp4`, { type: 'video/mp4' });
     } catch (e) {
@@ -4888,6 +4899,7 @@
       setExportBusy(false);
       $('#subtitleBtn').disabled = false;
       $('#exportProgress').classList.add('hidden');
+      renderVeil(false);
     }
   }
 
@@ -4937,10 +4949,12 @@
     setExportBusy(true);
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '準備中…';
+    renderVeil(true, 0, '準備中…');
     try {
       const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = text;
+        renderVeil(true, ratio, text);
       }, controller.signal);
       showExportResult(res.blob, target, [
         `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
@@ -4953,6 +4967,7 @@
       state.exporting = null;
       setExportBusy(false);
       $('#exportProgress').classList.add('hidden');
+      renderVeil(false);
     }
   }
   // 書き出しが終わったら、選んでおいた保存先にそのまま保存する
@@ -6014,6 +6029,7 @@
     $('#exportNoteOffline').textContent += '　※ このブラウザは未対応です。';
   }
   $('#exportCancel').addEventListener('click', cancelExport);
+  $('#renderVeilCancel').addEventListener('click', cancelExport);
   $('#exportFinish').addEventListener('click', finishExport);
   let lastFf = { sh: '', bat: '', files: [] };
   $('#ffmpegBtn').addEventListener('click', () => {
