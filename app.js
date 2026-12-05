@@ -1463,6 +1463,8 @@
    *   アドレスの最後に ?prime を付けると、ほかのブラウザでも同じ動きをする（テスト用）
    */
   const PRIME = IS_IOS || /[?&]prime\b/.test(location.search);
+  // 再生が、いま使っている動画か（ソース表示：選んでいるクリップ。全体表示：各トラックが映している動画と、小窓の元動画）
+  const usedByPlayback = (v) => (state.mode === 'source' ? v === activeVideo : tracks.some((tr) => tr.video === v) || !!(pipClip && pipClip.pipVideo === v));
   function primeVideo(v) {
     if (!PRIME || !v || v.isSeq || v._primed || v._priming || !v.paused || !v.src) return;
     if (state.playing || state.pendingPlay || state.exporting) return; // 再生・書き出しの最中は触らない（再生すれば、それで下準備になる）
@@ -1474,22 +1476,47 @@
     v.muted = true;
     let p;
     try { p = v.play(); } catch (e) { p = Promise.reject(e); }
-    const finish = (ok) => {
+    let ended = false;
+    // 片づけ：動画を止めて、消音を元に戻し、頼まれていた位置へ戻す。
+    //   keep（再生が、この動画をもう使っている）：止めず、位置も動かさない（再生の側が、位置を決める）。消音だけ元に戻す
+    //   moved でなければ、位置は動いていないので、シークしない
+    const end = (keep, moved) => {
+      ended = true;
       v._priming = false;
-      if (ok) { v._primed = true; diag.primes++; }
+      v._primeCancel = null;
       const c = v._clip;
-      const restoreMute = () => { if (c && c.video === v) applyElMute(c); else v.muted = wasMuted; };
-      // その間に再生が始まっていたら、そのまま（再生の側が、位置と音を決める）
-      if (state.playing || state.pendingPlay) { restoreMute(); return; }
-      v.pause();
-      restoreMute();
+      if (!keep) v.pause();
+      if (c && c.video === v) applyElMute(c); else v.muted = wasMuted;
+      if (keep || !moved) return;
       // 再生した分だけ位置が進んでいるので、頼まれていた位置へ戻す（その間にフレーム送りされていたら、その位置へ）
       const t = v._seekTarget != null ? v._seekTarget : want;
       v._seekTarget = t;
       v._seekIssued = t;
       setVideoTime(v, t);
     };
-    Promise.resolve(p).then(() => finish(true), () => finish(false));
+    // 再生を始めるので、こちらから下準備をやめる（cancelPrimes）。断られたわけではないので、試した回数には数えない
+    v._primeCancel = () => {
+      v._primeTries--;
+      end(false, v._seekTarget != null || v.currentTime !== want);
+    };
+    const settle = (ok) => {
+      if (ok && !v._primed) { v._primed = true; diag.primes++; } // やめた後に「再生できた」と分かったときも、下準備は済み
+      if (ended) return;
+      // その間に再生が始まっていて、この動画を使っていたら、そのまま。使っていない動画（別のクリップなど）は、止めて元に戻す
+      end(state.playing && usedByPlayback(v), true);
+    };
+    Promise.resolve(p).then(() => settle(true), () => settle(false));
+  }
+  // 進行中の下準備を、全部やめる（再生を始める直前に呼ぶ）。
+  //   画面を押すと、まず primeAll が下準備を始める。その動画は「動いている」ので、そのままでは、
+  //   再生ボタンが「停止」として働く・消音のまま再生が始まる・使わない動画が裏で動き続ける。
+  //   止めて消音を元に戻してから、ふつうに再生を始める（再生すれば、それで下準備になる）
+  function cancelPrimes() {
+    if (!PRIME) return;
+    for (const c of allClips()) {
+      if (c.video._primeCancel) c.video._primeCancel();
+      if (c.pipVideo && c.pipVideo._primeCancel) c.pipVideo._primeCancel();
+    }
   }
   function primeAll() {
     if (!PRIME) return;
@@ -1610,6 +1637,7 @@
 
   function play() {
     if (state.exporting && !state.exporting.running) return;
+    cancelPrimes();
     for (const c of allClips()) if (c.denied) { c.denied = false; applyElMute(c); }
     if (silentFallback && allClips().length !== silentClipCount) resetSilent();
     leadPauseRun = 0;
@@ -1660,7 +1688,8 @@
     syncPlayBtn();
   }
   // 実際に動いている動画があるか（状態とずれていても、ボタンで止められるように）
-  const anyVideoPlaying = () => allClips().some((c) => !c.video.paused && !c.video.ended);
+  //   下準備で一瞬だけ動かしている動画は、数えない（数えると、再生ボタンの最初の 1 回が「停止」になって、再生が始まらない）
+  const anyVideoPlaying = () => allClips().some((c) => !c.video.paused && !c.video.ended && !c.video._priming);
   const isPlayingNow = () => state.playing || !!state.pendingPlay || anyVideoPlaying();
   // 再生ボタン：再生中（開始待ちも含む）は停止ボタンにする
   function syncPlayBtn() {
@@ -2054,7 +2083,7 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1209j'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   const BUILD_DATE = '2026-12-05 19:51:28'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }

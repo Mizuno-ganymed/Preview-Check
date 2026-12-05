@@ -433,6 +433,8 @@ PNG の連番（アルファチャンネル付きも可）を、動画と同じ�
 - `favicon.svg` — アイコン
 - `_headers` — 公開サイト（Cloudflare）のレスポンスヘッダー
 - `wrangler.jsonc`・`.assetsignore` — Cloudflare Workers での公開の設定（公開するファイルと、しないファイル）
+- `tests/` — 動作の確認（Playwright を使う node のスクリプト。結果を 1 行ずつ OK / NG で出す。公開サイトには載せない）
+  - `prime-play.js` — 動画の下準備（iPhone・iPad、または `?prime`）の最中に再生を押しても、最初の 1 回で再生が始まること。`node tests/prime-play.js`（動画のフォルダを渡さないときは、ffmpeg で短い動画を作る）
 - `LICENSE` — ライセンス（MIT）
 - `vendor/` — 使用しているライブラリ
   - `mp4box.all.min.js` — [mp4box.js](https://github.com/gpac/mp4box.js) 0.5.2（BSD-3-Clause、`vendor/LICENSE.mp4box`）：MP4 / MOV の読み込み
