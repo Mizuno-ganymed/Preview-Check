@@ -59,6 +59,34 @@
 </div>
 
 <main class="layout">
+  <!-- 上: ソースのタイムライン（上のバーのすぐ下。スマホ用の画面では、これまでどおりクリップ一覧の下） -->
+  <section class="timelines tl-src" id="tlSrcSec">
+    <div class="tl-block">
+      <div class="tl-head">
+        <button type="button" class="tl-open" id="srcTlOpen" aria-expanded="true" aria-controls="srcTlBody" title="全体表示のときは、この行だけになります。クリックすると、ソース表示に切り替わり、ソースのタイムラインが開きます"><span class="tl-chev" aria-hidden="true"></span><span class="tl-title">ソース</span>
+        <span class="muted" id="srcTlInfo">クリップ未選択</span></button>
+        <span class="tl-legend">
+          <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
+          <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
+          <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
+        </span>
+      </div>
+      <div class="tl-fold" id="srcTlBody"><div class="tl-fold-in">
+      <div class="src-tl" id="srcTl">
+        <div class="speed-lane" id="speedLane"></div>
+        <div class="strip" id="strip">
+          <div class="filmstrip" id="filmstrip"></div>
+          <div class="shade left" id="shadeL"></div>
+          <div class="shade right" id="shadeR"></div>
+        </div>
+        <div class="handle in" id="handleIn" title="イン点（ドラッグ）"></div>
+        <div class="handle out" id="handleOut" title="アウト点（ドラッグ）"></div>
+        <div id="keyLayer"></div>
+        <div class="playhead" id="srcPlayhead"></div>
+      </div>
+      </div></div>
+    </div>
+  </section>
   <!-- 左: クリップ一覧 -->
   <aside class="panel clips-panel">
     <div class="panel-title">
@@ -365,35 +393,12 @@
     </div>
   </aside>
 
-  <!-- 下: タイムライン -->
-  <section class="timelines">
+  <!-- 下: 全体タイムライン（ソース表示のときは、見出しの行だけに畳む。全体表示のときは、上のソースのタイムラインを畳む。スマホ用の画面では畳まない） -->
+  <section class="timelines tl-prog folded" id="tlProgSec">
     <div class="tl-block">
       <div class="tl-head">
-        <span class="tl-title">ソース</span>
-        <span class="muted" id="srcTlInfo">クリップ未選択</span>
-        <span class="tl-legend">
-          <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
-          <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
-          <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
-        </span>
-      </div>
-      <div class="src-tl" id="srcTl">
-        <div class="speed-lane" id="speedLane"></div>
-        <div class="strip" id="strip">
-          <div class="filmstrip" id="filmstrip"></div>
-          <div class="shade left" id="shadeL"></div>
-          <div class="shade right" id="shadeR"></div>
-        </div>
-        <div class="handle in" id="handleIn" title="イン点（ドラッグ）"></div>
-        <div class="handle out" id="handleOut" title="アウト点（ドラッグ）"></div>
-        <div id="keyLayer"></div>
-        <div class="playhead" id="srcPlayhead"></div>
-      </div>
-    </div>
-    <div class="tl-block">
-      <div class="tl-head">
-        <span class="tl-title">全体</span>
-        <span class="muted" id="progTlInfo"></span>
+        <button type="button" class="tl-open" id="progTlOpen" aria-expanded="false" aria-controls="progTlBody" title="ソース表示のときは、この行だけになります。クリックすると、全体表示に切り替わり、全体タイムラインが開きます"><span class="tl-chev" aria-hidden="true"></span><span class="tl-title">全体</span>
+        <span class="muted" id="progTlInfo"></span></button>
         <span class="seg-toggle tool-toggle" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">フレーム</button><button data-unit="sec">秒</button></span>
         <span class="tl-legend">
           <span class="sk-on">クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
@@ -401,6 +406,7 @@
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>スライドのキー
         </span>
       </div>
+      <div class="tl-fold" id="progTlBody"><div class="tl-fold-in">
       <div class="prog-wrap">
         <div class="lane-heads" id="laneHeads"></div>
         <div class="prog-tl" id="progTl">
@@ -409,6 +415,7 @@
           <div class="playhead" id="progPlayhead"></div>
         </div>
       </div>
+      </div></div>
     </div>
   </section>
   <!-- スマホ・タブレット用：ふだんは隠している設定（右のパネル）を開く -->

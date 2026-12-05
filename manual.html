@@ -161,7 +161,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1209d の画面で説明しています</span>
+    <span class="ver">版 1209h の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -230,8 +230,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 <section id="screen">
   <h2><span class="no">2</span>画面の見かた</h2>
   <figure>
-    <img src="manual-img/overview.webp" width="1360" height="900" alt="MotionCheck Video の画面全体。8 つの部分に番号を付けてある">
-    <figcaption>パソコン用の画面（動画を 2 本読み込み、全体表示にしたところ）</figcaption>
+    <img src="manual-img/overview.webp" width="1360" height="900" alt="MotionCheck Video の画面全体。8 つの部分に番号を付けてある。上のバーのすぐ下に、畳まれたソースのタイムラインの行、画面の下に全体タイムラインがある">
+    <figcaption>パソコン用の画面（動画を 2 本読み込み、全体表示にしたところ。全体表示なので、<span class="n">7</span> は見出しの行だけに畳まれています）</figcaption>
   </figure>
   <dl class="legend">
     <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。書き出しの進み具合と結果もここに出ます。</dd>
@@ -240,8 +240,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。全体表示では、ここに見えている絵がそのまま書き出されます。</dd>
     <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、<span class="ui">構図ガイド</span>、再生・フレーム送り、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
     <dt><span class="n">6</span></dt><dd><b>右のパネル</b><span class="ui">プロパティ</span>（選んだクリップや道具の設定）、<span class="ui">構図ガイド</span>、<span class="ui">実験機能</span> の 3 つのタブです。</dd>
-    <dt><span class="n">7</span></dt><dd><b>ソースのタイムライン</b>選んだクリップの元の動画です。黄色い IN / OUT のつまみで、頭とお尻を切ります。</dd>
-    <dt><span class="n">8</span></dt><dd><b>全体タイムライン</b>完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。</dd>
+    <dt><span class="n">7</span></dt><dd><b>ソースのタイムライン</b>上のバーのすぐ下にあります。選んだクリップの元の動画で、黄色い IN / OUT のつまみで、頭とお尻を切ります。ソース表示のときに開き、全体表示の間は「ソース …」の見出しの行だけに畳まれます。</dd>
+    <dt><span class="n">8</span></dt><dd><b>全体タイムライン</b>画面の下にあります。完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。全体表示のときに開き、ソース表示の間は「全体 …」の見出しの行だけに畳まれます。</dd>
   </dl>
   <p class="note">ボタンの上にマウスを置くと、そのボタンの説明が出ます。迷ったら、まずマウスを乗せてみてください。</p>
 </section>
@@ -320,6 +320,12 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>ソース</b>：選んだクリップの、元の動画を見ます。頭とお尻を切る位置を決めるときに使います。</li>
     <li><b>全体</b>：クリップをつなぎ、伸び縮みや重ね合わせも入れた完成形を見ます。</li>
   </ul>
+  <p>タイムラインも、表示に合わせて入れ替わります。</p>
+  <ul>
+    <li><b>ソース表示のとき</b>：画面の上にソースのタイムラインが開き、下の全体タイムラインは「全体　A 2 / B 0 / C 0 クリップ｜合計 … フレーム」の行だけになります。</li>
+    <li><b>全体表示のとき</b>：画面の下に全体タイムライン（A・B・C）が開き、上は「ソース　ファイル名 …」の行だけになります。</li>
+  </ul>
+  <p>畳まれている行を押しても、その表示に切り替わって、タイムラインが開きます。全体タイムラインのクリップやトラックの設定をさわるときは、先に全体表示にしてください。（スマホ用の画面では、タイムラインは畳まれません）</p>
 
   <h3>再生と移動</h3>
   <div class="tbl"><table class="keys">
@@ -356,7 +362,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3>頭とお尻を切る（イン点・アウト点）</h3>
   <figure>
-    <img src="manual-img/source.webp" width="1344" height="606" alt="ソース表示。タイムラインの IN と OUT のつまみ、In と Out のボタンに印を付けてある">
+    <img src="manual-img/source.webp" width="1360" height="816" alt="ソース表示。画面の上のソースのタイムラインにある IN と OUT のつまみ、動画ビューの下の In と Out のボタンに印を付けてある">
     <figcaption>ソース表示。<span class="n">A</span> IN のつまみ　<span class="n">B</span> OUT のつまみ　<span class="n">C</span> In ボタン　<span class="n">D</span> Out ボタン。使わない部分は暗くなります</figcaption>
   </figure>
   <p>やり方は 3 つあります。どれでも同じ結果になります。</p>
@@ -393,8 +399,9 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </div>
 
   <h3>全体タイムラインで直接さわる</h3>
+  <p>全体タイムラインは、全体表示のときに開きます（ソース表示のときは、画面の下の「全体 …」の行を押します）。</p>
   <figure>
-    <img src="manual-img/progtl.webp" width="1344" height="252" alt="全体タイムライン。1 本目のクリップの終わりに静止、2 本目のクリップは 2 倍に伸ばしてある">
+    <img src="manual-img/progtl.webp" width="1344" height="264" alt="全体タイムライン。1 本目のクリップの終わりに静止、2 本目のクリップは 2 倍に伸ばしてある">
     <figcaption>1 本目の終わりに「静止 12 フレーム」（斜線）、2 本目は「2倍」（青＝引き伸ばし）にしたところ</figcaption>
   </figure>
   <ul>
@@ -469,7 +476,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">8</span>スライド（位置・スケール・回転）</h2>
   <p>クリップの映像を、動かす・拡大縮小する・回すことができます。キーを打てば、パンや T.U.／T.B. のような動きも付けられます。全体表示で使います。</p>
   <figure>
-    <img src="manual-img/slide.webp" width="1110" height="483" alt="スライドをオンにした画面。動画ビューの中央に、矢印と輪でできたマニピュレータが出ている">
+    <img src="manual-img/slide.webp" width="1110" height="549" alt="スライドをオンにした画面。動画ビューの中央に、矢印と輪でできたマニピュレータが出ている">
     <figcaption>✥ スライドをオンにすると、動画ビューにマニピュレータ（操作用の印）が出ます。書き出した動画には入りません</figcaption>
   </figure>
   <h3>画面で直接動かす</h3>
@@ -517,7 +524,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3>鉛筆で書き込む</h3>
   <figure>
-    <img src="manual-img/pencil.webp" width="1110" height="483" alt="鉛筆をオンにして、動画ビューに赤い丸と矢印を書き込んだ画面。右のパネルに鉛筆のメニューが出ている">
+    <img src="manual-img/pencil.webp" width="1110" height="549" alt="鉛筆をオンにして、動画ビューに赤い丸と矢印を書き込んだ画面。右のパネルに鉛筆のメニューが出ている">
     <figcaption>鉛筆をオンにすると、右のパネルに道具・色・太さのメニューが出ます</figcaption>
   </figure>
   <ul>
@@ -533,7 +540,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3>構図ガイド</h3>
   <figure>
-    <img src="manual-img/guides.webp" width="1110" height="483" alt="三分割と黄金螺旋のガイドを動画ビューに重ねた画面。右のパネルは構図ガイドのタブ">
+    <img src="manual-img/guides.webp" width="1110" height="549" alt="三分割と黄金螺旋のガイドを動画ビューに重ねた画面。右のパネルは構図ガイドのタブ">
     <figcaption>三分割と黄金螺旋を出したところ</figcaption>
   </figure>
   <ul>
@@ -774,6 +781,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt>開いたら「このブラウザでは … が使えません」と出た</dt>
     <dd>そのブラウザでは、書かれている機能が使えません。すべての機能を使うには、パソコンの Chrome または Edge（最新版）で開いてください。</dd>
 
+     <dt>全体タイムライン（またはソースのタイムライン）が見えない</dt>
+    <dd>いま見ていないほうのタイムラインは、見出しの行だけに畳まれます。画面の下の「全体 …」の行（または、上のバーのすぐ下の「ソース …」の行）を押すと、その表示に切り替わって開きます。<kbd>m</kbd> でも切り替えられます。</dd>
     <dt>動画が読み込めない・絵が出ない</dt>
     <dd>そのブラウザで再生できない形式の動画かもしれません。MP4（H.264）に変換すると、ほとんどの環境で読み込めます。連番は PNG だけに対応しています。</dd>
 
@@ -819,7 +828,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1209d）　© 2026 ガニュメート Inc.</p>
+    <p>MotionCheck Video 説明書（版 1209h）　© 2026 ガニュメート Inc.</p>
   </footer>
 </section>
 </main>

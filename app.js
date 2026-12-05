@@ -1581,6 +1581,7 @@
     state.mode = mode;
     $('#modeSource').classList.toggle('active', mode === 'source');
     $('#modeProgram').classList.toggle('active', mode === 'program');
+    syncTlFold();
     if (mode === 'program') seekProgram(state.progT);
     else {
       const c = selectedClip();
@@ -1588,6 +1589,23 @@
       pauseAllExcept(activeVideo);
     }
     renderAllTimes();
+  }
+
+  // いま見ていないほうのタイムラインを、見出しの行だけに畳む（ソース表示＝全体タイムライン、全体表示＝ソースのタイムライン）。
+  // 畳むのはパソコン用の画面だけ（スマホ用の画面では、style.css が畳まない）
+  function syncTlFold() {
+    const src = state.mode !== 'program', pc = !document.body.classList.contains('mobile');
+    $('#tlSrcSec').classList.toggle('folded', !src);
+    $('#tlProgSec').classList.toggle('folded', src);
+    $('#srcTlOpen').setAttribute('aria-expanded', String(src || !pc));
+    $('#progTlOpen').setAttribute('aria-expanded', String(!src || !pc));
+  }
+  // 畳まれている行（どこでも）を押すと、その表示に切り替わって開く
+  for (const [sec, mode] of [['#tlSrcSec', 'source'], ['#tlProgSec', 'program']]) {
+    $(sec).addEventListener('click', () => {
+      if (document.body.classList.contains('mobile') || !$(sec).classList.contains('folded')) return;
+      setMode(mode);
+    });
   }
 
   function play() {
@@ -2036,8 +2054,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 18:29:19'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209h'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 19:36:26'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -5898,6 +5916,7 @@
     $('#uiMode').value = pref;
     if (document.body.classList.contains('mobile') === mobile) return;
     document.body.classList.toggle('mobile', mobile);
+    syncTlFold();
     placeToolMenus();
     if (mobile) {
       // 隠す道具は終了しておく
