@@ -106,6 +106,21 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     return true;
   }
+  // confirm() の代わり：続けるかどうかを聞く（OK のボタンを押したら true）
+  function askDialog(msg, okLabel, cancelLabel = 'やめる') {
+    return new Promise((resolve) => {
+      const okBtn = el('button', { class: 'btn primary', type: 'button' }, okLabel);
+      const ngBtn = el('button', { class: 'btn', type: 'button' }, cancelLabel);
+      const d = el('dialog', { class: 'ask-dialog' },
+        el('p', { class: 'msg', style: 'white-space:pre-wrap;margin:0 0 14px' }, msg),
+        el('div', { class: 'dlg-actions' }, okBtn, ngBtn));
+      document.body.append(d);
+      okBtn.onclick = () => d.close('ok');
+      ngBtn.onclick = () => d.close('');
+      d.addEventListener('close', () => { d.remove(); resolve(d.returnValue === 'ok'); });
+      d.showModal();
+    });
+  }
   // alert() の代わり（公開ページでは alert が表示されないため）
   function showMessage(msg) {
     let d = $('#msgDialog');
@@ -155,10 +170,17 @@
     exporting: null,
   };
 
+  // 録画設定（環境設定の「録画設定」タブ）。このブラウザに覚えておく
+  const REC_PREFS_KEY = 'checkEditor.recPrefs';
+  const RES_PRESETS = ['auto', '1920x1080', '1280x720', '3840x2160', '1080x1920', '1080x1080', '1080x1350', 'custom'];
+  const recPrefs = (() => {
+    try { const v = JSON.parse(localStorage.getItem(REC_PREFS_KEY) || 'null'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+  })();
   const settings = {
-    res: 'auto', customW: 1920, customH: 1080,
-    fit: 'contain', fps: 30,
-    noAudio: false,            // 完成動画から音声をすべて削除
+    res: RES_PRESETS.includes(recPrefs.res) ? recPrefs.res : 'auto',
+    customW: recPrefs.customW >= 16 ? Math.round(recPrefs.customW) : 1920, customH: recPrefs.customH >= 16 ? Math.round(recPrefs.customH) : 1080,
+    fit: recPrefs.fit === 'cover' ? 'cover' : 'contain', fps: [24, 30, 60].includes(recPrefs.fps) ? recPrefs.fps : 30,
+    noAudio: recPrefs.noAudio === true, // 完成動画から音声をすべて削除
     badge: true,               // クリップ尺の倍率を表示（最初は右上）
     frameNo: true,             // クリップのフレーム番号を表示（最初は左下）
     // 重ねて表示を置く隅（'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下）。環境設定の「重ねて表示」で選び、このブラウザに覚えておく
@@ -1388,7 +1410,7 @@
   function audioBadge(c) {
     const st = c.hasAudio === false ? 'none' : (c.muted || settings.noAudio) ? 'off' : 'on';
     const title = st === 'none' ? 'この動画には音声が入っていません'
-      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '「書き出し」タブで完成動画の音声offが設定されています')
+      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '環境設定の「録画設定」で完成動画の音声offが設定されています')
       : '音声が入ります';
     return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
   }
@@ -1543,7 +1565,7 @@
     for (const c of allClips()) if (c.video !== v && !c.video.paused) c.video.pause();
   }
 
-  // 「チェック動画を録画」中か（録画中は再生・スクラブの操作がそのまま録画される）
+  // 「チェック動画の録画」中か（録画中は再生・スクラブの操作がそのまま録画される）
   function liveRec() { return !!(state.exporting && !state.exporting.offline); }
   function blockedWhileRec() {
     if (!liveRec()) return false;
@@ -2014,8 +2036,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1208k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 15:52:00'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 16:46:02'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -3162,7 +3184,7 @@
       el('div', { class: 'row' },
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップ：音声off'); refreshAll(); } }, '全クリップ音声off'),
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
-      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '「書き出し」タブで完成動画の音声offが設定されています。') : null,
+      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '環境設定の「録画設定」で完成動画の音声offが設定されています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
     ));
   }
@@ -4256,19 +4278,11 @@
     return list.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
   }
 
-  function exportMethod() {
-    const sel = $('#exportMethod');
-    return sel ? sel.value : 'realtime';
-  }
-  function syncExportMethodUI() {
-    const offline = exportMethod() === 'offline';
-    $('#exportNoteOffline').hidden = !offline;
-    $('#exportNoteRealtime').hidden = offline;
-    $('#realtimeOptions').hidden = offline;
-  }
   // フレーム落ちしない書き出し（webcodecs-export.js）
   // ====================================================================
-  // 書き出しの保存先（「書き出し開始」を押したときに先に聞き、終わったらそのまま保存する）
+  // 書き出しの保存先（ボタンを押したときに決め、終わったらそのまま保存する）
+  //   環境設定の「録画設定」で保存先のフォルダを選んであるとき：聞かずに、そのフォルダへ保存する（ファイル名は自動）
+  //   選んでいないとき（毎回聞く）：
   //   1) 保存ダイアログ（Chrome / Edge でこのページを直接開いたとき）
   //   2) デスクトップアプリとしてインストールしたとき：保存先のパスを入れる画面（ファイルに直接書く）
   //   3) それ以外（claude.ai の公開ページなど）：保存先を先に選べないので、終わったら保存の確認を出す
@@ -4280,20 +4294,119 @@
     if (window.showSaveFilePicker && window.self === window.top) return 'picker'; // 枠の中（公開ページ）では使えない
     return 'download';
   }
-  function syncSaveNote() {
-    const m = saveMode();
-    $('#saveTargetNote').textContent = m === 'download'
-      ? (hosted
-        ? 'このページでは保存先を先に選べないため、書き出しが終わると保存の確認が出て、ブラウザの保存先（通常は「ダウンロード」フォルダ）に保存されます。毎回保存先を選びたいときは、ブラウザの設定で「ダウンロード前に各ファイルの保存場所を確認する」をオンにするか、このツールを Claude デスクトップアプリにインストールしてください。'
-        : '書き出しが終わると、ブラウザの保存先（通常は「ダウンロード」フォルダ）に保存されます。')
-      : '「書き出し開始」を押すと保存先を聞き、書き出しが終わったらそのまま保存します。';
+  /*
+   * 保存先のフォルダ（録画用 'rec'・レンダリング用 'render'）
+   *   Chrome / Edge：選んだフォルダ（FileSystemDirectoryHandle）を IndexedDB に覚えておく。
+   *     ブラウザを開き直したあとの最初の 1 回は、書き込みの許可を聞かれる（ボタンを押したときに聞く）
+   *   デスクトップアプリ：フォルダのパス（文字）を覚えておく
+   *   保存先を選べない環境（Safari・Firefox・公開ページ）：ブラウザの保存先に保存する
+   */
+  const saveDirs = { rec: null, render: null }; // { handle } または { path }。null は「毎回聞く」
+  const SAVE_DIR_PATH_KEY = 'checkEditor.saveDirPath.';
+  function kvStore(mode) {
+    return new Promise((resolve, reject) => {
+      const r = indexedDB.open('motioncheck', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => resolve(r.result.transaction('kv', mode).objectStore('kv'));
+      r.onerror = () => reject(r.error);
+    });
+  }
+  const kvDone = (q) => new Promise((resolve, reject) => { q.onsuccess = () => resolve(q.result); q.onerror = () => reject(q.error); });
+  async function kvGet(k) { return kvDone((await kvStore('readonly')).get(k)); }
+  async function kvSet(k, v) { const st = await kvStore('readwrite'); return kvDone(v == null ? st.delete(k) : st.put(v, k)); }
+  const canPickDir = () => saveMode() === 'picker' && !!window.showDirectoryPicker;
+  function syncSaveDirUI() {
+    const mode = saveMode();
+    for (const key of ['rec', 'render']) {
+      const box = $(`[data-save-dir="${key}"]`), note = $(`[data-save-note="${key}"]`);
+      const d = saveDirs[key];
+      const label = box.querySelector('.sd-label'), path = box.querySelector('.sd-path');
+      label.hidden = mode === 'path';
+      path.hidden = mode !== 'path';
+      box.querySelector('.sd-pick').hidden = !canPickDir();
+      box.querySelector('.sd-clear').hidden = !d || mode === 'download';
+      if (mode === 'path') { if (document.activeElement !== path) path.value = d && d.path ? d.path : ''; }
+      label.textContent = mode === 'download' ? 'ブラウザの保存先（通常は「ダウンロード」フォルダ）'
+        : d && d.handle ? `フォルダ「${d.handle.name}」` : '毎回聞く';
+      note.classList.remove('ng');
+      note.textContent = mode === 'download'
+        ? (hosted
+          ? 'このページでは保存先を選べないため、終わると保存の確認が出て、ブラウザの保存先に保存されます。保存先を選んでおくには、公開サイトか index.html を Chrome / Edge で開いてお使いください。'
+          : 'このブラウザでは保存先を選べないため、終わるとブラウザの保存先に保存されます。保存先を選んでおくには、パソコンの Chrome / Edge でお使いください。')
+        : d
+          ? 'ボタンを押すと、保存先を聞かずに、このフォルダへそのまま保存します（ファイル名は自動で付きます）。' + (d.handle ? 'ブラウザを開き直したあとの最初の 1 回は、フォルダへの保存を許可するか聞かれます。' : '')
+          : mode === 'path'
+            ? 'フォルダのパスを入れておくと、保存先を聞かずに、そのフォルダへ保存します。空欄のときは、ボタンを押すたびに保存先を聞きます。'
+            : 'ボタンを押すたびに、保存する場所とファイル名を聞きます。フォルダを選んでおくと、聞かずにそのフォルダへ保存します。';
+    }
+  }
+  async function loadSaveDirs() {
+    for (const key of ['rec', 'render']) {
+      if (desktop && desktop.fs) {
+        let p = '';
+        try { p = localStorage.getItem(SAVE_DIR_PATH_KEY + key) || ''; } catch { /* 覚えられない環境 */ }
+        saveDirs[key] = p ? { path: p } : null;
+      } else if (canPickDir()) {
+        try { const h = await kvGet('saveDir.' + key); saveDirs[key] = h && h.kind === 'directory' ? { handle: h } : null; } catch { /* 覚えられない環境 */ }
+      }
+    }
+    syncSaveDirUI();
+  }
+  // 選んである保存先のフォルダに保存する準備（使えないときは null → 保存先を聞く）
+  async function defaultDirTarget(key, name) {
+    const d = saveDirs[key];
+    if (!d) return null;
+    try {
+      if (d.handle && canPickDir()) {
+        let p = await d.handle.queryPermission({ mode: 'readwrite' });
+        if (p !== 'granted') p = await d.handle.requestPermission({ mode: 'readwrite' });
+        if (p !== 'granted') { toast('フォルダへの保存が許可されなかったので、保存先を聞きます'); return null; }
+        return { kind: 'dir', dir: d.handle, name, label: `${d.handle.name} / ${name}` };
+      }
+      if (d.path && desktop && desktop.fs) {
+        const folder = await expandHome(d.path);
+        if (!(await desktop.fs.exists(folder))) { toast('保存先のフォルダが見つからないので、保存先を聞きます'); return null; }
+        const full = joinPath(folder, name);
+        return { kind: 'path', path: full, name, label: full };
+      }
+    } catch (e) { console.error(e); toast('保存先のフォルダを使えなかったので、保存先を聞きます'); }
+    return null;
+  }
+  for (const key of ['rec', 'render']) {
+    const box = $(`[data-save-dir="${key}"]`);
+    box.querySelector('.sd-pick').addEventListener('click', async () => {
+      let h;
+      try { h = await window.showDirectoryPicker({ id: 'motioncheck-' + key, mode: 'readwrite', startIn: 'videos' }); }
+      catch (e) { if (!(e && e.name === 'AbortError')) showMessage('フォルダを選べませんでした: ' + ((e && e.message) || e)); return; }
+      saveDirs[key] = { handle: h };
+      try { await kvSet('saveDir.' + key, h); } catch { toast('保存先を覚えられませんでした（このページを開いている間だけ使えます）'); }
+      syncSaveDirUI();
+    });
+    box.querySelector('.sd-clear').addEventListener('click', async () => {
+      saveDirs[key] = null;
+      try { if (desktop && desktop.fs) localStorage.removeItem(SAVE_DIR_PATH_KEY + key); else await kvSet('saveDir.' + key, null); } catch { /* 覚えられない環境 */ }
+      syncSaveDirUI();
+    });
+    box.querySelector('.sd-path').addEventListener('change', async (e) => {
+      const p = e.target.value.trim(), note = $(`[data-save-note="${key}"]`);
+      if (p) {
+        try {
+          if (!(await desktop.fs.exists(await expandHome(p)))) { note.textContent = 'このフォルダが見つかりません: ' + p; note.classList.add('ng'); return; }
+        } catch (err) { showPermissionHelp(err); note.textContent = explainDesktopError(err); note.classList.add('ng'); return; }
+      }
+      saveDirs[key] = p ? { path: p } : null;
+      try { if (p) localStorage.setItem(SAVE_DIR_PATH_KEY + key, p); else localStorage.removeItem(SAVE_DIR_PATH_KEY + key); } catch { /* 覚えられない環境 */ }
+      syncSaveDirUI();
+    });
   }
   const SAVE_TYPES = {
     mp4: { description: 'MP4 動画', mime: 'video/mp4', startIn: 'videos' },
     webm: { description: 'WebM 動画', mime: 'video/webm', startIn: 'videos' },
     png: { description: 'PNG 画像', mime: 'image/png', startIn: 'pictures' },
   };
-  async function chooseSaveTarget(ext, name = exportName(ext)) {
+  // dirKey（'rec' / 'render'）を渡すと、環境設定で選んである保存先のフォルダを先に使う
+  async function chooseSaveTarget(ext, name = exportName(ext), dirKey = '') {
+    if (dirKey) { const t = await defaultDirTarget(dirKey, name); if (t) return t; }
     const ty = SAVE_TYPES[ext] || SAVE_TYPES.mp4;
     if (window.showSaveFilePicker && !(desktop && desktop.fs)) {
       try {
@@ -4358,6 +4471,12 @@
   }
   // 書き出した動画を、選んでおいた保存先に保存する
   async function saveToTarget(target, blob) {
+    if (target.kind === 'dir') { // 選んである保存先のフォルダ：保存するときにファイルを作る（中止したときに、空のファイルを残さない）
+      const w = await (await target.dir.getFileHandle(target.name, { create: true })).createWritable();
+      await w.write(blob);
+      await w.close();
+      return true;
+    }
     if (target.kind === 'handle') {
       const w = await target.handle.createWritable();
       await w.write(blob);
@@ -4678,7 +4797,23 @@
     addFiles([file]);
     toast(`字幕入りの動画「${file.name}」をクリップに追加しました`);
   }
-  // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は「書き出し」タブに出す）
+  // 録画・レンダリングの間：上の 2 つのボタンを押せなくして、出力の設定を変えられないようにする
+  const offlineOk = !!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported());
+  function setExportBusy(busy) {
+    $('#recBtn').disabled = busy;
+    $('#renderBtn').disabled = busy || !offlineOk;
+    document.body.classList.toggle('export-busy', busy);
+  }
+  // 結果のパネル（保存したファイル・確認用の再生）を閉じる
+  function clearExportResult() {
+    const box = $('#exportResult');
+    const v = box.querySelector('video');
+    if (v && v.src.startsWith('blob:')) { v.pause(); URL.revokeObjectURL(v.src); }
+    box.innerHTML = '';
+    $('#exportResultBox').hidden = true;
+  }
+  $('#exportResultClose').addEventListener('click', clearExportResult);
+  // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は、上のボタンの右に出す）
   async function renderProgramFile() {
     buildPieces();
     if (!anyPieces()) { toast('クリップがありません'); return null; }
@@ -4689,8 +4824,8 @@
     const controller = new AbortController();
     state.exporting = { offline: true, controller, running: false };
     $('#exportProgress').classList.remove('hidden');
-    $('#exportResult').innerHTML = '';
-    $('#exportBtn').disabled = true;
+    clearExportResult();
+    setExportBusy(true);
     $('#subtitleBtn').disabled = true;
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '字幕エディタに渡すため、編集結果を書き出しています…';
@@ -4706,7 +4841,7 @@
       return null;
     } finally {
       state.exporting = null;
-      $('#exportBtn').disabled = false;
+      setExportBusy(false);
       $('#subtitleBtn').disabled = false;
       $('#exportProgress').classList.add('hidden');
     }
@@ -4743,18 +4878,19 @@
   }
 
   async function startOfflineExport(target) {
+    if (state.exporting) return;
     buildPieces();
     if (!anyPieces()) { toast('クリップがありません'); return; }
-    if (!target) target = await chooseSaveTarget('mp4');
-    if (!target) return; // 保存先を選ばなかった
+    if (!target) target = await chooseSaveTarget('mp4', undefined, 'render');
+    if (!target || state.exporting) return; // 保存先を選ばなかった
     stop();
     applyOutputSize();
     const [W, H] = outputSize();
     const controller = new AbortController();
     state.exporting = { offline: true, controller, running: false };
     $('#exportProgress').classList.remove('hidden');
-    $('#exportResult').innerHTML = '';
-    $('#exportBtn').disabled = true;
+    clearExportResult();
+    setExportBusy(true);
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '準備中…';
     try {
@@ -4768,18 +4904,19 @@
       ]);
     } catch (e) {
       if (e && e.name === 'AbortError') toast('書き出しを中止しました');
-      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「チェック動画を録画」をお試しください。'); }
+      else { console.error(e); showMessage('書き出しに失敗しました: ' + ((e && e.message) || e) + '\n「チェック動画の録画」をお試しください。'); }
     } finally {
       state.exporting = null;
-      $('#exportBtn').disabled = false;
+      setExportBusy(false);
       $('#exportProgress').classList.add('hidden');
     }
   }
   // 書き出しが終わったら、選んでおいた保存先にそのまま保存する
   async function showExportResult(blob, target, notes = []) {
     const url = URL.createObjectURL(blob);
+    clearExportResult();
     const box = $('#exportResult');
-    box.innerHTML = '';
+    $('#exportResultBox').hidden = false;
     const status = el('p', { class: 'note' }, '保存しています…');
     const again = el('button', { class: 'btn block', onclick: () => download(blob, target.name) }, `⬇ ${target.name} を別に保存（${(blob.size / 1048576).toFixed(1)} MB）`);
     box.append(status, ...notes.map((n) => el('p', { class: 'note' }, n)), el('video', { src: url, controls: true }));
@@ -4810,7 +4947,7 @@
   }
 
   // ====================================================================
-  // マイク（「チェック動画を録画」でナレーションを入れる）
+  // マイク（「チェック動画の録画」でナレーションを入れる）
   // ====================================================================
   const mic = { stream: null, src: null, gain: null, analyser: null, buf: null, level: 0, testing: false };
   async function openMic() {
@@ -4857,6 +4994,25 @@
     if (n === 'NotFoundError') return 'マイクが見つかりません。';
     return 'マイクを使えませんでした: ' + ((e && e.message) || e);
   }
+  // 録画設定：はじめの値（最後まで再生したら自動で終了＝オフ／マイクの音声を録音する＝オン／書き出し中も音を鳴らす＝オフ）。
+  // 変えた値は、このブラウザに覚えておく
+  $('#recAutoStop').checked = recPrefs.autoStop === true;
+  $('#recMic').checked = recPrefs.mic !== false;
+  $('#micOptions').hidden = !$('#recMic').checked;
+  $('#exportMonitor').checked = recPrefs.monitor === true;
+  if (['4000000', '8000000', '16000000'].includes(String(recPrefs.bitrate))) $('#bitrate').value = String(recPrefs.bitrate);
+  if (recPrefs.micVol >= 0 && recPrefs.micVol <= 3) $('#micVol').value = recPrefs.micVol;
+  if (recPrefs.srcVol >= 0 && recPrefs.srcVol <= 1) $('#srcVol').value = recPrefs.srcVol;
+  function saveRecPrefs() {
+    try {
+      localStorage.setItem(REC_PREFS_KEY, JSON.stringify({
+        autoStop: $('#recAutoStop').checked, mic: $('#recMic').checked, monitor: $('#exportMonitor').checked,
+        bitrate: +$('#bitrate').value, micVol: +$('#micVol').value, srcVol: +$('#srcVol').value,
+        res: settings.res, customW: settings.customW, customH: settings.customH, fit: settings.fit, fps: settings.fps, noAudio: !!settings.noAudio,
+      }));
+    } catch { /* 覚えられない環境 */ }
+  }
+  $('[data-prefs-body="record"]').addEventListener('change', saveRecPrefs); // それぞれの項目の処理のあとで呼ばれる
   $('#recMic').addEventListener('change', (e) => {
     $('#micOptions').hidden = !e.target.checked;
     if (!e.target.checked && !liveRec()) closeMic();
@@ -4869,18 +5025,23 @@
     catch (e) { showMessage(micErrorText(e)); }
   });
 
+  // チェック動画の録画（画面の上の「● チェック動画の録画」）
   async function startExport() {
     if (state.exporting) return;
-    if (exportMethod() === 'offline') return startOfflineExport();
     buildPieces();
     if (!anyPieces()) { toast('クリップがありません'); return; }
-    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画書き出しに対応していません。「通常レンダリング」をお試しください。'); return; }
-    // 保存先を先に聞く（形式はブラウザが録画できるものに合わせる）
-    const target = await chooseSaveTarget((pickMime() || 'video/webm').includes('mp4') ? 'mp4' : 'webm');
-    if (!target) return;
-    const useMic = $('#recMic').checked;
+    if (!window.MediaRecorder || !screen.captureStream) { showMessage('このブラウザは録画に対応していません。「通常レンダリング」をお試しください。'); return; }
+    // 保存先を先に決める（形式はブラウザが録画できるものに合わせる）
+    const target = await chooseSaveTarget((pickMime() || 'video/webm').includes('mp4') ? 'mp4' : 'webm', undefined, 'rec');
+    if (!target || state.exporting) return;
+    let useMic = $('#recMic').checked;
     if (useMic) {
-      try { await openMic(); } catch (e) { showMessage(micErrorText(e)); return; }
+      try { await openMic(); } catch (e) {
+        // マイクが使えないとき：マイクなしで録画するかを聞く
+        const go = await askDialog(micErrorText(e) + '\n\nマイクなしで録画しますか？\n（毎回これが出るときは、環境設定の「録画設定」で「マイクの音声を録音する」をオフにしてください）', 'マイクなしで録画');
+        if (!go || state.exporting) return;
+        useMic = false;
+      }
     }
     stop();
     ensureAudio();
@@ -4905,8 +5066,9 @@
     state.exporting = { rec, chunks, mime: rec.mimeType || mime, running: false, cancelled: false, target };
     monitorGain.gain.value = $('#exportMonitor').checked ? 1 : 0;
     $('#exportProgress').classList.remove('hidden');
-    $('#exportResult').innerHTML = '';
-    $('#exportBtn').disabled = true;
+    clearExportResult();
+    setExportBusy(true);
+    $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '準備中…';
 
     // 先頭にシークしてフレームが出るのを待つ
@@ -4965,7 +5127,7 @@
     if (!mic.testing) closeMic();
     if (recBus) recBus.gain.value = 1;
     if (monitorGain) monitorGain.gain.value = 1;
-    $('#exportBtn').disabled = false;
+    setExportBusy(false);
     $('#exportProgress').classList.add('hidden');
     if (!ex || ex.cancelled) { toast('書き出しを中止しました'); return; }
     const type = (ex.mime || 'video/webm').split(';')[0];
@@ -5606,7 +5768,8 @@
     drawOverlay();
   }
 
-  $('#exportBtn').addEventListener('click', startExport);
+  $('#recBtn').addEventListener('click', () => startExport());
+  $('#renderBtn').addEventListener('click', () => startOfflineExport());
   // 構図ガイドの説明：ガイド名を押すと、ツールとは別のウインドウで開く（同じウインドウを使い回す）。
   // ブラウザやアプリが新しいウインドウを開かせないときは、ツールの上に動かせる説明ウインドウを出す。
   // ツールとは別のウインドウを開く（同じ name なら使い回す）。開けない環境では、ツールの上に動かせるウインドウを出す
@@ -5725,7 +5888,7 @@
     document.body.classList.toggle('show-detail', open);
     const b = $('#detailToggle');
     b.setAttribute('aria-expanded', String(open));
-    b.textContent = open ? '詳細設定を閉じる' : '詳細設定を開く（書き出し・構図ガイドなど）';
+    b.textContent = open ? '詳細設定を閉じる' : '詳細設定を開く（構図ガイド・実験機能）';
     if (open) requestAnimationFrame(() => $('.inspector').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
   $('#detailToggle').addEventListener('click', () => setDetail(!document.body.classList.contains('show-detail')));
@@ -5790,14 +5953,11 @@
     setTool('pen');
     $$('#penColors .swatch').forEach((x) => x.classList.toggle('on', x === b));
   }));
-  $('#exportMethod').addEventListener('change', syncExportMethodUI);
-  if (!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported())) {
-    const opt = $('#exportMethod option[value=offline]');
-    opt.disabled = true;
-    opt.textContent += '（このブラウザは未対応）';
-    $('#exportMethod').value = 'realtime';
+  if (!offlineOk) { // 通常レンダリングが使えないブラウザ
+    $('#renderBtn').disabled = true;
+    $('#renderBtn').title = 'このブラウザは、通常レンダリングに対応していません（パソコンの Chrome / Edge で使えます）。「チェック動画の録画」をお使いください';
+    $('#exportNoteOffline').textContent += '　※ このブラウザは未対応です。';
   }
-  syncExportMethodUI();
   $('#exportCancel').addEventListener('click', cancelExport);
   $('#exportFinish').addEventListener('click', finishExport);
   let lastFf = { sh: '', bat: '', files: [] };
@@ -6153,7 +6313,7 @@
     if (hosted) {
       try { desktop = await window.claude.use('desktop'); } catch { desktop = null; }
     }
-    syncSaveNote();
+    await loadSaveDirs();
     const ffDesktop = !!(desktop && desktop.childProcess && desktop.fs);
     for (const id of ['#ffPath', '#ffDetect', '#ffCheck']) $(id).disabled = !ffDesktop;
     if (!ffDesktop) $('#ffPrefsNote').textContent = 'ffmpeg の場所は、Claude デスクトップアプリでこのツールをアプリとしてインストールし、そのアプリから開いたときに指定できます（ffmpeg で直接書き出すときに使います）。いまの環境では、「書き出し」タブの「ffmpeg フレームンドで書き出し」をお使いください。';
