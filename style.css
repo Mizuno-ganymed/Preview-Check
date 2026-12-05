@@ -66,14 +66,16 @@ a.btn { color: var(--text); text-decoration: none; }
   flex: 1; min-height: 0;
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr) 310px;
-  grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas: "clips center inspector" "tl tl tl";
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "srctl srctl srctl" "clips center inspector" "tl tl tl";
 }
 .panel { background: var(--panel); overflow: auto; }
 .clips-panel { grid-area: clips; border-right: 1px solid var(--line); position: relative; }
 .inspector { grid-area: inspector; border-left: 1px solid var(--line); }
 .center { grid-area: center; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .timelines { grid-area: tl; border-top: 1px solid var(--line); background: var(--panel); padding: 6px 12px 10px; }
+/* ソースのタイムラインは、上のバーのすぐ下（全体タイムラインは下のまま） */
+.timelines.tl-src { grid-area: srctl; border-top: 0; border-bottom: 1px solid var(--line); padding: 2px 12px 8px; }
 
 .panel-title { padding: 10px 12px 6px; font-weight: 600; position: sticky; top: 0; background: var(--panel); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .panel-title .btn { font-weight: 600; }
@@ -475,8 +477,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
   .layout {
     flex: none;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 60vh auto auto;
-    grid-template-areas: "clips" "center" "tl" "inspector";
+    grid-template-rows: auto auto 60vh auto auto;
+    grid-template-areas: "srctl" "clips" "center" "tl" "inspector";
   }
   .clips-panel { max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
   .inspector { border-left: 0; }
@@ -693,7 +695,7 @@ body.mobile .layout {
   flex: none; display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: none;
-  grid-template-areas: "center" "clips" "tl" "more" "inspector";
+  grid-template-areas: "center" "clips" "srctl" "tl" "more" "inspector";
 }
 /* 上のバー：名前と環境設定だけ */
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
@@ -769,7 +771,8 @@ body.mobile .mobile-clip-acts .name { flex: 1; min-width: 0; overflow: hidden; t
 body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 
 /* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
-body.mobile .timelines { padding: 8px 12px 12px; }
+body.mobile .timelines { padding: 0 12px 12px; border-top: 0; }
+body.mobile .timelines.tl-src { padding: 8px 12px 0; border-top: 1px solid var(--line); border-bottom: 0; }
 body.mobile .tl-legend, body.mobile #speedLane, body.mobile #keyLayer { display: none; }
 body.mobile .piece .grip, body.mobile .tfk, body.mobile .pc-acts, body.mobile .piece .sp { display: none !important; }
 body.mobile .tl-head { font-size: 13px; }

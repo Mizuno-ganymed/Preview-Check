@@ -59,6 +59,32 @@
 </div>
 
 <main class="layout">
+  <!-- 上: ソースのタイムライン（上のバーのすぐ下。スマホ用の画面では、これまでどおりクリップ一覧の下） -->
+  <section class="timelines tl-src">
+    <div class="tl-block">
+      <div class="tl-head">
+        <span class="tl-title">ソース</span>
+        <span class="muted" id="srcTlInfo">クリップ未選択</span>
+        <span class="tl-legend">
+          <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
+          <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
+          <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
+        </span>
+      </div>
+      <div class="src-tl" id="srcTl">
+        <div class="speed-lane" id="speedLane"></div>
+        <div class="strip" id="strip">
+          <div class="filmstrip" id="filmstrip"></div>
+          <div class="shade left" id="shadeL"></div>
+          <div class="shade right" id="shadeR"></div>
+        </div>
+        <div class="handle in" id="handleIn" title="イン点（ドラッグ）"></div>
+        <div class="handle out" id="handleOut" title="アウト点（ドラッグ）"></div>
+        <div id="keyLayer"></div>
+        <div class="playhead" id="srcPlayhead"></div>
+      </div>
+    </div>
+  </section>
   <!-- 左: クリップ一覧 -->
   <aside class="panel clips-panel">
     <div class="panel-title">
@@ -365,31 +391,8 @@
     </div>
   </aside>
 
-  <!-- 下: タイムライン -->
+  <!-- 下: 全体タイムライン -->
   <section class="timelines">
-    <div class="tl-block">
-      <div class="tl-head">
-        <span class="tl-title">ソース</span>
-        <span class="muted" id="srcTlInfo">クリップ未選択</span>
-        <span class="tl-legend">
-          <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
-          <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
-          <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
-        </span>
-      </div>
-      <div class="src-tl" id="srcTl">
-        <div class="speed-lane" id="speedLane"></div>
-        <div class="strip" id="strip">
-          <div class="filmstrip" id="filmstrip"></div>
-          <div class="shade left" id="shadeL"></div>
-          <div class="shade right" id="shadeR"></div>
-        </div>
-        <div class="handle in" id="handleIn" title="イン点（ドラッグ）"></div>
-        <div class="handle out" id="handleOut" title="アウト点（ドラッグ）"></div>
-        <div id="keyLayer"></div>
-        <div class="playhead" id="srcPlayhead"></div>
-      </div>
-    </div>
     <div class="tl-block">
       <div class="tl-head">
         <span class="tl-title">全体</span>
