@@ -27,10 +27,10 @@
     <!-- ツール名：会社のホームページへ（別のタブ。録画中は開かない） -->
     <a class="brand-name site-link" id="brandLink" href="https://www.ganymed.jp/" target="_blank" rel="noopener" title="ガニュメート Inc. のホームページを、別のタブで開きます">MotionCheck Video</a>
     <div class="project-actions">
-      <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
+      <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）"><span class="lbl-long">＋ 新規プロジェクト</span><span class="lbl-short">＋ 新規</span></button>
     </div>
     <!-- 環境設定は「新規プロジェクト」のすぐ隣（録画中も押せるよう、project-actions の外に置く） -->
-    <button class="btn small" id="prefsBtn" title="画面の種類・重ねて表示・録画設定・このツールについて">⚙ 環境設定</button>
+    <button class="btn small" id="prefsBtn" aria-label="環境設定" title="画面の種類・重ねて表示・録画設定・このツールについて"><span class="lbl-long">⚙ 環境設定</span><span class="lbl-short">⚙</span></button>
     <!-- ヘルプ：説明書（manual.html）を別のタブで開く。録画中は押せない（ほかのタブを前面にすると、録画が乱れるため） -->
     <a class="btn small manual-link" id="helpBtn" href="manual.html" target="cjManual" aria-label="ヘルプ（説明書を開く）" title="説明書を、別のタブで開きます（画面の見かた、編集、録画・レンダリング、困ったとき）">？<span class="lbl-long"> ヘルプ</span></a>
     <!-- 録画・レンダリング：設定は環境設定の「録画設定」。進み具合と「中止」は、ボタンの右に出す -->
@@ -116,6 +116,8 @@
     <div class="mode-bar">
       <!-- スマホ・タブレット用：動画の読み込みは左端、ソース／全体は右端 -->
       <label class="btn primary mobile-add" for="fileInput" title="動画ファイル、または PNG 連番（複数選択）を追加">＋ 動画を追加</label>
+      <!-- スマホ・タブレット用：録画・レンダリングのボタンは、全体表示のとき、ここに出す（app.js の placeExportBtns が、上のバーから移す） -->
+      <span class="mobile-export" id="mobileExport"></span>
       <div class="seg-toggle" role="tablist">
         <button id="modeSource" class="active" title="選択中クリップの元動画を表示 (m で切替)">ソース</button>
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
@@ -203,11 +205,11 @@
         <button class="btn guides-chk on" id="guidesToggle" aria-pressed="true" title="構図ガイドを表示／非表示 (g)">構図ガイド<span class="key-g"> (g)</span></button>
       </div>
       <div class="tp-center">
-        <button class="btn icon" id="toStartBtn" title="先頭へ (Home)">⏮</button>
-        <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)。押し続けると繰り返します。ソース表示は元の動画の1フレーム、全体表示は完成動画の1フレーム">◀|</button>
-        <button class="btn icon play" id="playBtn" title="再生 (Space)" aria-label="再生">▶</button>
-        <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)。押し続けると繰り返します。ソース表示は元の動画の1フレーム、全体表示は完成動画の1フレーム">|▶</button>
-        <button class="btn icon" id="toEndBtn" title="末尾へ (End)">⏭</button>
+        <button class="btn icon" id="toStartBtn" title="先頭へ (Home)" aria-label="先頭へ"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3h2v10h-2zM9 3v10L4 8zM14.5 3v10l-5-5z"/></svg></button>
+        <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)。押し続けると繰り返します。ソース表示は元の動画の1フレーム、全体表示は完成動画の1フレーム" aria-label="1フレーム戻る"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M10.5 3v10L3 8zM12 3h2v10h-2z"/></svg></button>
+        <button class="btn icon play" id="playBtn" title="再生 (Space)" aria-label="再生"><svg class="tp-ico ico-play" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5v11L13.5 8z"/></svg><svg class="tp-ico ico-stop" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3.5 3.5h9v9h-9z"/></svg></button>
+        <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)。押し続けると繰り返します。ソース表示は元の動画の1フレーム、全体表示は完成動画の1フレーム" aria-label="1フレーム進む"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 3h2v10H2zM5.5 3v10L13 8z"/></svg></button>
+        <button class="btn icon" id="toEndBtn" title="末尾へ (End)" aria-label="末尾へ"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3v10l5-5zM7 3v10l5-5zM12.5 3h2v10h-2z"/></svg></button>
         <button class="btn icon" id="fitBtn" title="再生画面を画面いっぱいに表示 (f)" aria-label="再生画面を画面にフィット" aria-pressed="false">
           <svg class="fit-on" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <svg class="fit-off" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>

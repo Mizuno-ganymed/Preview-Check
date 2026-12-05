@@ -1597,8 +1597,17 @@
     const src = state.mode !== 'program', pc = !document.body.classList.contains('mobile');
     $('#tlSrcSec').classList.toggle('folded', !src);
     $('#tlProgSec').classList.toggle('folded', src);
+    document.body.classList.toggle('view-program', !src); // スマホ用の画面：全体表示のときだけ、録画・レンダリングのボタンを出す（style.css）
     $('#srcTlOpen').setAttribute('aria-expanded', String(src || !pc));
     $('#progTlOpen').setAttribute('aria-expanded', String(!src || !pc));
+  }
+  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／全体の段（全体表示のときだけ出す）
+  function placeExportBtns() {
+    const mobile = document.body.classList.contains('mobile');
+    const host = mobile ? $('#mobileExport') : $('.export-actions');
+    const btns = [$('#recBtn'), $('#exportFinish'), $('#renderBtn')];
+    if (btns[0].parentElement === host) return;
+    if (mobile) host.append(...btns); else host.prepend(...btns);
   }
   // 畳まれている行（どこでも）を押すと、その表示に切り替わって開く
   for (const [sec, mode] of [['#tlSrcSec', 'source'], ['#tlProgSec', 'program']]) {
@@ -1669,7 +1678,6 @@
     if (b.classList.contains('playing') === on && b.dataset.synced) return;
     b.dataset.synced = '1';
     b.classList.toggle('playing', on);
-    b.textContent = on ? '■' : '▶';
     b.title = on ? '停止 (Space)' : '再生 (Space)';
     b.setAttribute('aria-label', on ? '停止' : '再生');
   }
@@ -2054,8 +2062,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 19:51:28'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209j'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 20:42:00'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -5919,6 +5927,7 @@
     if (document.body.classList.contains('mobile') === mobile) return;
     document.body.classList.toggle('mobile', mobile);
     syncTlFold();
+    placeExportBtns();
     placeToolMenus();
     if (mobile) {
       // 隠す道具は終了しておく
