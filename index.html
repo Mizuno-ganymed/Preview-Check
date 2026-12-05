@@ -9,6 +9,15 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- 文字で出せないアイコン（<svg class="ico"><use href="#…"/></svg> で使う。色は文字の色） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- マスク：点線の輪と鉛筆 -->
+  <symbol id="icoMask" viewBox="0 0 16 16">
+    <mask id="icoMaskCut" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><path d="M6.8 9.2 7.58 6.3 13.34 .54 15.46 2.66 9.7 8.42Z" fill="#000" stroke="#000" stroke-width="2.2" stroke-linejoin="round"/></mask>
+    <circle cx="7" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2" mask="url(#icoMaskCut)"/>
+    <path d="M6.8 9.2 7.58 6.3 13.34 .54 15.46 2.66 9.7 8.42Z" fill="currentColor"/>
+  </symbol>
+</svg>
 <div class="browser-note" id="browserNote" hidden>
   <span id="browserNoteText"></span>
   <button class="btn small" id="browserNoteClose" title="閉じる">✕</button>
@@ -112,7 +121,7 @@
         </div>
       </div>
       <div class="tf-bar">
-        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（全体表示）">✂ マスク</button>
+        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（全体表示）"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</button>
         <div class="pencil-tools" id="maskTools" hidden>
           <span class="tf-hint">トラック <b id="maskTrack">A</b>：なぞって範囲を描く</span>
           <div class="trow"><span class="lbl">マスク</span>
@@ -180,7 +189,7 @@
         <p class="note">プレビューをドラッグして書き込みます。書いた線は「チェック動画を録画」の動画に入ります。</p>
       </div>
       <div class="group prop-tool" id="propMask" hidden>
-        <div class="group-title">✂ マスク<button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
+        <div class="group-title"><span class="with-ico"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</span><button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
         <div id="propMaskSlot"></div>
       </div>
       <div class="group prop-tool" id="propTf" hidden>

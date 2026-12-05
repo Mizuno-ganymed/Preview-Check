@@ -36,6 +36,19 @@
     if (parts.some((p) => !isFinite(p))) return NaN;
     return parts.reduce((acc, p) => acc * 60 + p, 0);
   }
+  // 文字で出せないアイコン（index.html の先頭の <symbol id="…"> を使う。色は文字の色）
+  function icon(id, size = 14) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', 'ico');
+    s.setAttribute('width', size);
+    s.setAttribute('height', size);
+    s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS(NS, 'use');
+    u.setAttribute('href', '#' + id);
+    s.append(u);
+    return s;
+  }
   function el(tag, attrs = {}, ...children) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -1934,7 +1947,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1208d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208e'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -3781,7 +3794,7 @@
           btn('lh-name', `トラック ${id}（押すと、クリップ一覧・プロパティがこのトラックになります）`, id, () => setActiveTrack(id)),
           btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
           btn('lh-audio' + (tr.muted ? ' audio-off' : ''), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
-          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', '✂', () => {
+          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', icon('icoMask', 14), () => {
             if (!hasMask) { setActiveTrack(id); setMaskTool(true); return; }
             if (blockedWhileRec()) return;
             commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
