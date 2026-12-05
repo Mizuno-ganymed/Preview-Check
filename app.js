@@ -2013,7 +2013,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1208h'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -3092,7 +3092,9 @@
       el('button', { class: 'btn small danger', title: '削除', onclick: () => deleteKey(c, k.id) }, '✕')));
     }
     ul.append(holdRow(`アウト ${nearestBound(c, c.out)} フレーム目`, c.holdEnd, (v) => { c.holdEnd = v; }));
-    keyGroup.append(ul, el('p', { class: 'note' }, '「静止」にフレーム数を入れると、その位置の映像がそのフレーム数だけ止まります（フリーズフレーム。完成動画のフレーム数です）。'));
+    keyGroup.append(ul, el('p', { class: 'note' }, speedKeysUi
+      ? '「静止」にフレーム数を入れると、その位置の映像がそのフレーム数だけ止まります（フリーズフレーム。完成動画のフレーム数です）。'
+      : 'クリップの頭（イン点）やお尻（アウト点）の絵を、指定したフレーム数だけ止めたままにする機能です。'));
     box.append(keyGroup);
 
     // 音声
