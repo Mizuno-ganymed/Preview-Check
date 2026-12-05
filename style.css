@@ -125,7 +125,7 @@ body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
 /* 動画ビューが狭いとき：1 段目に ソース／全体・説明・ツール、2 段目に重ね表示のチェックとプルダウン（段を増やさない） */
 @container (max-width: 779px) { body:not(.fit-view) .overlay-toggles { order: 1; } }
 /* プルダウンを常に出しているので、幅が足りないときは折り返す（バーの右へはみ出さない） */
-.overlay-toggles { display: flex; align-items: center; gap: 4px 10px; white-space: nowrap; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.overlay-toggles { display: flex; align-items: center; gap: 4px 6px; white-space: nowrap; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .pencil-tools { display: flex; align-items: center; gap: 8px; }
 .pencil-tools[hidden] { display: none; }
 /* 道具のメニューの行：ボタンの隣に出すときは横一列（見出しは出さない）。プロパティパネルでは、見出し付きの行にする */
@@ -524,6 +524,8 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 @container (min-width: 1090px) { .mem-long { display: inline; } }
 #memShowBtn.on { background: #b45309; border-color: #b45309; color: #fff; }
 #pipScaleBar { padding: 1px 4px; font-size: 12px; }
+.prop-tool #pipScaleBar, .prop-tool #pipTrackBar { padding: 3px 6px; font-size: 13px; }
+.prop-tool #pipTools .trow > .lbl { min-width: 84px; }
 
 /* 構図ガイド：ガイド名は説明へのリンク */
 .guide-row { gap: 6px; }

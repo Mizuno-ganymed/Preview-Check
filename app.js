@@ -1923,7 +1923,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1207a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1207b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -4912,7 +4912,7 @@
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
   /*
    * プロパティパネル（右のパネルの「プロパティ」タブ）
-   *   選んだものの情報とメニューを出すところ：道具（鉛筆・マスク・動き）のメニューと、選んだクリップの情報。
+   *   選んだものの情報とメニューを出すところ：道具（鉛筆・マスク・動き）とサムネイル表示のメニューと、選んだクリップの情報。
    *   道具のメニューは、ふだんはここに出す。パネルが見えていないとき（再生画面を広げたとき・幅の狭い画面で
    *   パネルが下に回るとき・スマホ用の画面）は、これまでどおりボタンの隣に出す
    */
@@ -4927,6 +4927,9 @@
     put($('#pencilTools'), $('#propPencilSlot'), $('#pencilBar'));
     put($('#maskTools'), $('#propMaskSlot'), $('.tf-bar'), $('#tfToolBtn'));
     put($('#tfToolHint'), $('#propTfSlot'), $('.tf-bar'));
+    // サムネイル表示のメニュー（表示するもの・大きさ）：パネルではオンの間だけ。ボタンの隣に出すときは、いつも出しておく
+    put($('#pipTools'), $('#propPipSlot'), $('.overlay-toggles'));
+    $('#propPip').hidden = !(inPanel && settings.pip);
     $('#propPencil').hidden = !(inPanel && anno.on);
     $('#propMask').hidden = !(inPanel && maskTool.on);
     $('#propTf').hidden = !(inPanel && tfTool.on);
@@ -4936,7 +4939,7 @@
   propsMq.addEventListener('change', () => placeToolMenus());
   $$('[data-tool-end]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.toolEnd;
-    if (k === 'pencil') setPencil(false); else if (k === 'mask') setMaskTool(false); else setTfTool(false);
+    if (k === 'pencil') setPencil(false); else if (k === 'mask') setMaskTool(false); else if (k === 'pip') setOverlay('pip', false); else setTfTool(false);
   }));
   placeToolMenus();
 
@@ -5137,9 +5140,9 @@
     $('#fitMode').value = settings.fit;
     $('#fps').value = String(settings.fps);
     $('#removeAllAudio').checked = !!settings.noAudio;
-    $('#ovBadge').checked = settings.badge !== false;
-    $('#ovPip').checked = !!settings.pip;
-    $$('[data-ov]').forEach((cb) => { cb.checked = cb.dataset.ov === 'pip' ? !!settings.pip : settings.badge !== false; });
+    syncOvBtns();
+    placeToolMenus();
+    $$('[data-ov]').forEach((cb) => { cb.checked = ovOn(cb.dataset.ov); });
     syncPipScaleUI();
     allClips().forEach(updateClipGain);
     syncGuidesBtn();
@@ -5224,13 +5227,24 @@
     e.preventDefault();
     openGuideHelp(a.href);
   }));
-  function setOverlay(key, on) {
+  // 重ねて表示のボタン（クリップ尺の倍率表示・フレーム番号・サムネイル表示）：オンの間は色が付く
+  const OV_BTNS = { badge: '#ovBadge', frameNo: '#ovFrame', pip: '#ovPip' };
+  const ovOn = (key) => (key === 'pip' ? !!settings.pip : settings[key] !== false);
+  function syncOvBtns() {
+    for (const [key, id] of Object.entries(OV_BTNS)) {
+      const b = $(id);
+      b.classList.toggle('on', ovOn(key));
+      b.setAttribute('aria-checked', String(ovOn(key))); // オン／オフのスイッチとして読み上げる
+    }
+  }
+  function setOverlay(key, on, show) {
     settings[key] = on;
-    $({ badge: '#ovBadge', pip: '#ovPip', frameNo: '#ovFrame' }[key]).checked = on;
+    syncOvBtns();
     const mirror = document.querySelector(`[data-ov="${key}"]`);
     if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
     if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
+    if (key === 'pip') placeToolMenus(on && show); // サムネイル表示のメニューは、プロパティに出す
     if (activeVideo) drawFrame(activeVideo);
   }
   /*
@@ -5285,12 +5299,10 @@
   }
   $$('#rulerUnit button').forEach((b) => b.addEventListener('click', () => setRulerUnit(b.dataset.unit)));
   setRulerUnit(settings.rulerUnit);
-  $('#ovBadge').addEventListener('change', (e) => setOverlay('badge', e.target.checked));
-  $('#ovFrame').addEventListener('change', (e) => setOverlay('frameNo', e.target.checked));
-  $('#ovPip').addEventListener('change', (e) => setOverlay('pip', e.target.checked));
+  for (const [key, id] of Object.entries(OV_BTNS)) $(id).addEventListener('click', () => setOverlay(key, !ovOn(key), true));
   $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
   // サムネイル表示（左上の小窓）の中身と大きさ：環境設定と、動画ビュー上のバーの「サムネイル表示」の隣の両方から選べる
-  //   バーのプルダウンは、チェックがオフの間も出したままにする（オンにする前に選んでおける）
+  //   プルダウンは、ふだんは右のプロパティパネルに出す（サムネイル表示がオンの間）。置き場所は placeToolMenus
   function syncPipScaleUI() {
     const v = String(settings.pipScale || 0.3333);
     $('#pipScale').value = v;

@@ -59,21 +59,27 @@
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
+      <!-- 重ねて表示のオン／オフ：表記そのものがボタン（オンの間は色が付く） -->
       <div class="overlay-toggles">
-        <label class="chk" title="右上に、いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します"><input type="checkbox" id="ovBadge" checked> クリップ尺の倍率表示</label>
-        <label class="chk" title="左下に、いま映っているクリップのフレーム番号（そのクリップの何フレーム目か / 全フレーム数）を表示します"><input type="checkbox" id="ovFrame" checked> フレーム番号</label>
-        <label class="chk" title="左上に小さく重ねます（全体表示のとき）。中身と大きさは隣で選べます：元の速さの元動画、またはタイムライン A / B / C"><input type="checkbox" id="ovPip"> サムネイル表示</label>
-        <select id="pipTrackBar" title="サムネイル表示に出すもの：元の速さの元動画、またはタイムライン A / B / C（伸縮・静止・動きを入れた状態）。「サムネイル表示」がオフの間も選んでおけます">
-          <option value="orig">元の速さ</option>
-          <option value="A">タイムライン A</option>
-          <option value="B">タイムライン B</option>
-          <option value="C">タイムライン C</option>
-        </select>
-        <select id="pipScaleBar" title="サムネイル表示の大きさ。「サムネイル表示」がオフの間も選んでおけます">
-          <option value="0.5">1/4</option>
-          <option value="0.3333" selected>1/9</option>
-          <option value="0.25">1/16</option>
-        </select>
+        <button class="btn small on" id="ovBadge" role="switch" aria-checked="true" title="クリップ尺の倍率表示：右上に、いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します">クリップ尺の倍率表示</button>
+        <button class="btn small on" id="ovFrame" role="switch" aria-checked="true" title="フレーム番号：左下に、いま映っているクリップのファイル名と、フレーム番号（そのクリップの何フレーム目か / 全フレーム数）を表示します">フレーム番号</button>
+        <button class="btn small" id="ovPip" role="switch" aria-checked="false" title="サムネイル表示：左上に小さく重ねます（全体表示のとき）。オンにすると、画面右の「プロパティ」で、表示するものと大きさを選べます">サムネイル表示</button>
+        <!-- サムネイル表示のメニュー：ふだんは右のプロパティパネルに出す（app.js の placeToolMenus が移す）。パネルが見えていないときは、ここ -->
+        <div class="pencil-tools" id="pipTools">
+          <div class="trow"><span class="lbl">表示するもの</span>
+          <select id="pipTrackBar" title="サムネイル表示に出すもの：元の速さの元動画、またはタイムライン A / B / C（伸縮・静止・動きを入れた状態）">
+            <option value="orig">元の速さ</option>
+            <option value="A">タイムライン A</option>
+            <option value="B">タイムライン B</option>
+            <option value="C">タイムライン C</option>
+          </select></div>
+          <div class="trow"><span class="lbl">大きさ</span>
+          <select id="pipScaleBar" title="サムネイル表示の大きさ（画面に対する面積）">
+            <option value="0.5">1/4</option>
+            <option value="0.3333" selected>1/9</option>
+            <option value="0.25">1/16</option>
+          </select></div>
+        </div>
       </div>
       <!-- 鉛筆・マスク・動き：幅が足りないときは、3 つまとめて次の段へ送る -->
       <div class="tool-bars">
@@ -181,6 +187,11 @@
         <div class="group-title">✥ 動き<button class="btn small" data-tool-end="tf" title="動きツールを終了 (t)">終了</button></div>
         <div id="propTfSlot"></div>
         <p class="note">数値やキーは、すぐ下の「動き（位置・スケール・回転）」で入力できます。</p>
+      </div>
+      <div class="group prop-tool" id="propPip" hidden>
+        <div class="group-title">サムネイル表示<button class="btn small" data-tool-end="pip" title="サムネイル表示をオフにする">オフにする</button></div>
+        <div id="propPipSlot"></div>
+        <p class="note">全体表示のとき、左上に小さく重ねます。オンの間は、書き出した動画にも入ります。</p>
       </div>
       <div id="clipInspector"><p class="muted">クリップを選択してください。</p></div>
     </div>
@@ -477,7 +488,7 @@
         </div>
         <p class="note">「元の速さ」は、全体表示のときに編集中のトラックの同じクリップを元の速さ（1倍）でクリップの頭からそろえて表示します。伸縮した映像とのずれを見比べられます。「タイムライン A / B / C」は、そのタイムラインを伸縮・静止・動き・反転を入れたとおりに表示します（メインの画面で非表示にしたタイムラインも表示できます）。チェックがオンのときは、書き出した動画にも入ります。</p>
       
-    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のチェックと連動しています。</p>
+    <p class="note">動画ビュー上のバーにある「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のボタンと連動しています。</p>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
