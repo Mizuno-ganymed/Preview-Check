@@ -161,7 +161,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1209k の画面で説明しています</span>
+    <span class="ver">版 1209n の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -588,12 +588,13 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>録画中は、このページを前面に表示したままにしてください。ほかのタブやウインドウに切り替えると、正しく録画できません。</li>
     <li>マイクが使えないとき（許可していない・つながっていない）は、マイクなしで録画するかを聞きます。</li>
     <li>重い動画では、フレーム落ちが起きることがあります。動きを正確に残したいときは、通常レンダリングを使ってください。</li>
+    <li><b>スマホ・タブレットでは、録画した動画のフレームレートが、設定した値より低くなることがあります。</b>録画は、画面を実時間でそのまま録るしくみなので、機器の処理が追いつかない分のフレームが抜けます。これは機器の処理能力の限界によるもので、機種や、動画の重さ・重ねているタイムラインの数・出力サイズで変わります。設定どおりのフレームレートで残したいときは、通常レンダリングを使ってください（時間は長くかかっても、フレームは抜けません）。</li>
   </ul>
 
   <h3>通常レンダリング</h3>
   <ol class="steps">
     <li><p><span class="ui">▶ 通常レンダリング</span> を押します。保存先を聞かれたら選びます。</p></li>
-    <li><p>ボタンの右に進み具合が出ます。やめるときは <span class="ui">中止</span> を押します。</p></li>
+    <li><p>ボタンの右と、動画ビューの上に、進み具合（<b>レンダリング中 ○%</b> と進行バー）が出ます。画面にフィットしているときも、動画ビューの上の表示で進み具合がわかります。やめるときは <span class="ui">中止</span> を押します。</p></li>
     <li><p>終わると、選んだ場所にそのまま保存されます。</p></li>
   </ol>
   <p>パソコンの Chrome / Edge 向けの機能です。伸縮率を変えたクリップの音声は、音の高さを保ったまま伸び縮みします。</p>
@@ -734,6 +735,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li>クリップの並べ替え（← →）と削除。クリップを長押しすると、音声・反転・複製・削除のメニューが出ます</li>
         <li><span class="ui">録画</span>・<span class="ui">レンダリング</span>（全体表示にすると、<span class="ui">ソース / 全体</span> と同じ段に出ます。録画中の進み具合と <span class="ui">中止</span> は、上のバーに出ます）</li>
       </ul>
+      <p class="note"><b>録画のフレームレート</b>：スマホ・タブレットの <span class="ui">● 録画</span> は、機器の処理能力の限界で、フレームレートが設定した値より低くなることがあります（<a href="#export">書き出しの章</a>）。設定どおりに残したいときは <span class="ui">▶ レンダリング</span> を使ってください。</p>
       <p class="note">画面を長押ししても、文字の選択範囲は出ません（文字を入れる欄と、環境設定のお問い合わせ先は、これまでどおり選べます）。</p>
       <h4>隠しているもの</h4>
       <p>鉛筆、マスク、スライド、キー、伸縮率などは出しません。パソコンで付けた編集内容は、そのまま再生に反映されます。</p>
@@ -809,6 +811,9 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt>録画した動画が、かくかくする</dt>
     <dd>チェック動画の録画は、画面をそのまま録るので、重い動画ではフレーム落ちが起きることがあります。録画中はこのページを前面に出したままにし、ほかの重いソフトを閉じてみてください。動きを正確に残したいときは、<span class="ui">▶ 通常レンダリング</span> を使ってください。</dd>
 
+    <dt>スマホ・タブレットで録画すると、フレームレートが設定より低い</dt>
+    <dd>スマホ・タブレットの処理能力の限界によるものです。録画は実時間で画面を録るので、処理が追いつかない分のフレームが抜け、設定した値より低くなります（機種によって変わります）。設定どおりのフレームレートが必要なときは、<span class="ui">▶ レンダリング</span> を使ってください。</dd>
+
     <dt>マイクの声が入らない</dt>
     <dd>ブラウザのアドレス欄のマイクのマークから、このサイトにマイクを許可してください。<span class="ui">録画設定</span> の <span class="ui">マイクを試す</span> で、入力レベルが動くかを確かめられます。<b>マイクの音声を録音する</b> にチェックが入っているかも見てください。</dd>
 
@@ -837,7 +842,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1209k）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1209n）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

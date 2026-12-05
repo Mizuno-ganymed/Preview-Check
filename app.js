@@ -1463,6 +1463,8 @@
    *   アドレスの最後に ?prime を付けると、ほかのブラウザでも同じ動きをする（テスト用）
    */
   const PRIME = IS_IOS || /[?&]prime\b/.test(location.search);
+  // 再生が、いま使っている動画か（ソース表示：選んでいるクリップ。全体表示：各トラックが映している動画と、小窓の元動画）
+  const usedByPlayback = (v) => (state.mode === 'source' ? v === activeVideo : tracks.some((tr) => tr.video === v) || !!(pipClip && pipClip.pipVideo === v));
   function primeVideo(v) {
     if (!PRIME || !v || v.isSeq || v._primed || v._priming || !v.paused || !v.src) return;
     if (state.playing || state.pendingPlay || state.exporting) return; // 再生・書き出しの最中は触らない（再生すれば、それで下準備になる）
@@ -1474,22 +1476,47 @@
     v.muted = true;
     let p;
     try { p = v.play(); } catch (e) { p = Promise.reject(e); }
-    const finish = (ok) => {
+    let ended = false;
+    // 片づけ：動画を止めて、消音を元に戻し、頼まれていた位置へ戻す。
+    //   keep（再生が、この動画をもう使っている）：止めず、位置も動かさない（再生の側が、位置を決める）。消音だけ元に戻す
+    //   moved でなければ、位置は動いていないので、シークしない
+    const end = (keep, moved) => {
+      ended = true;
       v._priming = false;
-      if (ok) { v._primed = true; diag.primes++; }
+      v._primeCancel = null;
       const c = v._clip;
-      const restoreMute = () => { if (c && c.video === v) applyElMute(c); else v.muted = wasMuted; };
-      // その間に再生が始まっていたら、そのまま（再生の側が、位置と音を決める）
-      if (state.playing || state.pendingPlay) { restoreMute(); return; }
-      v.pause();
-      restoreMute();
+      if (!keep) v.pause();
+      if (c && c.video === v) applyElMute(c); else v.muted = wasMuted;
+      if (keep || !moved) return;
       // 再生した分だけ位置が進んでいるので、頼まれていた位置へ戻す（その間にフレーム送りされていたら、その位置へ）
       const t = v._seekTarget != null ? v._seekTarget : want;
       v._seekTarget = t;
       v._seekIssued = t;
       setVideoTime(v, t);
     };
-    Promise.resolve(p).then(() => finish(true), () => finish(false));
+    // 再生を始めるので、こちらから下準備をやめる（cancelPrimes）。断られたわけではないので、試した回数には数えない
+    v._primeCancel = () => {
+      v._primeTries--;
+      end(false, v._seekTarget != null || v.currentTime !== want);
+    };
+    const settle = (ok) => {
+      if (ok && !v._primed) { v._primed = true; diag.primes++; } // やめた後に「再生できた」と分かったときも、下準備は済み
+      if (ended) return;
+      // その間に再生が始まっていて、この動画を使っていたら、そのまま。使っていない動画（別のクリップなど）は、止めて元に戻す
+      end(state.playing && usedByPlayback(v), true);
+    };
+    Promise.resolve(p).then(() => settle(true), () => settle(false));
+  }
+  // 進行中の下準備を、全部やめる（再生を始める直前に呼ぶ）。
+  //   画面を押すと、まず primeAll が下準備を始める。その動画は「動いている」ので、そのままでは、
+  //   再生ボタンが「停止」として働く・消音のまま再生が始まる・使わない動画が裏で動き続ける。
+  //   止めて消音を元に戻してから、ふつうに再生を始める（再生すれば、それで下準備になる）
+  function cancelPrimes() {
+    if (!PRIME) return;
+    for (const c of allClips()) {
+      if (c.video._primeCancel) c.video._primeCancel();
+      if (c.pipVideo && c.pipVideo._primeCancel) c.pipVideo._primeCancel();
+    }
   }
   function primeAll() {
     if (!PRIME) return;
@@ -1619,6 +1646,7 @@
 
   function play() {
     if (state.exporting && !state.exporting.running) return;
+    cancelPrimes();
     for (const c of allClips()) if (c.denied) { c.denied = false; applyElMute(c); }
     if (silentFallback && allClips().length !== silentClipCount) resetSilent();
     leadPauseRun = 0;
@@ -1669,7 +1697,8 @@
     syncPlayBtn();
   }
   // 実際に動いている動画があるか（状態とずれていても、ボタンで止められるように）
-  const anyVideoPlaying = () => allClips().some((c) => !c.video.paused && !c.video.ended);
+  //   下準備で一瞬だけ動かしている動画は、数えない（数えると、再生ボタンの最初の 1 回が「停止」になって、再生が始まらない）
+  const anyVideoPlaying = () => allClips().some((c) => !c.video.paused && !c.video.ended && !c.video._priming);
   const isPlayingNow = () => state.playing || !!state.pendingPlay || anyVideoPlaying();
   // 再生ボタン：再生中（開始待ちも含む）は停止ボタンにする
   function syncPlayBtn() {
@@ -2062,8 +2091,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 21:18:53'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209n'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 22:03:07'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
@@ -4830,6 +4859,15 @@
     $('#renderBtn').disabled = busy || !offlineOk;
     document.body.classList.toggle('export-busy', busy);
   }
+  // レンダリング中の知らせ（動画ビューの上）：画面にフィット中は上のバーが見えないので、進み具合をここにも出す（録画では出さない）
+  function renderVeil(on, ratio = 0, text = '') {
+    $('#renderVeil').classList.toggle('on', !!on);
+    if (!on) return;
+    const r = clamp(ratio, 0, 1);
+    $('#renderVeilBar').style.width = (r * 100).toFixed(1) + '%';
+    $('#renderVeilPct').textContent = Math.floor(r * 100) + '%';
+    $('#renderVeilText').textContent = text;
+  }
   // 結果のパネル（保存したファイル・確認用の再生）を閉じる
   function clearExportResult() {
     const box = $('#exportResult');
@@ -4873,10 +4911,12 @@
     $('#subtitleBtn').disabled = true;
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '字幕エディタに渡すため、編集結果を書き出しています…';
+    renderVeil(true, 0, '字幕エディタに渡すため、編集結果を書き出しています…');
     try {
       const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = '字幕エディタに渡す動画を作っています… ' + text;
+        renderVeil(true, ratio, '字幕エディタに渡す動画を作っています… ' + text);
       }, controller.signal);
       return new File([res.blob], `MotionCheckVideo_${frameStamp()}.mp4`, { type: 'video/mp4' });
     } catch (e) {
@@ -4888,6 +4928,7 @@
       setExportBusy(false);
       $('#subtitleBtn').disabled = false;
       $('#exportProgress').classList.add('hidden');
+      renderVeil(false);
     }
   }
 
@@ -4937,10 +4978,12 @@
     setExportBusy(true);
     $('#exportBar').style.width = '0%';
     $('#exportStatus').textContent = '準備中…';
+    renderVeil(true, 0, '準備中…');
     try {
       const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = text;
+        renderVeil(true, ratio, text);
       }, controller.signal);
       showExportResult(res.blob, target, [
         `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
@@ -4953,6 +4996,7 @@
       state.exporting = null;
       setExportBusy(false);
       $('#exportProgress').classList.add('hidden');
+      renderVeil(false);
     }
   }
   // 書き出しが終わったら、選んでおいた保存先にそのまま保存する
@@ -6014,6 +6058,7 @@
     $('#exportNoteOffline').textContent += '　※ このブラウザは未対応です。';
   }
   $('#exportCancel').addEventListener('click', cancelExport);
+  $('#renderVeilCancel').addEventListener('click', cancelExport);
   $('#exportFinish').addEventListener('click', finishExport);
   let lastFf = { sh: '', bat: '', files: [] };
   $('#ffmpegBtn').addEventListener('click', () => {

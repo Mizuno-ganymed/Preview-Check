@@ -582,6 +582,17 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
   background: #000c; color: #fff; font-size: 13px; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
   box-shadow: 0 2px 8px #0008;
 }
+/* レンダリング中の知らせ（動画ビューの上）：進行バーと「レンダリング中」。画面にフィット中は上のバーが隠れるので、ここにも出す */
+.render-veil { position: absolute; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center; background: #0009; }
+.render-veil.on { display: flex; }
+.rv-box { width: min(420px, 88%); padding: 14px 16px 12px; background: #1b1e26f5; border: 1px solid #4a5164; border-radius: 10px; box-shadow: 0 8px 28px #000c; text-align: center; }
+.rv-title { font-size: 16px; font-weight: 700; color: #fff; }
+.rv-title span { margin-left: 10px; color: #9fd0ff; font-variant-numeric: tabular-nums; }
+.rv-bar { height: 8px; margin: 10px 0 8px; background: #0b0d12; border: 1px solid #343a47; border-radius: 5px; overflow: hidden; }
+.rv-bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.rv-text { min-height: 1.5em; font-size: 12px; color: #c5cbd8; }
+.rv-box .btn { margin-top: 8px; min-width: 88px; }
+body.mobile .rv-box .btn { min-height: 36px; }
 /* 絵の記憶：記憶した絵を表示している間の目印（録画には入らない） */
 .mem-badge {
   position: absolute; left: 10px; top: 10px; z-index: 4; pointer-events: none;
