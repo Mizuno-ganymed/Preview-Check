@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>字幕エディタ — checkEditor</title>
+<title>字幕エディタ — MotionCheck Video</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- 字幕エディタ：動画を読み込み、音声から字幕を作り、テキストで直して、字幕入りの動画に書き出す。
      checkEditor の中（iframe）で開くと、選んだクリップや編集結果を受け取り、字幕入りの動画をクリップとして戻せる。単独でも使える。
@@ -123,7 +123,7 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
   <p class="src-info" id="srcInfo">動画を開いてください</p>
   <div class="hdr-actions">
     <label class="btn" title="動画ファイルを開きます（ドラッグ＆ドロップでも開けます）">🎞 動画を開く<input type="file" id="fileInput" accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv"></label>
-    <button class="btn embed-only" id="closeBtn" title="字幕エディタを閉じて checkEditor に戻ります（字幕はこのブラウザに保存されています）">✕ 閉じる</button>
+    <button class="btn embed-only" id="closeBtn" title="字幕エディタを閉じて MotionCheck Video に戻ります（字幕はこのブラウザに保存されています）">✕ 閉じる</button>
   </div>
 </header>
 
@@ -1968,8 +1968,8 @@ function showResult(file, saved) {
   if (host) {
     const back = document.createElement('button');
     back.className = saved ? 'btn main full' : 'btn full';
-    back.textContent = '＋ checkEditor にクリップとして追加して閉じる';
-    back.title = '字幕入りの動画を、checkEditor のクリップ一覧（いま編集中のトラック）の最後に追加します';
+    back.textContent = '＋ MotionCheck Video にクリップとして追加して閉じる';
+    back.title = '字幕入りの動画を、MotionCheck Video のクリップ一覧（いま編集中のトラック）の最後に追加します';
     back.addEventListener('click', () => {
       try { host.ClipJoiner.addSubtitledVideo(file); }
       catch (e) { console.error(e); toast('追加できませんでした：' + ((e && e.message) || e)); }

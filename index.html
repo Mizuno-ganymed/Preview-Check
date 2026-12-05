@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>checkEditor</title>
+<title>MotionCheck Video</title>
 <meta name="description" content="アニメーションのチェックバック用の動画編集ツール。複数の動画をつなぎ、頭とお尻のカット、タイミング（伸縮率）の調整、3本のタイムラインの重ね合わせ、構図ガイドができます。動画はパソコンの中だけで処理し、どこにも送りません。">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -24,7 +24,7 @@
 </div>
 <header class="topbar">
   <div class="brand">
-    <span>checkEditor</span>
+    <span class="brand-name">MotionCheck Video</span>
     <div class="project-actions">
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
     </div>
@@ -473,13 +473,14 @@
 </main>
 
 <dialog id="prefsDialog" class="prefs">
-  <div class="prefs-head">
+  <div class="prefs-head" title="ここをドラッグすると、パネルを動かせます（ダブルクリックで中央に戻ります）">
     <h3>環境設定</h3>
     <form method="dialog"><button class="btn small" value="close">閉じる</button></form>
   </div>
   <div class="prefs-tabs" role="tablist">
     <button role="tab" data-prefs-tab="general" class="active" aria-selected="true">一般</button>
     <button role="tab" data-prefs-tab="overlay" aria-selected="false">重ねて表示</button>
+    <button role="tab" data-prefs-tab="about" aria-selected="false">このツールについて</button>
   </div>
   <div data-prefs-body="general">
   <section class="prefs-sec">
@@ -519,18 +520,6 @@
     <p class="note">一覧は別のウインドウで開くので、ツールの横や画面の外に置いたまま操作できます（<kbd>?</kbd> キーでも開けます）。元に戻す <kbd>Ctrl</kbd>+<kbd>z</kbd>、やり直し <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>。</p>
     <button class="btn small" id="openShortcuts">ショートカット一覧を開く</button>
   </section>
-  <section class="prefs-sec about">
-    <h4>このツールについて</h4>
-    <p class="note"><b>checkEditor</b> — アニメーションのチェックバック用に、短い動画をつないだり切り離したりして確認するためのツールです。</p>
-    <ul class="note about-list">
-      <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
-      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、通常レンダリングなど一部の機能が使えない場合があります。</li>
-      <li><b>版：</b><span id="buildId"></span>（不具合を調べるときに、どの版を開いているかを見分ける番号です）</li>
-      <li><b>ライセンス：</b>MIT License（<a href="LICENSE" target="_blank" rel="noopener">全文</a>）。</li>
-      <li><b>使っているライブラリ：</b>mp4box.js（BSD 3-Clause、<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a>）、mp4-muxer（MIT、<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a>）、three.js（MIT、<a href="vendor/three/LICENSE" target="_blank" rel="noopener">ライセンス</a>）、ONNX Runtime Web（MIT、<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a>）</li>
-      <li><b>AI モデル：</b>Depth Anything V2 Small（Apache-2.0、<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a>）。レイアウトカメラの奥行き推定に使い、このパソコンのブラウザの中で動かします。Whisper（MIT）。字幕エディタの音声認識に使い、初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で、transformers.js（Apache-2.0、<a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">GitHub</a>。jsDelivr から読み込み）で動かします。</li>
-    </ul>
-  </section>
   </div>
   <!-- 重ねて表示：クリップ尺の倍率表示・フレーム番号・サムネイル表示を、画面の四隅のどこに出すか -->
   <div data-prefs-body="overlay" hidden>
@@ -562,6 +551,91 @@
     <p class="note" id="ovPosNote" role="status"></p>
     <p class="note">同じ隅に 2 つは置けません。ほかの表示がある隅を選ぶと、その表示と場所が入れ替わります。選んだ位置は、このブラウザに覚えておきます。</p>
     <p class="note">表示のオン／オフは、動画ビュー上のバーの「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のボタンで切り替えます。サムネイル表示に出すものと大きさは、オンにしたときに画面右の「プロパティ」で選べます。</p>
+  </section>
+  </div>
+  <!-- このツールについて：名前・版・連絡先・使用許諾・依存ライブラリ -->
+  <div data-prefs-body="about" hidden>
+  <section class="prefs-sec about">
+    <p class="about-name"><b>MotionCheck Video</b> — アニメーションのチェックバック用 動画ツール</p>
+    <p class="about-lines">
+      版 <span id="buildId"></span><br>
+      © 2026 Mizuno-ganymed<br>
+      お問い合わせ　<span id="aboutMail">mizuno@ganymed.jp</span><br>
+      作った日時 : <span id="buildDate"></span>
+    </p>
+    <div class="row about-env">
+      <span>うまく動かないときは、環境の情報を添えてお問い合わせください</span>
+      <button class="btn small" id="envCopyBtn" title="版・ブラウザ・画面の大きさ・最近のエラーをまとめて、コピーします（動画やファイル名は入りません）">環境の情報をコピー</button>
+    </div>
+    <textarea id="envInfo" readonly hidden spellcheck="false" aria-label="環境の情報"></textarea>
+    <div class="about-actions">
+      <button class="btn small" id="licenseBtn" aria-expanded="false" aria-controls="licensePanel">使用許諾・免責</button>
+      <button class="btn small" id="depsBtn" aria-expanded="false" aria-controls="depsPanel">依存ライブラリのライセンス (<span id="depsCount"></span> 件)</button>
+    </div>
+    <div class="about-panel" id="licensePanel" hidden>
+      <h5>使用許諾・免責</h5>
+      <p class="note">MotionCheck Video は、MIT License で公開しています。</p>
+      <ul class="note about-list">
+        <li>無償で、使う・複製する・改変する・再配布することができます（著作権の表示と、下の許諾の文を残すことが条件です）。</li>
+        <li>このツールは「現状のまま」提供します。動作や結果についての保証はありません。</li>
+        <li>このツールを使ったこと・使えなかったことで生じた損害について、作者は責任を負いません。</li>
+      </ul>
+      <p class="note">正式な条文は、下の英文です。</p>
+      <pre class="license-text">MIT License
+
+Copyright (c) 2026 Mizuno-ganymed
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+This software bundles the following third-party libraries in `vendor/`,
+each under its own license (see the files next to them):
+
+- mp4box.js 0.5.2 — BSD 3-Clause License (vendor/LICENSE.mp4box)
+- mp4-muxer 5.2.2 — MIT License (vendor/LICENSE.mp4-muxer)
+- three.js 0.170.0 — MIT License (vendor/three/LICENSE)
+- ONNX Runtime Web 1.31.1 — MIT License (vendor/ort/LICENSE)
+
+It also bundles the Depth Anything V2 Small depth estimation model (int8 quantized,
+split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE).</pre>
+    </div>
+    <div class="about-panel" id="depsPanel" hidden>
+      <h5>依存ライブラリのライセンス</h5>
+      <ul class="note about-list" id="depsList">
+        <li><b>mp4box.js</b>（BSD 3-Clause）— 動画ファイル（MP4）の読み取り。<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>mp4-muxer</b>（MIT）— 書き出す動画（MP4）の組み立て。<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>three.js</b>（MIT）— レイアウトカメラの 3D 表示。<a href="vendor/three/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>ONNX Runtime Web</b>（MIT）— レイアウトカメラの奥行き推定（AI モデルの実行）。<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>transformers.js</b>（Apache-2.0）— 字幕エディタの音声認識（AI モデルの実行）。使うときに jsDelivr から読み込みます。<a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">GitHub</a></li>
+        <li><b>Depth Anything V2 Small</b>（AI モデル、Apache-2.0）— レイアウトカメラの奥行き推定。このパソコンのブラウザの中で動かします。<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>Whisper</b>（AI モデル、MIT）— 字幕エディタの音声認識。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします。</li>
+      </ul>
+    </div>
+  </section>
+  <section class="prefs-sec about">
+    <h4>このツールについて</h4>
+    <p class="note">アニメーションのチェックバック用に、短い動画をつないだり切り離したりして確認するためのツールです。</p>
+    <ul class="note about-list">
+      <li><b>動画はどこにも送りません。</b>読み込んだ動画の処理と書き出しは、すべてこのパソコンのブラウザの中で行います。</li>
+      <li><b>推奨ブラウザ：</b>パソコンの Chrome / Edge（最新版）。Safari・Firefox では、通常レンダリングなど一部の機能が使えない場合があります。</li>
+    </ul>
   </section>
   </div>
 </dialog>
