@@ -377,7 +377,7 @@
   const TF_PROPS = ['x', 'y', 's', 'r'];
   const tfDefault = () => ({ x: 0, y: 0, s: 1, r: 0 });
   const tfPick = (k) => ({ x: k.x, y: k.y, s: k.s, r: k.r });
-  const tfTool = { on: false, sig: '' }; // プレビューをドラッグして動かすツール
+  const tfTool = { on: false, sig: '', hover: null, drag: null }; // プレビューをドラッグして動かすツール
   const maskTool = { on: false, sig: '', drawing: null }; // トラックのマスク（手描きの範囲）を描くツール
   const keyPick = { clip: null };          // 色抜きの色を、プレビューから拾っている最中のクリップ
   let tfVersion = 0;                      // 動きを変えるたびに増やす（表示の更新用）
@@ -549,9 +549,16 @@
     return { clip: p.clip, t: clamp(state.progT - st, 0, clipOutDuration(p.clip)) };
   }
   // 動きツールの枠（画面に収めた映像の板の位置）。ガイドと同じく画面に重ねるだけで、録画や書き出しには入らない
-  function drawTfBox(dpr) {
+  /*
+   * スライドのマニピュレータ（プレビューに重ねる操作用の図。ガイドと同じく、録画や書き出しには入らない）
+   *   中心の丸：自由に移動 ／ 赤い矢印：横だけ ／ 緑の矢印：縦だけ ／ 斜めの四角：拡大縮小 ／ 輪：回転 ／ 枠の角：拡大縮小
+   *   大きさは画面上でいつも同じ（CSS px）。クリップの中心が画面の外へ出たときは、画面の端に寄せて、いつでもつかめるようにする
+   */
+  const GIZ = { ring: 60, arrow: 44, head: 11, scale: 38, center: 6.5, corner: 4.5 };
+  // u：CSS px → 重ねる画面（overlay）の px
+  function tfGizmoGeom(u) {
     const tg = tfToolTarget();
-    if (!tg) return;
+    if (!tg) return null;
     const v = tfAt(tg.clip, tg.t);
     const W = screen.width, H = screen.height;
     const k = overlay.width / W;
@@ -559,22 +566,81 @@
     const a = (v.r * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
     const pt = (dx, dy) => [cx + v.s * k * (dx * cos - dy * sin), cy + v.s * k * (dx * sin + dy * cos)];
     const pts = [pt(-W / 2, -H / 2), pt(W / 2, -H / 2), pt(W / 2, H / 2), pt(-W / 2, H / 2)];
+    const m = Math.min((GIZ.ring + 8) * u, overlay.width / 2, overlay.height / 2);
+    const gx = clamp(cx, m, overlay.width - m), gy = clamp(cy, m, overlay.height - m);
+    return { tg, v, cx, cy, a, pts, gx, gy };
+  }
+  // 押した・重ねた位置が、マニピュレータのどこか：'move' | 'x' | 'y' | 'scale' | 'rotate' | 'corner' | null
+  function tfGizmoHit(clientX, clientY, coarse) {
+    const r = overlay.getBoundingClientRect();
+    if (!r.width) return null;
+    const u = overlay.width / r.width;
+    const g = tfGizmoGeom(u);
+    if (!g) return null;
+    const tol = (coarse ? 16 : 8) * u; // 指のときは広めに
+    const px = (clientX - r.left) * u, py = (clientY - r.top) * u;
+    const x = px - g.gx, y = py - g.gy;
+    const d = Math.hypot(x, y);
+    const sq = GIZ.scale * Math.SQRT1_2 * u;
+    if (d <= GIZ.center * u + tol * 0.6) return 'move';
+    if (Math.hypot(x - sq, y + sq) <= tol + 3 * u) return 'scale';
+    const len = (GIZ.arrow + GIZ.head) * u + tol * 0.5;
+    if (Math.abs(y) <= tol && x > 0 && x <= len) return 'x';
+    if (Math.abs(x) <= tol && y < 0 && -y <= len) return 'y';
+    if (Math.abs(d - GIZ.ring * u) <= tol) return 'rotate';
+    if (g.pts.some(([qx, qy]) => Math.hypot(px - qx, py - qy) <= tol + 2 * u)) return 'corner';
+    return null;
+  }
+  function drawTfBox(dpr) {
+    const u = overlay.clientWidth ? overlay.width / overlay.getBoundingClientRect().width : dpr;
+    const g = tfGizmoGeom(u);
+    if (!g) return;
+    const { pts, gx, gy, cx, cy, a } = g;
+    const hot = (tfTool.drag && tfTool.drag.part) || tfTool.hover;
+    const TEAL = '#4fd1c5', RED = '#ff6b6b', GREEN = '#63d471', YEL = '#f6c84c', DARK = 'rgba(0,0,0,.6)';
     octx.save();
-    octx.lineWidth = 1.5 * dpr;
-    octx.strokeStyle = '#4fd1c5';
-    octx.setLineDash([6 * dpr, 4 * dpr]);
+    octx.lineJoin = 'round';
+    octx.lineCap = 'round';
+    // どんな絵の上でも見えるように、暗いふち → 色 の順に 2 度描く
+    const line = (color, w, path) => {
+      octx.beginPath(); path();
+      octx.strokeStyle = DARK; octx.lineWidth = (w + 2) * u; octx.stroke();
+      octx.strokeStyle = color; octx.lineWidth = w * u; octx.stroke();
+    };
+    const shape = (color, path) => {
+      octx.beginPath(); path(); octx.closePath();
+      octx.fillStyle = color; octx.fill();
+      octx.strokeStyle = DARK; octx.lineWidth = 1 * u; octx.stroke();
+    };
+    // 枠（画面に収めた映像の板）と、角のつまみ（拡大縮小）
+    octx.lineWidth = 1.5 * u;
+    octx.strokeStyle = TEAL;
+    octx.setLineDash([6 * u, 4 * u]);
     octx.beginPath();
     pts.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y)));
     octx.closePath();
     octx.stroke();
+    // 中心が画面の外にあるとき：マニピュレータから本当の中心へ点線
+    if (Math.abs(gx - cx) > 0.5 || Math.abs(gy - cy) > 0.5) { octx.beginPath(); octx.moveTo(gx, gy); octx.lineTo(cx, cy); octx.stroke(); }
     octx.setLineDash([]);
-    // 中心と、上の向き
-    const [tx, ty] = pt(0, -H / 2);
-    octx.beginPath();
-    octx.moveTo(cx - 8 * dpr, cy); octx.lineTo(cx + 8 * dpr, cy);
-    octx.moveTo(cx, cy - 8 * dpr); octx.lineTo(cx, cy + 8 * dpr);
-    octx.moveTo(cx, cy); octx.lineTo(cx + (tx - cx) * 0.25, cy + (ty - cy) * 0.25);
-    octx.stroke();
+    const cs = (hot === 'corner' ? GIZ.corner + 1.5 : GIZ.corner) * u;
+    for (const [x, y] of pts) shape(hot === 'corner' ? '#fff' : TEAL, () => octx.rect(x - cs, y - cs, cs * 2, cs * 2));
+    // 輪（回転）と、クリップの上の向きを示すつまみ
+    const R = GIZ.ring * u;
+    line(hot === 'rotate' ? '#ffe9a8' : YEL, hot === 'rotate' ? 3 : 2, () => octx.arc(gx, gy, R, 0, Math.PI * 2));
+    shape(hot === 'rotate' ? '#fff' : YEL, () => octx.arc(gx + R * Math.sin(a), gy - R * Math.cos(a), 5 * u, 0, Math.PI * 2));
+    // 矢印（横：赤、縦：緑）
+    const A = GIZ.arrow * u, Hd = GIZ.head * u, hw = 5.5 * u;
+    line(hot === 'x' ? '#ffb3b3' : RED, hot === 'x' ? 3.5 : 2.5, () => { octx.moveTo(gx + 11 * u, gy); octx.lineTo(gx + A, gy); });
+    shape(hot === 'x' ? '#ffb3b3' : RED, () => { octx.moveTo(gx + A + Hd, gy); octx.lineTo(gx + A, gy - hw); octx.lineTo(gx + A, gy + hw); });
+    line(hot === 'y' ? '#b9f2c0' : GREEN, hot === 'y' ? 3.5 : 2.5, () => { octx.moveTo(gx, gy - 11 * u); octx.lineTo(gx, gy - A); });
+    shape(hot === 'y' ? '#b9f2c0' : GREEN, () => { octx.moveTo(gx, gy - A - Hd); octx.lineTo(gx - hw, gy - A); octx.lineTo(gx + hw, gy - A); });
+    // 斜めの四角（拡大縮小）
+    const sq = GIZ.scale * Math.SQRT1_2 * u, ss = (hot === 'scale' ? 6.5 : 5) * u;
+    line(hot === 'scale' ? '#fff' : TEAL, 1.5, () => { octx.moveTo(gx + 8 * u, gy - 8 * u); octx.lineTo(gx + sq, gy - sq); });
+    shape(hot === 'scale' ? '#fff' : TEAL, () => octx.rect(gx + sq - ss, gy - sq - ss, ss * 2, ss * 2));
+    // 中心（自由に移動）
+    shape(hot === 'move' ? '#fff' : '#e6e9ef', () => octx.arc(gx, gy, (hot === 'move' ? GIZ.center + 1.5 : GIZ.center) * u, 0, Math.PI * 2));
     octx.restore();
   }
 
@@ -1947,7 +2013,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1208f'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -2729,7 +2795,7 @@
             c.flipH ? el('span', { class: 'badge-flip', title: '左右反転' }, '⇋') : null,
             c.key && c.key.on ? el('span', { class: 'badge-flip', title: `色抜き（${c.key.color} を透明に）` }, '抜') : null,
             c.flipV ? el('span', { class: 'badge-flip', title: '上下反転' }, '⇅') : null,
-            c.ready && clipHasTf(c) ? el('span', { class: 'badge-flip', title: c.tfKeys.length ? `動き（キー ${c.tfKeys.length}）` : '動き（位置・スケール・回転）' }, '✥') : null),
+            c.ready && clipHasTf(c) ? el('span', { class: 'badge-flip', title: c.tfKeys.length ? `スライド（キー ${c.tfKeys.length}）` : 'スライド（位置・スケール・回転）' }, '✥') : null),
         ),
         el('div', { class: 'acts' },
           el('div', { class: 'acts-row' },
@@ -3153,7 +3219,7 @@
     if (tfKeyNear(c, tg.t)) { toast('この位置にはもうキーがあります'); return; }
     commit();
     c.tfKeys.push({ id: uid(), t: snapOut(tg.t), ...tfAt(c, tg.t), ease: false });
-    toast(`動きのキーを打ちました（クリップの頭から ${fmt(tg.t)}）`);
+    toast(`スライドのキーを打ちました（クリップの頭から ${fmt(tg.t)}）`);
     tfChanged();
   }
   function deleteTfKey(c, id) {
@@ -3171,7 +3237,7 @@
     commit();
     c.tf = tfDefault();
     c.tfKeys = [];
-    toast(`${c.name}：動きをリセットしました`);
+    toast(`${c.name}：スライドをリセットしました`);
     tfChanged();
   }
   function seekTfTime(c, t) {
@@ -3208,8 +3274,8 @@
     }
     tfPanelSig = sig;
     box.innerHTML = '';
-    box.append(el('div', { class: 'group-title' }, '動き（位置・スケール・回転）',
-      tg ? el('button', { class: 'btn small', title: 'このクリップの動きをすべて消して、元の位置・大きさに戻す', onclick: () => resetTf(tg.c) }, 'リセット') : null));
+    box.append(el('div', { class: 'group-title' }, 'スライド（位置・スケール・回転）',
+      tg ? el('button', { class: 'btn small', title: 'このクリップのスライドをすべて消して、元の位置・大きさに戻す', onclick: () => resetTf(tg.c) }, 'リセット') : null));
     if (!tg) { box.append(el('p', { class: 'note' }, '読み込みが終わると編集できます。')); return; }
     if (tg.outside) {
       box.append(el('p', { class: 'note' }, '再生位置が、このクリップの外にあります。'),
@@ -3237,12 +3303,12 @@
       el('div', { class: 'row' }, el('span', { class: 'lbl', title: '時計回りがプラス' }, '回転'),
         inp(r1(v.r), { step: 1, onchange: (n) => setTfValues(c, { r: n }) }), el('span', { class: 'muted' }, '°')),
       el('div', { class: 'row tf-keybar' },
-        el('button', { class: 'btn small', title: '前の動きのキーへ', disabled: !hasPrev, onclick: () => stepTfKey(c, t, -1) }, '◀◆'),
+        el('button', { class: 'btn small', title: '前のスライドのキーへ', disabled: !hasPrev, onclick: () => stepTfKey(c, t, -1) }, '◀◆'),
         key
-          ? el('button', { class: 'btn small on', title: 'この位置の動きのキーを削除', onclick: () => deleteTfKey(c, key.id) }, '◆ キーを削除')
-          : el('button', { class: 'btn small', title: '現在位置に、いまの値で動きのキーを打つ', onclick: () => addTfKey(c) }, '◆ キーを打つ'),
-        el('button', { class: 'btn small', title: '次の動きのキーへ', disabled: !hasNext, onclick: () => stepTfKey(c, t, 1) }, '◆▶'),
-        el('button', { class: 'btn small' + (tfTool.on ? ' on' : ''), title: 'プレビューをドラッグして動かす（t）', onclick: () => setTfTool(!tfTool.on) }, '✥ 画面で動かす')),
+          ? el('button', { class: 'btn small on', title: 'この位置のスライドのキーを削除', onclick: () => deleteTfKey(c, key.id) }, '◆ キーを削除')
+          : el('button', { class: 'btn small', title: '現在位置に、いまの値でスライドのキーを打つ', onclick: () => addTfKey(c) }, '◆ キーを打つ'),
+        el('button', { class: 'btn small', title: '次のスライドのキーへ', disabled: !hasNext, onclick: () => stepTfKey(c, t, 1) }, '◆▶'),
+        el('button', { class: 'btn small' + (tfTool.on ? ' on' : ''), title: 'プレビューにマニピュレータを出して、移動・拡大縮小・回転する（t）', onclick: () => setTfTool(!tfTool.on) }, '✥ 画面で動かす')),
     );
     if (ks.length) {
       const ul = el('ul', { class: 'key-list' });
@@ -3396,10 +3462,12 @@
     placeToolMenus(on);
     stage.classList.toggle('tf-tool', on);
     tfTool.sig = '';
+    tfTool.hover = null;
+    stage.dataset.tfPart = '';
     drawOverlay();
     renderInspector(); // 動きツールの間は、「動き」の欄をクリップの情報のすぐ下へ
     renderTfPanel(true);
-    if (!quiet) toast(on ? '動き：ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転（t で終了）' : '動きツールを終了しました');
+    if (!quiet) toast(on ? 'スライド：マニピュレータの中心・矢印で移動、四角と枠の角で拡大縮小、輪で回転（t で終了）' : 'スライドを終了しました');
   }
   function startTfDrag(e) {
     if (blockedWhileRec()) return;
@@ -3413,19 +3481,35 @@
     const r = screen.getBoundingClientRect();
     const W = screen.width, H = screen.height;
     const v0 = tfAt(c, tg.t);
-    const mode = e.shiftKey ? 'scale' : e.altKey ? 'rotate' : 'move';
     const x0 = e.clientX, y0 = e.clientY;
-    const cx = r.left + (0.5 + v0.x) * r.width, cy = r.top + (0.5 + v0.y) * r.height;
+    // マニピュレータのどこを押したか。何もない所は、これまでどおり：ドラッグで移動、Shift で拡大縮小、Alt で回転
+    const hit = tfGizmoHit(x0, y0, e.pointerType === 'touch');
+    const mode = hit || (e.shiftKey ? 'shiftscale' : e.altKey ? 'rotate' : 'move');
+    const u = overlay.width / r.width;
+    const g = tfGizmoGeom(u);
+    const ccx = r.left + (0.5 + v0.x) * r.width, ccy = r.top + (0.5 + v0.y) * r.height; // クリップの中心（画面の外のこともある）
+    const gax = g ? r.left + g.gx / u : ccx, gay = g ? r.top + g.gy / u : ccy;           // マニピュレータの中心
+    // 回す・拡大縮小の軸：マニピュレータを押したときはその中心、枠の角や何もない所はクリップの中心
+    const cx = hit === 'rotate' || hit === 'scale' ? gax : ccx, cy = hit === 'rotate' || hit === 'scale' ? gay : ccy;
+    const d0 = Math.max(4, Math.hypot(x0 - cx, y0 - cy));
     let prevA = Math.atan2(y0 - cy, x0 - cx), acc = 0;
     let committed = false;
+    tfTool.drag = { part: hit || (mode === 'shiftscale' ? 'scale' : mode) };
     stage.classList.add('tf-dragging');
+    drawOverlay();
     drag(e, (ev) => {
       if (!committed) { commit(); committed = true; }
       let vals, label;
-      if (mode === 'move') {
-        vals = { x: v0.x + (ev.clientX - x0) / r.width, y: v0.y + (ev.clientY - y0) / r.height };
+      if (mode === 'move' || mode === 'x' || mode === 'y') {
+        // 矢印は、その向きだけ動かす
+        vals = { x: mode === 'y' ? v0.x : v0.x + (ev.clientX - x0) / r.width, y: mode === 'x' ? v0.y : v0.y + (ev.clientY - y0) / r.height };
         label = `位置 X ${Math.round(vals.x * W)}  Y ${Math.round(vals.y * H)} px`;
-      } else if (mode === 'scale') {
+      } else if (mode === 'scale' || mode === 'corner') {
+        // 中心から離すと大きく、近づけると小さく（押した位置を 1 倍として、中心からの距離の比）
+        const s = clamp((v0.s * Math.hypot(ev.clientX - cx, ev.clientY - cy)) / d0, 0.01, 20);
+        vals = { s };
+        label = `スケール ${(s * 100).toFixed(1)}%`;
+      } else if (mode === 'shiftscale') {
         // 右・上へ動かすと大きく、左・下へ動かすと小さく
         const s = clamp(v0.s * Math.pow(2, (ev.clientX - x0 - (ev.clientY - y0)) / 200), 0.01, 20);
         vals = { s };
@@ -3447,9 +3531,22 @@
       showTip(ev.clientX, ev.clientY, label);
     }, () => {
       stage.classList.remove('tf-dragging');
+      tfTool.drag = null;
+      drawOverlay();
       if (committed) tfChanged();
     });
   }
+  // マニピュレータに重ねたら、つかめる所を明るくして、カーソルを変える
+  function tfHover(e) {
+    if (!tfTool.on || tfTool.drag) return;
+    const part = e && !liveRec() ? tfGizmoHit(e.clientX, e.clientY, e.pointerType === 'touch') : null;
+    if (part === tfTool.hover) return;
+    tfTool.hover = part;
+    stage.dataset.tfPart = part || '';
+    drawOverlay();
+  }
+  stage.addEventListener('pointermove', tfHover);
+  stage.addEventListener('pointerleave', () => tfHover(null));
 
   function selectKey(c, keyId, seekTo) {
     state.selectedKeyId = keyId;
@@ -3713,7 +3810,7 @@
       for (const k of c.tfKeys) {
         if (k.t > dur + EPS) continue;
         const on = curTf && curTf.clip === c && Math.abs(curTf.t - k.t) < 0.5 / settings.fps;
-        const d = el('div', { class: 'tfk' + (on ? ' sel' : ''), style: `left:${pct(k.t, dur)}`, title: `動きのキー ${fmt(k.t)}（クリックで移動・ドラッグで時間をずらす）` });
+        const d = el('div', { class: 'tfk' + (on ? ' sel' : ''), style: `left:${pct(k.t, dur)}`, title: `スライドのキー ${fmt(k.t)}（クリックで移動・ドラッグで時間をずらす）` });
         d.addEventListener('pointerdown', (e) => { useTrack(tr); startTfKeyDrag(e, c, k, dur); });
         block.append(d);
       }
@@ -3972,7 +4069,7 @@
       tfVersion++;
       seekTfTime(c, k.t);
       renderProgramTimeline();
-      showTip(ev.clientX, progTl.getBoundingClientRect().top, `動きのキー ${fmt(k.t)}`);
+      showTip(ev.clientX, progTl.getBoundingClientRect().top, `スライドのキー ${fmt(k.t)}`);
     }, () => { if (moved) tfChanged(); });
   }
 
@@ -4109,7 +4206,7 @@
   function cmdKey() { if (SPEED_KEYS) cmdAddKey(); else cmdAddTfKey(); }
   function cmdAddTfKey() {
     const pos = currentSourcePos();
-    if (!pos || pos.clip.gap) { toast('動きのキーは、クリップの上で打ってください'); return; }
+    if (!pos || pos.clip.gap) { toast('スライドのキーは、クリップの上で打ってください'); return; }
     if (pos.clip.id !== state.selectedId) selectClip(pos.clip.id, { keepTime: true });
     addTfKey(pos.clip);
   }
@@ -5359,7 +5456,7 @@
   onTap($('#setInBtn'), cmdSetIn);
   onTap($('#setOutBtn'), cmdSetOut);
   onTap($('#addKeyBtn'), cmdKey);
-  $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、動き（位置・スケール・回転）のキーを打つ (k)';
+  $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)';
 
   // ガイド設定
   // 構図ガイドの表示／非表示（「構図ガイド」のボタン。オンの間は色が付く）
@@ -6147,7 +6244,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

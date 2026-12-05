@@ -76,7 +76,7 @@
         <!-- サムネイル表示のメニュー：ふだんは右のプロパティパネルに出す（app.js の placeToolMenus が移す）。パネルが見えていないときは、ここ -->
         <div class="pencil-tools" id="pipTools">
           <div class="trow"><span class="lbl">表示するもの</span>
-          <select id="pipTrackBar" title="サムネイル表示に出すもの：元の速さの元動画、またはタイムライン A / B / C（伸縮・静止・動きを入れた状態）">
+          <select id="pipTrackBar" title="サムネイル表示に出すもの：元の速さの元動画、またはタイムライン A / B / C（伸縮・静止・スライドを入れた状態）">
             <option value="orig">元の速さ</option>
             <option value="A">タイムライン A</option>
             <option value="B">タイムライン B</option>
@@ -132,8 +132,8 @@
           <div class="trow"><span class="lbl">範囲</span>
           <button class="btn small" id="maskClear" title="このトラックのマスクを消す">消す</button></div>
         </div>
-        <button class="btn small" id="tfToolBtn" title="動き：プレビューをドラッグしてクリップを動かす（t）。ドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転。値とキーは「プロパティ」タブの「動き」で編集できます">✥ 動き</button>
-        <span class="tf-hint" id="tfToolHint" hidden>ドラッグ：移動 ／ Shift：拡大縮小 ／ Alt：回転</span>
+        <button class="btn small" id="tfToolBtn" title="スライド：プレビューにマニピュレータを出して、クリップを移動・拡大縮小・回転します（t）。中心の丸・矢印で移動、四角と枠の角で拡大縮小、輪で回転。値とキーは「プロパティ」タブの「スライド」で編集できます">✥ スライド</button>
+        <span class="tf-hint" id="tfToolHint" hidden>中心・矢印：移動 ／ 四角・枠の角：拡大縮小 ／ 輪：回転</span>
       </div>
       </div>
     </div>
@@ -166,7 +166,7 @@
       </div>
       <div class="tp-right">
         <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>
-        <button class="btn" id="addKeyBtn" title="現在位置に、動き（位置・スケール・回転）のキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
+        <button class="btn" id="addKeyBtn" title="現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
         <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out <span class="kbd-hint">[o]</span></button>
       </div>
     </div>
@@ -175,7 +175,7 @@
   <!-- 右: インスペクタ -->
   <aside class="panel inspector">
     <div class="tabs">
-      <button data-tab="clip" class="active" title="選んだもの（クリップ・鉛筆・マスク・動き）の情報とメニュー">プロパティ</button>
+      <button data-tab="clip" class="active" title="選んだもの（クリップ・鉛筆・マスク・スライド）の情報とメニュー">プロパティ</button>
       <button data-tab="guides">構図ガイド</button>
       <button data-tab="output">書き出し</button>
     </div>
@@ -193,9 +193,9 @@
         <div id="propMaskSlot"></div>
       </div>
       <div class="group prop-tool" id="propTf" hidden>
-        <div class="group-title">✥ 動き<button class="btn small" data-tool-end="tf" title="動きツールを終了 (t)">終了</button></div>
+        <div class="group-title">✥ スライド<button class="btn small" data-tool-end="tf" title="スライドを終了 (t)">終了</button></div>
         <div id="propTfSlot"></div>
-        <p class="note">数値やキーは、すぐ下の「動き（位置・スケール・回転）」で入力できます。</p>
+        <p class="note">赤い矢印は横だけ、緑の矢印は縦だけ動かします。輪は <kbd>Shift</kbd> を押すと 15°刻み。何もない所のドラッグは移動（<kbd>Shift</kbd>：拡大縮小、<kbd>Alt</kbd>：回転）。数値やキーは、すぐ下の「スライド（位置・スケール・回転）」で入力できます。</p>
       </div>
       <div class="group prop-tool" id="propPip" hidden>
         <div class="group-title">サムネイル表示<button class="btn small" data-tool-end="pip" title="サムネイル表示をオフにする">オフにする</button></div>
@@ -453,7 +453,7 @@
         <span class="tl-legend">
           <span class="sk-on">クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
           <span class="sk-off">クリップ名の帯をドラッグで並べ替え ／ クリップの右端をドラッグで長さ（＝伸縮率）を変更</span>
-          <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー
+          <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>スライドのキー
         </span>
       </div>
       <div class="prog-wrap">
@@ -492,7 +492,7 @@
         <option value="mobile">スマホ用（確認に絞った画面）</option>
       </select>
     </div>
-    <p class="note">スマホ用は、再生・フレーム送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・動き・マスクなどは隠します（「詳細設定を開く」から、書き出しや構図ガイドは使えます）。</p>
+    <p class="note">スマホ用は、再生・フレーム送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・スライド・マスクなどは隠します（「詳細設定を開く」から、書き出しや構図ガイドは使えます）。</p>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
