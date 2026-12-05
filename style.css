@@ -591,6 +591,19 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .about-list { margin: 4px 0 0; padding-left: 18px; }
 .about-list li { margin-bottom: 4px; }
 .about a { color: #8fb4ff; }
+/* 「このツールについて」タブ：名前・版・連絡先と、使用許諾・依存ライブラリ */
+.about-name { margin: 0 0 8px; font-size: 14px; }
+.about-lines { margin: 0 0 10px; font-size: 13px; line-height: 1.9; }
+#aboutMail { user-select: all; -webkit-user-select: all; }
+.about-env { align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+#envInfo { display: block; width: 100%; height: 132px; margin-top: 8px; padding: 8px; resize: vertical; background: #0004; color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#envInfo[hidden] { display: none; }
+.about-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.about-actions .btn[aria-expanded="true"] { border-color: var(--accent); }
+.about-panel { margin-top: 10px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 8px; background: #0003; }
+.about-panel h5 { margin: 0 0 6px; font-size: 13px; }
+.about-panel .note { margin: 0 0 6px; }
+.license-text { margin: 6px 0 0; padding: 8px; max-height: 200px; overflow: auto; white-space: pre-wrap; background: #0004; border-radius: 6px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #saveDialog { width: min(560px, calc(100vw - 32px)); }
 #saveDialog .path { width: 100%; }
 #saveMsg:empty { display: none; }
@@ -603,6 +616,9 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .prefs { width: min(560px, calc(100vw - 32px)); padding: 0; }
 .prefs-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .prefs-head h3 { margin: 0; }
+/* 環境設定のパネルは、見出しの帯をドラッグして動かせる */
+.prefs-head { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.prefs-head button { cursor: pointer; }
 .prefs-head form { margin: 0; }
 /* 環境設定のタブ（一般 / 重ねて表示） */
 .prefs-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }

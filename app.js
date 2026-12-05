@@ -1,4 +1,4 @@
-/* checkEditor — 複数動画の連結・トリム・キー区間のタイミング編集・構図ガイド */
+/* MotionCheck Video（旧名 checkEditor） — 複数動画の連結・トリム・キー区間のタイミング編集・構図ガイド */
 (() => {
   'use strict';
 
@@ -2013,8 +2013,16 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1208i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const APP_NAME = 'MotionCheck Video';
+  const BUILD = '1208j'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 15:02:00'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
+  { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
+  // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
+  const errLog = [];
+  function logErr(m) { errLog.push(`${new Date().toLocaleTimeString('ja-JP')} ${String(m).slice(0, 300)}`); if (errLog.length > 20) errLog.shift(); }
+  window.addEventListener('error', (e) => logErr((e.message || 'error') + (e.filename ? `（${e.filename.split('/').pop()}:${e.lineno}）` : '')));
+  window.addEventListener('unhandledrejection', (e) => logErr('Promise: ' + ((e.reason && e.reason.message) || e.reason)));
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
     diag.errs = {};
@@ -4691,7 +4699,7 @@
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = '字幕エディタに渡す動画を作っています… ' + text;
       }, controller.signal);
-      return new File([res.blob], `checkEditor_${frameStamp()}.mp4`, { type: 'video/mp4' });
+      return new File([res.blob], `MotionCheckVideo_${frameStamp()}.mp4`, { type: 'video/mp4' });
     } catch (e) {
       if (e && e.name === 'AbortError') toast('中止しました');
       else { console.error(e); showMessage('編集結果を書き出せませんでした: ' + ((e && e.message) || e)); }
@@ -5301,9 +5309,85 @@
     $$('[data-prefs-body]').forEach((x) => { x.hidden = x.dataset.prefsBody !== name; });
   }
   $$('[data-prefs-tab]').forEach((b) => b.addEventListener('click', () => setPrefsTab(b.dataset.prefsTab)));
+  /*
+   * 環境設定のパネルを動かす
+   *   見出しの帯（「環境設定」と書いてある所）をドラッグすると、パネルを好きな所へ動かせる。
+   *   見出しの帯が画面の外へ出て、つかめなくならないように止める。ダブルクリックで中央に戻る。
+   *   動かした位置は、ページを開いている間は覚えている（閉じて開き直しても同じ所に出る）
+   */
+  function placePrefs(x, y) {
+    const d = $('#prefsDialog');
+    const w = d.offsetWidth;
+    x = clamp(x, 160 - w, window.innerWidth - 80); // 左へ寄せたときは「閉じる」の左に、つかむ所が残るように
+    y = clamp(y, 0, Math.max(0, window.innerHeight - 48));
+    Object.assign(d.style, { margin: '0', left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+  }
+  function keepPrefsInView() {
+    const d = $('#prefsDialog');
+    if (d.open && d.style.left) placePrefs(parseFloat(d.style.left), parseFloat(d.style.top));
+  }
+  function centerPrefs() { Object.assign($('#prefsDialog').style, { margin: '', left: '', top: '', right: '', bottom: '' }); }
+  {
+    const d = $('#prefsDialog'), head = d.querySelector('.prefs-head');
+    let drag = null;
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button || e.target.closest('button, a, input, select')) return;
+      const r = d.getBoundingClientRect();
+      drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      try { head.setPointerCapture(e.pointerId); } catch { /* つかめない環境でも、動かせるだけ動かす */ }
+      e.preventDefault();
+    });
+    head.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) placePrefs(e.clientX - drag.dx, e.clientY - drag.dy); });
+    const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+    head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) centerPrefs(); });
+    window.addEventListener('resize', keepPrefsInView);
+  }
+  /*
+   * 「このツールについて」タブ
+   *   使用許諾・免責／依存ライブラリのライセンス：ボタンで、その場に開く・閉じる。
+   *   環境の情報をコピー：版・ブラウザ・画面・最近のエラーをまとめて、コピーする（問い合わせのメールに貼る用）。
+   *   動画・ファイル名・開いている場所のパスは入れない。どこにも送らない
+   */
+  function envInfoText() {
+    const yes = (v) => (v ? '○' : '×');
+    return [
+      `${APP_NAME} 版 ${BUILD}（作った日時 ${BUILD_DATE}）`,
+      `開いた所: ${location.host || 'パソコンの中のファイル'}${window.self !== window.top ? '（ほかのページの中）' : ''}`,
+      `ブラウザ: ${navigator.userAgent}`,
+      `画面: ${window.innerWidth}×${window.innerHeight}（倍率 ${window.devicePixelRatio || 1}）／ ${document.body.classList.contains('mobile') ? 'スマホ用' : 'パソコン用'}の画面`,
+      `機能: WebCodecs の書き出し ${yes(window.VideoEncoder)}・読み取り ${yes(window.VideoDecoder)}／保存先を選ぶ ${yes(window.showSaveFilePicker)}／デスクトップアプリ ${yes(desktop && desktop.fs)}`,
+      `クリップ: ${clips.length} 本`,
+      `最近のエラー: ${errLog.length ? '' : 'なし'}`,
+      ...errLog.map((x) => '  ' + x),
+    ].join('\n');
+  }
+  $('#depsCount').textContent = $$('#depsList > li').length;
+  for (const [btn, panel] of [['#licenseBtn', '#licensePanel'], ['#depsBtn', '#depsPanel']]) {
+    $(btn).addEventListener('click', () => {
+      const open = $(panel).hidden;
+      $(panel).hidden = !open;
+      $(btn).setAttribute('aria-expanded', String(open));
+      if (open) $(panel).scrollIntoView({ block: 'nearest' });
+    });
+  }
+  $('#envCopyBtn').addEventListener('click', async () => {
+    const ta = $('#envInfo');
+    ta.value = envInfoText();
+    ta.hidden = false;
+    try {
+      await navigator.clipboard.writeText(ta.value);
+      toast('環境の情報をコピーしました。お問い合わせのメールに貼り付けてください');
+    } catch {
+      ta.focus(); ta.select();
+      toast('下の文字を選んであります。コピーして、お問い合わせのメールに貼り付けてください');
+    }
+  });
   function openPrefs(focusId) {
     const d = $('#prefsDialog');
     if (!d.open) d.showModal();
+    keepPrefsInView(); // 動かしたあとで画面の大きさが変わっていても、つかめる所に出す
     if (focusId) {
       const t = $(focusId);
       const body = t && t.closest('[data-prefs-body]');

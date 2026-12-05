@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>レイアウトカメラ — checkEditor</title>
+<title>レイアウトカメラ — MotionCheck Video</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- レイアウトカメラ：1枚の絵を奥行き推定で簡易的に立体化し、カメラの向き・位置・レンズを動かして見え方を確かめる。
-     checkEditor の中（iframe）で開くと、いまのフレームを受け取り、修正案をタイムラインに戻せる。単独でも使える。
+     MotionCheck Video の中（iframe）で開くと、いまのフレームを受け取り、修正案をタイムラインに戻せる。単独でも使える。
      奥行き推定：Depth Anything V2 Small（Apache-2.0）を ONNX Runtime Web でブラウザ内実行（絵は外に送らない）。描画：three.js -->
 <style>
 /* VOICE: 作画打ち合わせの道具。静かで正確、操作が主役
@@ -92,7 +92,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
 <header>
   <h1>レイアウトカメラ</h1>
   <p>1枚の絵を立体化して、カメラの向き・位置・レンズを動かしながら確認します。</p>
-  <div class="hdr-actions embed-only" style="display:none" id="hdrActions"><button class="btn" id="lcClose" type="button">閉じる（checkEditor に戻る）</button></div>
+  <div class="hdr-actions embed-only" style="display:none" id="hdrActions"><button class="btn" id="lcClose" type="button">閉じる（MotionCheck Video に戻る）</button></div>
 </header>
 <main class="app">
   <section class="stage">
@@ -117,7 +117,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
 
   <aside>
     <div class="grp embed-only">
-      <h2>checkEditor に戻す</h2>
+      <h2>MotionCheck Video に戻す</h2>
       <p class="src-info" id="srcInfo"></p>
       <div class="row"><label for="backTrack">タイムライン</label><select id="backTrack" style="grid-column:2/4"><option value="A">A</option><option value="B">B</option><option value="C" selected>C</option></select></div>
       <div class="row"><label for="backDur">長さ（フレーム）</label><input type="number" id="backDur" min="1" step="1" value="48" style="grid-column:2/4"></div>
@@ -230,7 +230,7 @@ const view = $('view'), glc = $('gl'), ov = $('ov'), ghost = $('ghost');
 // Depth Anything V2 Small（int8 量子化）。1ファイル 25MB までの配信先に置くため2つに分けてある
 const MODEL_PARTS = ['models/depth-anything-v2-small-q8.part0.bin', 'models/depth-anything-v2-small-q8.part1.bin'], MODEL_BYTES = 35316202;
 const MODEL_CACHE = 'checkeditor-models-v1';
-// checkEditor の中で開いているか（同じサイトの親ページの checkEditor を使う）
+// MotionCheck Video の中で開いているか（同じサイトの親ページの MotionCheck Video を使う）
 const host = (() => { try { return window.parent !== window && window.parent.ClipJoiner ? window.parent : null; } catch { return null; } })();
 if (host) { document.body.classList.add('embedded'); document.getElementById('hdrActions').style.display = ''; }
 const ZFAR = 10, D2R = Math.PI / 180;
@@ -240,7 +240,7 @@ let src = null, depth = null, mesh = null, colorTex = null, depthTex = null, zPi
 const P = new THREE.Vector3(), T = new THREE.Vector3();
 let keyA = null, keyB = null, anim = null;
 
-const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true }); // alpha：checkEditor に戻す絵は、絵のない所を透明にする
+const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true }); // alpha：MotionCheck Video に戻す絵は、絵のない所を透明にする
 const basePR = Math.min(devicePixelRatio || 1, 2);
 renderer.setPixelRatio(basePR);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -682,7 +682,7 @@ $('export').addEventListener('click', () => {
   stopAnim();
   lastFrame = renderFrame(); lastSheet = makeSheet(lastFrame);
   $('sheetImg').src = lastSheet.toDataURL('image/png');
-  const can = true; // checkEditor の中・単独で開いたときは、どちらも保存できる
+  const can = true; // MotionCheck Video の中・単独で開いたときは、どちらも保存できる
   $('saveFrame').hidden = $('saveSheet').hidden = !can;
   $('dlgMsg').textContent = can ? '' : 'この表示では保存ボタンが使えません。画像を右クリック（スマホは長押し）して保存してください。';
   $('dlg').showModal();
@@ -876,9 +876,9 @@ function askAiResult(canvas) {
   });
 }
 
-/* ---------- checkEditor との受け渡し ---------- */
+/* ---------- MotionCheck Video との受け渡し ---------- */
 let back = null; // 受け取ったフレーム：{ time, outW, outH, label }
-// checkEditor から呼ぶ：いまのフレーム（キャンバス）を開いて、奥行きを推定する
+// MotionCheck Video から呼ぶ：いまのフレーム（キャンバス）を開いて、奥行きを推定する
 async function openFromHost(canvas, info) {
   stopAnim();
   back = info;
@@ -903,7 +903,7 @@ $('placeBack').addEventListener('click', async () => {
   const N = Math.round(parseFloat($('backDur').value));
   if (!isFinite(N) || N < 1) { $('backMsg').textContent = '長さ（フレーム数）を正しく入れてください'; $('backMsg').classList.add('err'); return; }
   const D = N / back.fps;
-  // 撮影枠の部分を、checkEditor の出力と同じ大きさで描き出す。絵のない所（裏側の空洞など）は透明にして、元の絵が透けるようにする
+  // 撮影枠の部分を、MotionCheck Video の出力と同じ大きさで描き出す。絵のない所（裏側の空洞など）は透明にして、元の絵が透けるようにする
   const bg = scene.background; scene.background = null; renderer.setClearColor(0x000000, 0);
   const fr = renderFrame(back.outW);
   scene.background = bg;
@@ -949,7 +949,7 @@ if (!host) {
   resetCam();
   // open mid-use: a slight orbit so the 3D effect is visible at load
   rotateAround(T, P, .22, -.12); S.mm = 28;
-} else status('checkEditor からフレームを受け取ると、奥行きを推定します。');
+} else status('MotionCheck Video からフレームを受け取ると、奥行きを推定します。');
 syncUI(); keysText(); request();
 requestAnimationFrame(frame);
 window.dispatchEvent(new Event('layoutcamera-ready'));
