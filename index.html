@@ -29,7 +29,7 @@
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）">＋ 新規プロジェクト</button>
     </div>
     <!-- 環境設定は「新規プロジェクト」のすぐ隣（録画中も押せるよう、project-actions の外に置く） -->
-    <button class="btn small" id="prefsBtn" title="画面の種類・重ねて表示・録画設定・このツールについて">⚙ 環境設定</button>
+    <button class="btn small" id="prefsBtn" title="画面の種類・説明書・重ねて表示・録画設定・このツールについて">⚙ 環境設定</button>
     <!-- 録画・レンダリング：設定は環境設定の「録画設定」。進み具合と「中止」は、ボタンの右に出す -->
     <div class="export-actions">
       <button class="btn small rec" id="recBtn" title="画面に映っているとおりに、操作ごと録画します（再生・停止・スクラブがそのまま入ります）。設定は「⚙ 環境設定」の「録画設定」">● <span class="lbl-long">チェック動画の録画</span><span class="lbl-short">録画</span></button>
@@ -319,7 +319,7 @@
       <div class="group" id="directGroup" hidden>
         <div class="group-title">ffmpeg で直接書き出し（高画質）</div>
         <div id="directUnavailable">
-          <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg フレームンドで書き出し」をお使いください。</p>
+          <p class="note" id="directUnavailableMsg">この機能は、Claude デスクトップアプリでこのツールを「アプリとしてインストール」したときに使えます。それ以外の環境では、下の「ffmpeg コマンドで書き出し」をお使いください。</p>
         </div>
         <div id="directForm" hidden>
           <label class="field-label">ffmpeg の場所（環境設定で指定）</label>
@@ -348,9 +348,9 @@
       </div>
 
       <div class="group" id="ffmpegGroup" hidden>
-        <div class="group-title">ffmpeg フレームンドで書き出し（高画質）</div>
-        <p class="note">同じ編集内容を ffmpeg で処理するフレームンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。「音声none」のクリップは自動で無音として扱います。音声の有無が判定できない形式で音声のない動画を使う場合は、そのクリップを音声offにしてから生成してください。</p>
-        <button class="btn block" id="ffmpegBtn">フレームンドを生成</button>
+        <div class="group-title">ffmpeg コマンドで書き出し（高画質）</div>
+        <p class="note">同じ編集内容を ffmpeg で処理するコマンドを生成します（H.264 / AAC の MP4、実時間を待たずに高画質で出力）。元動画と同じフォルダで実行してください。「音声none」のクリップは自動で無音として扱います。音声の有無が判定できない形式で音声のない動画を使う場合は、そのクリップを音声offにしてから生成してください。</p>
+        <button class="btn block" id="ffmpegBtn">コマンドを生成</button>
         <textarea id="ffmpegOut" class="code hidden" readonly spellcheck="false"></textarea>
         <div class="row hidden" id="ffmpegActions">
           <button class="btn small" id="ffCopy">コピー</button>
@@ -358,7 +358,7 @@
           <button class="btn small" id="ffSaveBat">.bat で保存</button>
           <button class="btn small" id="ffSavePngs" hidden>重ね表示の画像を保存</button>
         </div>
-        <p class="note" id="ffOverlayNote" hidden>クリップ尺の倍率表示・サムネイル表示の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。フレームンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
+        <p class="note" id="ffOverlayNote" hidden>クリップ尺の倍率表示・サムネイル表示の枠と文字は、画像（clipjoiner_*.png）として重ねます。「.sh / .bat で保存」したスクリプトには画像が入っているので、そのまま実行できます。コマンドをコピーして使う場合は、「重ね表示の画像を保存」で画像を元動画と同じフォルダに置いてから実行してください。</p>
       </div>
     </div>
   </aside>
@@ -458,6 +458,11 @@
       <button class="btn small" id="releaseCacheBtn">キャッシュを解放</button>
       <span id="releaseCacheNote" class="muted" role="status"></span>
     </div>
+  </section>
+  <section class="prefs-sec">
+    <h4>説明書</h4>
+    <p class="note">使い方の説明書（画面の見かた、編集、録画・レンダリング、困ったとき）を、別のタブで開きます。</p>
+    <a class="btn small manual-link" href="manual.html" target="cjManual">説明書を開く</a>
   </section>
   <section class="prefs-sec">
     <h4>キーボードショートカット</h4>
@@ -601,6 +606,7 @@
     </div>
     <textarea id="envInfo" readonly hidden spellcheck="false" aria-label="環境の情報"></textarea>
     <div class="about-actions">
+      <a class="btn small manual-link" href="manual.html" target="cjManual">説明書を開く</a>
       <button class="btn small" id="licenseBtn" aria-expanded="false" aria-controls="licensePanel">使用許諾・免責</button>
       <button class="btn small" id="depsBtn" aria-expanded="false" aria-controls="depsPanel">依存ライブラリのライセンス (<span id="depsCount"></span> 件)</button>
     </div>
