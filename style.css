@@ -879,6 +879,18 @@ body.mobile.show-detail .inspector { display: block; }
 body.mobile .tabs { position: static; }
 body.mobile .tabs button { min-height: 44px; font-size: 14px; }
 
+/*
+ * 指で使う画面（スマホ用の画面、または指が主な機器）：長押ししても、文字の選択範囲や吹き出し（コピー・調べる など）を出さない。
+ *   文字を入れる欄は除く（入力・貼り付け・カーソル移動ができるように）。お問い合わせ先（#aboutMail）も、コピーできるように選べるまま
+ *   マウスで使うパソコンは、これまでどおり（文字をドラッグで選べる）
+ */
+body.mobile, body.mobile * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.mobile input, body.mobile textarea, body.mobile [contenteditable] { -webkit-user-select: text; user-select: text; }
+@media (hover: none) and (pointer: coarse) {
+  body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+}
+
 /* フレーム送りボタン：押し続けて繰り返す間、スクロールや長押しのメニュー・文字選択が始まらないように */
 #stepBackBtn, #stepFwdBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #stepBackBtn.holding, #stepFwdBtn.holding { background: #3d4454; border-color: #6ea0ff; }
