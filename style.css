@@ -40,6 +40,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ツール名は、会社のホームページへのリンク（見た目は文字のまま。マウスを乗せると下線） */
 a.brand-name { color: inherit; text-decoration: none; border-radius: 3px; }
 a.brand-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* ツール名と、開発用のサイトの目印 */
+.brand-id { display: inline-flex; align-items: center; gap: 8px; }
+/* 開発用のサイトで開いているときの目印（公開版では出ない） */
+.dev-badge { padding: 1px 8px; border-radius: 10px; background: #e0a100; color: #1a1300; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-decoration: none; white-space: nowrap; }
+.dev-badge:hover { background: #f2b61a; }
+.dev-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dev-badge[hidden] { display: none; }
 a.brand-name:focus-visible, #companyLink:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #prefsBtn { margin-left: -6px; } /* 「新規プロジェクト」とのすき間を、ボタンどうしの間隔（6px）にそろえる */
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
@@ -772,6 +779,9 @@ body.mobile .layout {
 /* 上のバー：名前と環境設定だけ */
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
 body.mobile .brand { flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* 開発用のサイトの目印は、ツール名の下に小さく置く（横幅を取らないので、上のバーは 1 段のまま） */
+body.mobile .brand-id { flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.15; }
+body.mobile .dev-badge { padding: 0 6px; font-size: 10px; line-height: 1.3; letter-spacing: 0; }
 /* スマホ：ボタンは短い表記にして、環境設定と同じ段に並べる */
 body.mobile .lbl-long { display: none; }
 body.mobile .lbl-short { display: inline; }

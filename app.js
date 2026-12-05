@@ -2091,9 +2091,18 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209n'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 22:03:07'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209p'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-05 22:27:43'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
+  // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
+  // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
+  const DEV_HOST = 'preview-check.kouitimizuno.workers.dev';
+  const IS_DEV_SITE = location.protocol === 'https:' && (location.hostname === DEV_HOST || location.hostname.endsWith('-' + DEV_HOST));
+  if (IS_DEV_SITE) {
+    document.body.classList.add('dev-site');
+    const d = document.getElementById('devBadge'); if (d) d.hidden = false;
+    document.title = '【開発版】' + document.title;
+  }
   { const b = document.getElementById('buildDate'); if (b) b.textContent = BUILD_DATE; }
   // 最近のエラーの控え（「このツールについて」の「環境の情報をコピー」に入れる。どこにも送らない）
   const errLog = [];
@@ -5685,8 +5694,8 @@
   $('#prefsBtn').addEventListener('click', () => openPrefs());
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
   $('#openShortcuts').addEventListener('click', openShortcuts);
-  // 説明書：ふつうは同じ場所の manual.html。claude.ai のページには説明書のファイルがないので、公開サイトのものを開く
-  if (hosted) $$('.manual-link').forEach((a) => { a.href = 'https://preview-check.kouitimizuno.workers.dev/manual'; });
+  // 説明書：ふつうは同じ場所の manual.html。claude.ai のページ（開発中の確認用）には説明書のファイルがないので、開発用のサイトのものを開く
+  if (hosted) $$('.manual-link').forEach((a) => { a.href = 'https://' + DEV_HOST + '/manual'; });
   // 録画中は開かない（キーボードで押したときも。ほかのタブを前面にすると、録画が乱れる）
   $('#helpBtn').addEventListener('click', (e) => { if (liveRec()) { e.preventDefault(); toast('録画中は、ヘルプを開けません（録画を終えてから開いてください）'); } });
   // 会社のホームページへのリンク（左上のツール名、「このツールについて」の © 表記）も、録画中は開かない
