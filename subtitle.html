@@ -115,6 +115,11 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
   .pane.list-pane{max-height:80vh}
   .view{height:clamp(200px,38vh,520px)}
 }
+/* 指が主な機器：長押ししても、文字の選択範囲や吹き出しを出さない（文字を入れる欄は除く） */
+@media (hover: none) and (pointer: coarse) {
+  body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+}
 </style>
 </head>
 <body>
