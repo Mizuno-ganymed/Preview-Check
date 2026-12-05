@@ -52,6 +52,20 @@
     }
     if (!info) mp4.flush();
     if (failed || !info) throw new Error('MP4 の構造を読めませんでした');
+    // フラグメント形式（画面録画・配信・一部のカメラのアプリなど）：moov には最初の分しか入っておらず、
+    // 残りのフレームはファイル全体に散らばった moof に入っている。最後まで読んで、すべての moof を拾う
+    // （フレームのデータ（mdat）は読み捨てる。データは書き出しのときにファイルから直接読む）
+    if (info.isFragmented && !failed) {
+      mp4.discardMdatData = true;
+      while (!failed && pos < file.size) {
+        const buf = await file.slice(pos, Math.min(file.size, pos + CH)).arrayBuffer();
+        buf.fileStart = pos;
+        const next = mp4.appendBuffer(buf);
+        pos = typeof next === 'number' && next > pos ? next : pos + buf.byteLength;
+      }
+      mp4.flush();
+      if (failed) throw new Error('MP4 の構造を読めませんでした');
+    }
     const track = info.videoTracks && info.videoTracks[0];
     if (!track) throw new Error('映像トラックがありません');
     const trak = mp4.getTrackById(track.id);
