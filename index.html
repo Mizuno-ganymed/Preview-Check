@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>checkEditor</title>
-<meta name="description" content="アニメーションのチェックバック用の動画編集ツール。複数の動画をつなぎ、頭とお尻のカット、キーごとのタイミング調整、3本のタイムラインの重ね合わせ、構図ガイドができます。動画はパソコンの中だけで処理し、どこにも送りません。">
+<meta name="description" content="アニメーションのチェックバック用の動画編集ツール。複数の動画をつなぎ、頭とお尻のカット、タイミング（伸縮率）の調整、3本のタイムラインの重ね合わせ、構図ガイドができます。動画はパソコンの中だけで処理し、どこにも送りません。">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -166,7 +166,7 @@
       </div>
       <div class="tp-right">
         <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>
-        <button class="btn" id="addKeyBtn" title="現在位置にキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
+        <button class="btn" id="addKeyBtn" title="現在位置に、動き（位置・スケール・回転）のキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
         <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out <span class="kbd-hint">[o]</span></button>
       </div>
     </div>
@@ -428,8 +428,8 @@
         <span class="muted" id="srcTlInfo">クリップ未選択</span>
         <span class="tl-legend">
           <span class="lg in"></span>イン/アウト（ドラッグで頭とお尻をカット）
-          <span class="lg kf"></span>キー（ドラッグで移動）
-          <span class="lg seg"></span>区間（クリックで伸縮率を編集）
+          <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
+          <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
         </span>
       </div>
       <div class="src-tl" id="srcTl">
@@ -451,7 +451,8 @@
         <span class="muted" id="progTlInfo"></span>
         <span class="seg-toggle tool-toggle" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">フレーム</button><button data-unit="sec">秒</button></span>
         <span class="tl-legend">
-          クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更
+          <span class="sk-on">クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
+          <span class="sk-off">クリップ名の帯をドラッグで並べ替え ／ クリップの右端をドラッグで長さ（＝伸縮率）を変更</span>
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>動きのキー
         </span>
       </div>
