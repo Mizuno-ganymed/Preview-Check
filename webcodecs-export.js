@@ -641,7 +641,7 @@
               draw = (gg, bw, bh) => drawLayer(gg, bw, bh, img, iw, ih, s2.rotation, job.fit, qc.flipH, qc.flipV, tf);
             }
           } else if (pipT.source) { pipT.source.close(); pipT.source = null; pipT.sourceClip = null; }
-          drawPipTimeline(g, W, H, ov.pipScale || 0.5, ov.pipCaption, draw);
+          drawPipTimeline(g, W, H, ov.pipScale || 0.5, ov.pipCaption, draw, ov.pipPos);
         } else if (ov.pip && clip) {
           // 元の速さ（1倍）のまま、クリップの頭でそろえた位置
           if (!pipSource || pipSource.clip !== clip) {
@@ -651,10 +651,10 @@
           const pt = clamp(clip.in + (t - leadFirst.get(clip)), clip.in, clip.out - 0.001); // アウト点の手前で止める
           const pimg = await pipSource.src.frameAt(pt);
           const [pw, ph] = pimg ? pipSource.src.size(pimg) : [0, 0];
-          drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV);
+          drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV, ov.pipPos);
         }
-        if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p));
-        if (ov.frameNo && job.frameText && p) { const ft = job.frameText(p, t); if (ft) drawFrameNo(g, W, H, ft); }
+        if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p), ov.badgePos);
+        if (ov.frameNo && job.frameText && p) { const ft = job.frameText(p, t); if (ft) drawFrameNo(g, W, H, ft, ov.frameNoPos); }
         const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
         venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
         vf.close();
@@ -703,16 +703,26 @@
     g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
     g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
   }
-  // 右上：伸縮率（"0.5倍" など）
-  function badgeGeom(g, W, H, text) {
+  /*
+   * 重ねて表示を置く隅：'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下（環境設定の「重ねて表示」で選ぶ）
+   *   幅 bw・高さ bh の箱を、その隅に余白 m を空けて置いたときの左上の座標を返す
+   */
+  const cornerMargin = (W, H) => Math.round(Math.min(W, H) * 0.03);
+  const isRight = (pos) => pos === 'tr' || pos === 'br';
+  const isBottom = (pos) => pos === 'bl' || pos === 'br';
+  function cornerXY(W, H, bw, bh, pos) {
+    const m = cornerMargin(W, H);
+    return { x: isRight(pos) ? W - m - bw : m, y: isBottom(pos) ? H - m - bh : m };
+  }
+  // クリップ尺の倍率表示（"尺0.5倍" など）。最初は右上
+  function badgeGeom(g, W, H, text, pos = 'tr') {
     const fs = Math.max(12, Math.round(H * 0.055));
-    const m = Math.round(Math.min(W, H) * 0.03);
     g.save();
     g.font = `700 ${fs}px ${FONT}`;
     const pad = fs * 0.45;
     const bw = Math.ceil(g.measureText(text).width + pad * 2), bh = Math.ceil(fs + pad * 1.2);
     g.restore();
-    return { x: W - m - bw, y: m, bw, bh, fs };
+    return { ...cornerXY(W, H, bw, bh, pos), bw, bh, fs };
   }
   function drawBadgeAt(g, x, y, gm, text) {
     g.save();
@@ -726,41 +736,46 @@
     g.fillText(text, x + gm.bw / 2, y + gm.bh / 2 + gm.fs * 0.04);
     g.restore();
   }
-  // 左下：クリップのフレーム番号（右上の倍率表示と同じ見た目で、少し小さく）
-  //   text は改行で区切った段（上から「フレーム番号」「ファイル名」）。いちばん下の段を画面の下端に置き、上へ積む。
-  //   どの段も左詰め。2 段目以降（ファイル名）は少し小さく、長くて画面に収まらないときは、収まるまで文字を小さくする（省略しない）
-  function drawFrameNo(g, W, H, text) {
+  // クリップのフレーム番号（倍率表示と同じ見た目で、少し小さく）。最初は左下
+  //   text は改行で区切った段（上から「フレーム番号」「ファイル名」）。段の順番はどの隅でも同じで、隅の側の端にそろえる
+  //   （左の隅は左詰め、右の隅は右詰め。下の隅は下端から、上の隅は上端から積む）。
+  //   2 段目以降（ファイル名）は少し小さく、長くて画面に収まらないときは、収まるまで文字を小さくする（省略しない）
+  function drawFrameNo(g, W, H, text, pos = 'bl') {
     const lines = String(text).split('\n');
-    const m = Math.round(Math.min(W, H) * 0.03);
+    const m = cornerMargin(W, H);
     const base = Math.max(11, Math.round(H * 0.04));
-    let y = H - m;
-    for (let i = lines.length - 1; i >= 0; i--) {
+    const gap = Math.max(2, Math.round(base * 0.12));
+    const gms = lines.map((line, i) => {
       let fs = i === 0 ? base : Math.max(10, Math.round(base * 0.8));
       const measure = () => {
         g.save();
         g.font = `700 ${fs}px ${FONT}`;
         const pad = fs * 0.45;
-        const r = { bw: Math.ceil(g.measureText(lines[i]).width + pad * 2), bh: Math.ceil(fs + pad * 1.2), fs };
+        const r = { bw: Math.ceil(g.measureText(line).width + pad * 2), bh: Math.ceil(fs + pad * 1.2), fs };
         g.restore();
         return r;
       };
       let gm = measure();
       const maxW = W - m * 2;
       if (gm.bw > maxW) { fs = Math.max(6, Math.floor(fs * maxW / gm.bw)); gm = measure(); }
-      y -= gm.bh;
-      drawBadgeAt(g, m, y, gm, lines[i]);
-      y -= Math.max(2, Math.round(base * 0.12));
-    }
+      return gm;
+    });
+    const total = gms.reduce((s, gm) => s + gm.bh, 0) + gap * (gms.length - 1);
+    let y = isBottom(pos) ? H - m - total : m;
+    gms.forEach((gm, i) => {
+      drawBadgeAt(g, isRight(pos) ? W - m - gm.bw : m, y, gm, lines[i]);
+      y += gm.bh + gap;
+    });
   }
-  function drawBadge(g, W, H, text) {
-    const gm = badgeGeom(g, W, H, text);
+  function drawBadge(g, W, H, text, pos) {
+    const gm = badgeGeom(g, W, H, text, pos);
     drawBadgeAt(g, gm.x, gm.y, gm, text);
   }
-  // 左上：元のソース動画（ピクチャー・イン・ピクチャー）。scale は縦横の倍率（0.5 で画面の1/4）
-  function pipGeom(W, H, scale) {
-    const m = Math.round(Math.min(W, H) * 0.03);
+  // サムネイル表示（小窓：元の速さの元動画、またはタイムライン）。scale は縦横の倍率（0.5 で画面の1/4）。最初は左上
+  function pipGeom(W, H, scale, pos = 'tl') {
     // ffmpeg の scale / pad に合わせて偶数にそろえる
-    return { x: m, y: m, bw: Math.round((W * scale) / 2) * 2, bh: Math.round((H * scale) / 2) * 2 };
+    const bw = Math.round((W * scale) / 2) * 2, bh = Math.round((H * scale) / 2) * 2;
+    return { ...cornerXY(W, H, bw, bh, pos), bw, bh };
   }
   // 枠と「元の速さ」の文字（中は透明）
   function drawPipChrome(g, x, y, bw, bh, H, caption) {
@@ -782,8 +797,8 @@
     }
     g.restore();
   }
-  function drawPip(g, W, H, img, iw, ih, rot, scale, caption, flipH, flipV) {
-    const { x, y, bw, bh } = pipGeom(W, H, scale);
+  function drawPip(g, W, H, img, iw, ih, rot, scale, caption, flipH, flipV, pos) {
+    const { x, y, bw, bh } = pipGeom(W, H, scale, pos);
     g.save();
     g.fillStyle = '#000';
     g.fillRect(x, y, bw, bh);
@@ -799,9 +814,9 @@
     g.restore();
     drawPipChrome(g, x, y, bw, bh, H, caption);
   }
-  // 左上の小窓に、タイムライン1本をそのまま描く。draw(g, bw, bh) で小窓の大きさの画面に描いてもらう
-  function drawPipTimeline(g, W, H, scale, caption, draw) {
-    const { x, y, bw, bh } = pipGeom(W, H, scale);
+  // 小窓に、タイムライン1本をそのまま描く。draw(g, bw, bh) で小窓の大きさの画面に描いてもらう
+  function drawPipTimeline(g, W, H, scale, caption, draw, pos) {
+    const { x, y, bw, bh } = pipGeom(W, H, scale, pos);
     g.save();
     g.fillStyle = '#000';
     g.fillRect(x, y, bw, bh);
@@ -814,16 +829,16 @@
     drawPipChrome(g, x, y, bw, bh, H, caption);
   }
   // ffmpeg 用の画像（PNG の data URL と、重ねる位置）
-  function badgePng(W, H, text) {
+  function badgePng(W, H, text, pos) {
     const probe = document.createElement('canvas').getContext('2d');
-    const gm = badgeGeom(probe, W, H, text);
+    const gm = badgeGeom(probe, W, H, text, pos);
     const cv = document.createElement('canvas');
     cv.width = gm.bw; cv.height = gm.bh;
     drawBadgeAt(cv.getContext('2d'), 0, 0, gm, text);
     return { dataUrl: cv.toDataURL('image/png'), x: Math.round(gm.x), y: Math.round(gm.y) };
   }
-  function pipChromePng(W, H, scale, caption) {
-    const gm = pipGeom(W, H, scale);
+  function pipChromePng(W, H, scale, caption, pos) {
+    const gm = pipGeom(W, H, scale, pos);
     const cv = document.createElement('canvas');
     cv.width = gm.bw; cv.height = gm.bh;
     drawPipChrome(cv.getContext('2d'), 0, 0, gm.bw, gm.bh, H, caption);

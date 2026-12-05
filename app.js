@@ -146,12 +146,22 @@
     res: 'auto', customW: 1920, customH: 1080,
     fit: 'contain', fps: 30,
     noAudio: false,            // 完成動画から音声をすべて削除
-    badge: true,               // 右上に伸縮率を表示
-    frameNo: true,             // 左下にクリップのフレーム番号を表示
+    badge: true,               // クリップ尺の倍率を表示（最初は右上）
+    frameNo: true,             // クリップのフレーム番号を表示（最初は左下）
+    // 重ねて表示を置く隅（'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下）。環境設定の「重ねて表示」で選び、このブラウザに覚えておく
+    ...(() => {
+      const def = { badgePos: 'tr', frameNoPos: 'bl', pipPos: 'tl' };
+      try {
+        const v = JSON.parse(localStorage.getItem('checkEditor.ovPos') || 'null');
+        const ps = v && [v.badgePos, v.frameNoPos, v.pipPos];
+        if (ps && ps.every((p) => ['tl', 'tr', 'bl', 'br'].includes(p)) && new Set(ps).size === 3) return { badgePos: v.badgePos, frameNoPos: v.frameNoPos, pipPos: v.pipPos };
+      } catch { /* 覚えていない・読めない */ }
+      return def;
+    })(),
     rulerUnit: (() => { try { return localStorage.getItem('checkEditor.rulerUnit') === 'sec' ? 'sec' : 'frames'; } catch { return 'frames'; } })(), // 全体タイムラインの目盛り：'frames'（フレーム）/ 'sec'（秒）
-    pip: false,                // 左上に元のソース動画（最初は非表示）
+    pip: false,                // サムネイル表示（小窓。最初は非表示・左上）
     pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
-    pipTrack: 'orig',          // 左上に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
+    pipTrack: 'orig',          // 小窓に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
   };
 
   const guides = {
@@ -924,7 +934,7 @@
         O.drawLayer(sg, bw, bh, f[0], f[1], f[2], 0, settings.fit, !!c.flipH, !!c.flipV, tf);
       }
     }
-    O.drawPipTimeline(sctx, W, H, settings.pipScale, `タイムライン ${tr.id}`, (g) => g.drawImage(snap, 0, 0));
+    O.drawPipTimeline(sctx, W, H, settings.pipScale, `タイムライン ${tr.id}`, (g) => g.drawImage(snap, 0, 0), settings.pipPos);
   }
   function drawOverlays() {
     const W = screen.width, H = screen.height;
@@ -933,15 +943,15 @@
     if (pipTrackId() && state.mode === 'program') drawTrackPip(trackById(pipTrackId()));
     else if (settings.pip && state.mode === 'program' && pipClip) {
       const [img, iw, ih] = pipImage(pipClip);
-      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV);
+      O.drawPip(sctx, W, H, img, iw, ih, 0, settings.pipScale, '元の速さ', pipClip.flipH, pipClip.flipV, settings.pipPos);
     }
     if (settings.badge) {
       const t = currentBadgeText();
-      if (t) O.drawBadge(sctx, W, H, t);
+      if (t) O.drawBadge(sctx, W, H, t, settings.badgePos);
     }
     if (settings.frameNo) {
       const t = currentFrameText();
-      if (t) O.drawFrameNo(sctx, W, H, t);
+      if (t) O.drawFrameNo(sctx, W, H, t, settings.frameNoPos);
     }
   }
   // ====================================================================
@@ -1923,7 +1933,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1207b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -4432,6 +4442,7 @@
         bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
         overlay: {
           badge: settings.badge, frameNo: settings.frameNo, pip: settings.pip, pipScale: settings.pipScale,
+          badgePos: settings.badgePos, frameNoPos: settings.frameNoPos, pipPos: settings.pipPos,
           pipCaption: pipTrackId() ? `タイムライン ${pipTrackId()}` : '元の速さ',
           pipPieces: pipTrackId() ? trackById(pipTrackId()).pieces.slice() : null, // 小窓にタイムラインを出すとき
         },
@@ -4743,7 +4754,7 @@
     const badges = new Map();
     if (settings.badge) {
       [...new Set(pieces.map(badgeTextForPiece).filter(Boolean))].forEach((label, i) => {
-        const png = O.badgePng(W, H, label);
+        const png = O.badgePng(W, H, label, settings.badgePos);
         const name = `clipjoiner_badge_${i + 1}.png`;
         badges.set(label, { name, x: png.x, y: png.y });
         files.push({ name, dataUrl: png.dataUrl });
@@ -4751,7 +4762,7 @@
     }
     let pip = null;
     if (settings.pip && settings.pipTrack === 'orig') { // タイムラインの小窓は ffmpeg では未対応
-      const png = O.pipChromePng(W, H, settings.pipScale, '元の速さ');
+      const png = O.pipChromePng(W, H, settings.pipScale, '元の速さ', settings.pipPos);
       pip = { name: 'clipjoiner_pipframe.png', x: png.x, y: png.y, bw: png.bw, bh: png.bh };
       files.push({ name: pip.name, dataUrl: png.dataUrl });
     }
@@ -4982,12 +4993,56 @@
     resetProject();
     toast('新規プロジェクトを始めました（Ctrl+Z でクリップを戻せます）');
   });
-  // 環境設定（重ねて表示・ffmpeg の場所・ショートカット）
+  // 環境設定（タブ：一般 / 重ねて表示）
+  function setPrefsTab(name) {
+    $$('[data-prefs-tab]').forEach((b) => { const on = b.dataset.prefsTab === name; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+    $$('[data-prefs-body]').forEach((x) => { x.hidden = x.dataset.prefsBody !== name; });
+  }
+  $$('[data-prefs-tab]').forEach((b) => b.addEventListener('click', () => setPrefsTab(b.dataset.prefsTab)));
   function openPrefs(focusId) {
     const d = $('#prefsDialog');
     if (!d.open) d.showModal();
-    if (focusId) { const t = $(focusId); if (t && !t.disabled) { t.focus(); t.scrollIntoView({ block: 'center' }); } }
+    if (focusId) {
+      const t = $(focusId);
+      const body = t && t.closest('[data-prefs-body]');
+      if (body) setPrefsTab(body.dataset.prefsBody); // その項目のあるタブを開く
+      if (t && !t.disabled) { t.focus(); t.scrollIntoView({ block: 'center' }); }
+    }
   }
+  /*
+   * 重ねて表示の位置（環境設定の「重ねて表示」タブ）
+   *   クリップ尺の倍率表示・フレーム番号・サムネイル表示を、画面の四隅のどこに出すか。
+   *   同じ隅に 2 つは置かない：ほかの表示がある隅を選んだら、その表示を、いままでの場所へ移す（入れ替える）
+   */
+  const OV_POS = { badge: 'badgePos', frameNo: 'frameNoPos', pip: 'pipPos' };
+  const OV_NAMES = { badge: 'クリップ尺の倍率表示', frameNo: 'フレーム番号', pip: 'サムネイル表示' };
+  const POS_NAMES = { tl: '左上', tr: '右上', bl: '左下', br: '右下' };
+  function syncOvPosUI() {
+    $$('[data-ovpos]').forEach((b) => {
+      const [key, pos] = b.dataset.ovpos.split(':');
+      const on = settings[OV_POS[key]] === pos;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    $$('[data-ovpos-cell]').forEach((cell) => {
+      const key = Object.keys(OV_POS).find((k) => settings[OV_POS[k]] === cell.dataset.ovposCell);
+      cell.textContent = key ? OV_NAMES[key] : '';
+      cell.dataset.ov = key || '';
+    });
+  }
+  function setOvPos(key, pos) {
+    const prop = OV_POS[key];
+    const old = settings[prop];
+    if (!prop || !POS_NAMES[pos] || old === pos) return;
+    const other = Object.keys(OV_POS).find((k) => k !== key && settings[OV_POS[k]] === pos);
+    if (other) settings[OV_POS[other]] = old;
+    settings[prop] = pos;
+    try { localStorage.setItem('checkEditor.ovPos', JSON.stringify({ badgePos: settings.badgePos, frameNoPos: settings.frameNoPos, pipPos: settings.pipPos })); } catch { /* 覚えられない環境 */ }
+    syncOvPosUI();
+    $('#ovPosNote').textContent = other ? `「${OV_NAMES[key]}」を${POS_NAMES[pos]}に、そこにあった「${OV_NAMES[other]}」を${POS_NAMES[old]}に入れ替えました。` : `「${OV_NAMES[key]}」を${POS_NAMES[pos]}にしました。`;
+    if (activeVideo) drawFrame(activeVideo);
+  }
+  $$('[data-ovpos]').forEach((b) => b.addEventListener('click', () => { const [key, pos] = b.dataset.ovpos.split(':'); setOvPos(key, pos); }));
   $('#prefsBtn').addEventListener('click', () => openPrefs());
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
   $('#openShortcuts').addEventListener('click', openShortcuts);
@@ -5142,7 +5197,7 @@
     $('#removeAllAudio').checked = !!settings.noAudio;
     syncOvBtns();
     placeToolMenus();
-    $$('[data-ov]').forEach((cb) => { cb.checked = ovOn(cb.dataset.ov); });
+    syncOvPosUI();
     syncPipScaleUI();
     allClips().forEach(updateClipGain);
     syncGuidesBtn();
@@ -5240,8 +5295,6 @@
   function setOverlay(key, on, show) {
     settings[key] = on;
     syncOvBtns();
-    const mirror = document.querySelector(`[data-ov="${key}"]`);
-    if (mirror) mirror.checked = on;
     if (key === 'pip' && !on && pipClip && pipClip.pipVideo) { pipClip.pipVideo.pause(); pipClip = null; }
     if (key === 'pip') { syncPipScaleUI(); preloadPips(); if (state.mode === 'program' && !state.playing) seekProgram(state.progT); }
     if (key === 'pip') placeToolMenus(on && show); // サムネイル表示のメニューは、プロパティに出す
@@ -5300,14 +5353,11 @@
   $$('#rulerUnit button').forEach((b) => b.addEventListener('click', () => setRulerUnit(b.dataset.unit)));
   setRulerUnit(settings.rulerUnit);
   for (const [key, id] of Object.entries(OV_BTNS)) $(id).addEventListener('click', () => setOverlay(key, !ovOn(key), true));
-  $$('[data-ov]').forEach((cb) => cb.addEventListener('change', () => setOverlay(cb.dataset.ov, cb.checked)));
-  // サムネイル表示（左上の小窓）の中身と大きさ：環境設定と、動画ビュー上のバーの「サムネイル表示」の隣の両方から選べる
+  // サムネイル表示（小窓）の中身と大きさ
   //   プルダウンは、ふだんは右のプロパティパネルに出す（サムネイル表示がオンの間）。置き場所は placeToolMenus
   function syncPipScaleUI() {
     const v = String(settings.pipScale || 0.3333);
-    $('#pipScale').value = v;
     $('#pipScaleBar').value = v;
-    $('#pipTrack').value = settings.pipTrack;
     $('#pipTrackBar').value = settings.pipTrack;
   }
   // 小窓に出すもの（元の速さ / タイムライン A・B・C）
@@ -5317,9 +5367,9 @@
     syncPipScaleUI();
     if (state.mode === 'program' && !state.playing) seekProgram(state.progT); // 非表示のタイムラインも動かす
   }
-  for (const id of ['#pipTrack', '#pipTrackBar']) $(id).addEventListener('change', (e) => setPipTrack(e.target.value));
-  for (const id of ['#pipScale', '#pipScaleBar']) {
-    $(id).addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
+  $('#pipTrackBar').addEventListener('change', (e) => setPipTrack(e.target.value));
+  {
+    $('#pipScaleBar').addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
   }
   $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
   $('#tfToolBtn').addEventListener('click', () => setTfTool(!tfTool.on));
@@ -5882,7 +5932,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, currentFrameText, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

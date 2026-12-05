@@ -592,8 +592,24 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .prefs-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .prefs-head h3 { margin: 0; }
 .prefs-head form { margin: 0; }
+/* 環境設定のタブ（一般 / 重ねて表示） */
+.prefs-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.prefs-tabs button { border: 0; background: none; padding: 10px 14px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; font-size: 13px; }
+.prefs-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+/* 重ねて表示の位置：項目ごとに四隅のボタン。下の図は、いまの置き場所 */
+.ovpos-row { flex-wrap: nowrap; gap: 10px; }
+.ovpos-row .lbl { min-width: 150px; color: var(--text); }
+.seg-toggle.ovpos button { padding: 4px 12px; font-size: 13px; }
+.ovpos-map { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; aspect-ratio: 16 / 9; width: min(100%, 340px); margin: 12px 0 4px; padding: 8px; background: #000; border: 1px solid var(--line); border-radius: 6px; }
+.ovpos-map span { font-size: 11px; line-height: 1.3; color: #fff; align-self: start; justify-self: start; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,.16); white-space: nowrap; }
+.ovpos-map span:empty { visibility: hidden; }
+.ovpos-map span[data-ovpos-cell="tr"], .ovpos-map span[data-ovpos-cell="br"] { justify-self: end; }
+.ovpos-map span[data-ovpos-cell="bl"], .ovpos-map span[data-ovpos-cell="br"] { align-self: end; }
+.ovpos-map span[data-ov="pip"] { padding: 12px 10px; border: 1px solid rgba(255,255,255,.85); background: #1c2230; border-radius: 0; }
+#ovPosNote:empty { display: none; }
 .prefs-sec { padding: 14px 18px 16px; border-bottom: 1px solid var(--line); }
 .prefs-sec:last-child { border-bottom: 0; }
+@media (max-width: 480px) { .ovpos-row { flex-wrap: wrap; } }
 .prefs-sec h4 { margin: 0 0 8px; font-size: 14px; }
 .prefs-sec input:disabled, .prefs-sec button:disabled { opacity: .45; cursor: default; }
 .ff-current { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
