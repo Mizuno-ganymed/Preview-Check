@@ -119,9 +119,29 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mode-info { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 鉛筆ツール */
 .pencil-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.overlay-toggles { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+/* 鉛筆・マスク・動きは、ひとまとまりで折り返す（鉛筆だけ上の段に残らないように） */
+.tool-bars { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
+/* 動画ビューが狭いとき：1 段目に ソース／全体・説明・ツール、2 段目に重ね表示のチェックとプルダウン（段を増やさない） */
+@container (max-width: 779px) { body:not(.fit-view) .overlay-toggles { order: 1; } }
+/* プルダウンを常に出しているので、幅が足りないときは折り返す（バーの右へはみ出さない） */
+.overlay-toggles { display: flex; align-items: center; gap: 4px 6px; white-space: nowrap; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .pencil-tools { display: flex; align-items: center; gap: 8px; }
 .pencil-tools[hidden] { display: none; }
+/* 道具のメニューの行：ボタンの隣に出すときは横一列（見出しは出さない）。プロパティパネルでは、見出し付きの行にする */
+.trow { display: contents; }
+.trow > .lbl { display: none; }
+.prop-tool .group-title .btn { flex: none; }
+.prop-tool .pencil-tools { display: block; }
+.prop-tool .pencil-tools[hidden] { display: none; }
+.prop-tool .trow { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.prop-tool .trow > .lbl { display: inline; min-width: 48px; }
+.prop-tool .swatches { gap: 8px; }
+.prop-tool .swatch { width: 24px; height: 24px; }
+.prop-tool .tool-toggle button { padding: 4px 14px; }
+.prop-tool .tf-hint { display: block; white-space: normal; font-size: 12px; margin: 4px 0 6px; }
+.prop-tool .tf-hint[hidden] { display: none; }
+.prop-tool #maskFeather { width: 150px; }
 .swatches { display: flex; gap: 4px; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #0000; background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 0 0 1px #0008 inset; }
 .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
@@ -170,6 +190,8 @@ body.dragover .drop-veil { display: flex; }
 .tp-left { justify-content: space-between; }
 .tp-right { justify-content: flex-end; }
 .guides-chk { white-space: nowrap; }
+/* 構図ガイドのボタン：表示している間は色が付く */
+#guidesToggle.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* 少し狭いとき（幅 1440 前後の画面）：1 段のまま収める。左右の欄を中身の幅にして、In・キー・Out のキー名の表示をしまう */
 @container (min-width: 781px) and (max-width: 960px) {
   .transport { grid-template-columns: max-content auto max-content; justify-content: space-between; column-gap: 6px; }
@@ -468,7 +490,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 
 /* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
 .live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording .track-tabs, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
-.live-recording .clips-panel .panel-title label, .live-recording [data-tab-body="clip"],
+.live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right,
 .live-recording .project-actions { pointer-events: none; opacity: .45; }
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
@@ -502,6 +524,8 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 @container (min-width: 1090px) { .mem-long { display: inline; } }
 #memShowBtn.on { background: #b45309; border-color: #b45309; color: #fff; }
 #pipScaleBar { padding: 1px 4px; font-size: 12px; }
+.prop-tool #pipScaleBar, .prop-tool #pipTrackBar { padding: 3px 6px; font-size: 13px; }
+.prop-tool #pipTools .trow > .lbl { min-width: 84px; }
 
 /* 構図ガイド：ガイド名は説明へのリンク */
 .guide-row { gap: 6px; }

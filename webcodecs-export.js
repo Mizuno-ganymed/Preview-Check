@@ -728,15 +728,30 @@
     g.restore();
   }
   // 左下：クリップのフレーム番号（右上の倍率表示と同じ見た目で、少し小さく）
+  //   text は改行で区切った段（上から「フレーム番号」「ファイル名」）。いちばん下の段を画面の下端に置き、上へ積む。
+  //   どの段も左詰め。2 段目以降（ファイル名）は少し小さく、長くて画面に収まらないときは、収まるまで文字を小さくする（省略しない）
   function drawFrameNo(g, W, H, text) {
-    const fs = Math.max(11, Math.round(H * 0.04));
+    const lines = String(text).split('\n');
     const m = Math.round(Math.min(W, H) * 0.03);
-    g.save();
-    g.font = `700 ${fs}px ${FONT}`;
-    const pad = fs * 0.45;
-    const bw = Math.ceil(g.measureText(text).width + pad * 2), bh = Math.ceil(fs + pad * 1.2);
-    g.restore();
-    drawBadgeAt(g, m, H - m - bh, { bw, bh, fs }, text);
+    const base = Math.max(11, Math.round(H * 0.04));
+    let y = H - m;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let fs = i === 0 ? base : Math.max(10, Math.round(base * 0.8));
+      const measure = () => {
+        g.save();
+        g.font = `700 ${fs}px ${FONT}`;
+        const pad = fs * 0.45;
+        const r = { bw: Math.ceil(g.measureText(lines[i]).width + pad * 2), bh: Math.ceil(fs + pad * 1.2), fs };
+        g.restore();
+        return r;
+      };
+      let gm = measure();
+      const maxW = W - m * 2;
+      if (gm.bw > maxW) { fs = Math.max(6, Math.floor(fs * maxW / gm.bw)); gm = measure(); }
+      y -= gm.bh;
+      drawBadgeAt(g, m, y, gm, lines[i]);
+      y -= Math.max(2, Math.round(base * 0.12));
+    }
   }
   function drawBadge(g, W, H, text) {
     const gm = badgeGeom(g, W, H, text);
