@@ -2013,7 +2013,7 @@
    *   トラックごと：動画が実際に出した枚数（枚/秒）、先導とのずれ、再生速度、速度を変えた回数、シークした回数
    */
   const DIAG = /[?&]diag\b/.test(location.search);
-  const BUILD = '1208g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1208h'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   function diagReset() {
     diag.held = diag.frozen = diag.sysPause = 0;
@@ -3003,7 +3003,7 @@
 
     // トリム
     const trim = el('div', { class: 'group' },
-      el('div', { class: 'group-title' }, '頭とお尻のカット',
+      el('div', { class: 'group-title' }, 'in点とout点',
         el('button', { class: 'btn small', onclick: () => { commit(); c.in = 0; c.out = c.duration; refreshAll(); } }, 'リセット')),
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'イン点'),
         el('div', { class: 'time-field' },
@@ -3062,9 +3062,6 @@
             const n = playFrames(c, outLen), n1 = playFrames(c, srcLen);
             return `（${fmt(n / settings.fps)}${n > n1 ? `・${n - n1} フレーム延長` : n < n1 ? `・${n1 - n} フレーム短縮` : ''}）`;
           })())),
-        el('p', { class: 'note' }, speedKeysUi
-          ? '伸縮率 2倍で区間が2倍の長さ（スロー）、0.5倍で半分の長さ（早送り）になります。After Effects のタイムストレッチと同じ考え方です。全体タイムラインで区間の右端をドラッグしても変更できます。'
-          : '伸縮率 2倍でクリップが2倍の長さ（スロー）、0.5倍で半分の長さ（早送り）になります。After Effects のタイムストレッチと同じ考え方です。全体タイムラインでクリップの右端をドラッグしても変更できます。'),
       ));
     }
     box.append(segGroup);
@@ -3121,8 +3118,8 @@
       };
       const colorInp = el('input', { type: 'color', value: k.color, title: '抜く色' });
       colorInp.addEventListener('change', () => setKey({ color: colorInp.value, on: true }));
-      box.append(el('div', { class: 'group' },
-        el('div', { class: 'group-title' }, '色抜き（キーイング）',
+      const keyEl = el('div', { class: 'group', id: 'keyingGroup' },
+        el('div', { class: 'group-title' }, 'キーイング',
           el('button', { class: 'btn small', title: `このクリップの色抜きの設定を、タイムライン ${c.track} のすべてのクリップに写します`, onclick: () => {
             commit();
             const list = trackOf(c).clips.filter((x) => !x.gap);
@@ -3138,18 +3135,18 @@
             el('button', { class: 'btn' + (k.on && k.color.toLowerCase() === col ? ' on' : ''), onclick: () => setKey({ color: col, on: true }) }, n))),
         keySlider('範囲', 'tol', '抜く色に近い色を、どこまで透明にするか（大きいほど広く抜けます）'),
         keySlider('境目', 'soft', '境目のやわらかさ（大きいほど、境目が半透明になります）'),
-        el('p', { class: 'note' }, '指定した色に近い部分を透明にして、下のタイムラインの絵が見えるようにします（白い紙の線画を背景に重ねる、グリーンバックを抜く、など）。簡易的な色抜きなので、境目に色が残ることがあります。ソース表示では、抜けた所がチェック柄で見えます。プレビュー・フレームの保存・書き出しに反映されます。'),
-      ));
+      );
+      // 置き場所：クリップの情報（ファイルの説明）のすぐ下。スライドを使っている間は、その欄の次
+      ((tfTool.on && box.querySelector('#tfGroup')) || box.firstElementChild).after(keyEl);
     }
     renderTfPanel(true);
     box.append(el('div', { class: 'group' },
-      el('div', { class: 'group-title' }, '向き'),
+      el('div', { class: 'group-title' }, 'クリップ反転'),
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipH, onchange: (e) => toggleFlip(c, 'flipH', e.target.closest('label')) }), '左右反転'),
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: !!c.flipV, onchange: (e) => toggleFlip(c, 'flipV', e.target.closest('label')) }), '上下反転'),
-      el('p', { class: 'note' }, 'プレビューと書き出しの両方に反映されます。クリップ一覧のボタン（⇋ ⇅）でも切り替えられます。'),
     ));
     box.append(el('div', { class: 'group' },
-      el('div', { class: 'group-title' }, '音声'),
+      el('div', { class: 'group-title' }, '音声on/off'),
       c.hasAudio === false ? el('p', { class: 'note' }, 'この動画には音声が入っていません（音声none）。完成動画のこの部分は無音になります。') : null,
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: c.muted, disabled: c.hasAudio === false, onchange: (e) => { commit(); c.muted = e.target.checked; updateClipGain(c); refreshAll(); } }), 'このクリップの音声off'),
       el('div', { class: 'row' },
@@ -3157,7 +3154,6 @@
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
       settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '「書き出し」タブで完成動画の音声offが設定されています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
-      el('p', { class: 'note' }, '伸縮率を変えた区間の音声は、ピッチを保ったまま伸び縮みします。静止中は無音です。'),
     ));
   }
 
