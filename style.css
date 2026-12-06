@@ -41,9 +41,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 a.brand-name { color: inherit; text-decoration: none; border-radius: 3px; }
 a.brand-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* ツール名と、開発用のサイトの目印 */
-.brand-id { display: inline-flex; align-items: center; gap: 8px; }
+.brand-id { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; }
+/* 開発用のサイトの目印は、ツール名の下に小さく置く（横幅を取らないので、上のバーの並びと高さは、公開用のサイトと同じ） */
+body.dev-site:not(.mobile) .brand-id { line-height: 1.1; margin: -5px 0; }
 /* 開発用のサイトで開いているときの目印（公開版では出ない） */
-.dev-badge { padding: 1px 8px; border-radius: 10px; background: #e0a100; color: #1a1300; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-decoration: none; white-space: nowrap; }
+.dev-badge { padding: 0 6px; border-radius: 10px; background: #e0a100; color: #1a1300; font-size: 10px; line-height: 1.25; font-weight: 700; letter-spacing: 0; text-decoration: none; white-space: nowrap; }
 .dev-badge:hover { background: #f2b61a; }
 .dev-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dev-badge[hidden] { display: none; }
