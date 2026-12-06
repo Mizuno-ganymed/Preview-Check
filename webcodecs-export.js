@@ -11,7 +11,16 @@
  *        AudioEncoder（AAC 優先、なければ Opus）でエンコード。
  *  格納: mp4-muxer で MP4 にまとめる。
  *
- * window.ClipJoinerOffline = { supported(), render(job) }
+ * window.ClipJoinerOffline = { supported(), render(job, onProgress, signal), frameTimes, openFrameSource, drawSourceFrame, keyframeImages, features }
+ *
+ * ■ 字幕エディタ（subtitle.html）が使っている入口（名前・引数・戻り値を変えると、字幕エディタが壊れる。変えるときは両方を直す）
+ *   - ClipJoinerOffline.supported()
+ *   - ClipJoinerOffline.render(job, onProgress, signal)
+ *       job の tracks / pieces / leadPieces / totalDur / width / height / fps / fit / bitrate / withAudio / clipAudible / overlay / drawOver / mixAudio
+ *       戻り値の blob / frames / seconds / videoCodec / audioCodec / notes
+ *   - ClipJoinerOffline.openFrameSource(file, t)（frameAt(t) / close()）と drawSourceFrame(g, img, src, W, H)（スクラブ用の画像を作る）
+ *   - ClipJoinerOffline.frameTimes(file)（フレームの時刻）
+ *   - ClipJoinerOffline.features（入口があるかの目印：{ drawOver, mixAudio }。字幕エディタは、X.features && X.features.mixAudio で確かめてから使う）
  */
 (function () {
   'use strict';
@@ -480,7 +489,16 @@
       }
       await new Promise((r) => setTimeout(r, 0)); // 画面を固めない
     }
-    for (let i = 0; i < total; i++) { L[i] = clamp(L[i], -1, 1); R[i] = clamp(R[i], -1, 1); }
+    // 外から音を重ねる入口（映像の drawOver の音声版。字幕エディタの読み上げ、ナレーション・BGM・効果音など）。
+    //   元の音声をすべて並べ終えたあと、[-1, 1] に収める前に 1 回だけ呼ぶ。channels = [L, R] を、その場で書き換えてもらう
+    //   元の動画に音声がなくても（L・R が 0 のままでも）呼ぶ。Promise を返したら、終わるまで待つ
+    if (typeof job.mixAudio === 'function') {
+      if (signal.aborted) throw abortError();
+      await job.mixAudio([L, R], SR, signal);
+      if (signal.aborted) throw abortError();
+    }
+    // [-1, 1] に収める（重ねた音に、数でない値が混ざっていたら、無音にする）
+    for (let i = 0; i < total; i++) { L[i] = clamp(L[i] || 0, -1, 1); R[i] = clamp(R[i] || 0, -1, 1); }
     return [L, R];
   }
 
@@ -519,7 +537,12 @@
   // 書き出し本体
   // ==================================================================
   /*
-   * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip), drawOver?(g, t, W, H) }
+   * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip), drawOver?(g, t, W, H), mixAudio?(channels, sampleRate, signal) }
+   *   drawOver?(g, t, W, H)：各フレームの最後に、絵を重ねる入口（字幕など）
+   *   mixAudio?(channels, sampleRate, signal)：音声の最後に、音を重ねる入口（読み上げ・ナレーション・BGM・効果音など）
+   *     channels = [L, R]（Float32Array、長さ = round(totalDur * sampleRate)）。その場で書き換える。sampleRate は 48000。signal は中止の AbortSignal
+   *     元の音声を並べ終えたあと、[-1, 1] に収める前に 1 回呼ぶ（Promise を返してもよい）。元の動画に音声がなくても呼ぶ
+   *     withAudio が false のとき、音声をエンコードできないブラウザ（音声なしで書き出すとき）は呼ばない
    * onProgress({ phase, ratio, text })
    */
   async function render(job, onProgress, signal) {
@@ -1108,5 +1131,6 @@
     const ts = Float64Array.from(d.samples.map((s) => s.ts)).sort();
     return ts;
   }
-  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, drawSourceFrame, keyframeImages, _internal: { demux, timeStretch } };
+  // features：外から使う入口があるかの目印（古い版には、この表がない。使う側は X.features && X.features.mixAudio のように確かめる）
+  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true }, _internal: { demux, timeStretch } };
 })();
