@@ -10,9 +10,10 @@
   --in: #f5c542;
   --key: #ff6b9a;
   --tf: #4fd1c5;
-  /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示・道具のボタンは緑 */
-  --lit-y: #ffd426; --lit-y-edge: #ffe98a; --lit-y-ink: #221a00; --lit-y-glow: #ffd42680;
-  --lit-g: #37d67a; --lit-g-edge: #8df0b4; --lit-g-ink: #03200f; --lit-g-glow: #37d67a80;
+  /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示・道具のボタンは緑。
+     「チェック動画の録画」「通常レンダリング」（青）、「動画を追加」（赤）と同じ調子の色違い：地は暗め、輪郭は明るく、文字は白 */
+  --lit-y: #5a4710; --lit-y-edge: #e6b422; --lit-y-ink: #fff;
+  --lit-g: #17502f; --lit-g-edge: #3fc97a; --lit-g-ink: #fff;
   --slow: #4aa3ff;
   --fast: #ff9a3c;
   --hold: #9b7bff;
@@ -80,7 +81,7 @@ a.btn { color: var(--text); text-decoration: none; }
 #playBtn .ico-stop, #playBtn.playing .ico-play { display: none; }
 #playBtn.playing .ico-stop { display: block; }
 .btn.danger:hover { border-color: var(--danger); color: var(--danger); }
-.btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 
 /* ---------- layout ---------- */
 .layout {
@@ -191,7 +192,9 @@ body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
 .rec-meter i { display: block; height: 100%; width: 0; background: #5fd18a; }
 .seg-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .seg-toggle button { border: 0; background: var(--panel-2); padding: 4px 14px; cursor: pointer; }
-.seg-toggle button.active { background: var(--lit-y); color: var(--lit-y-ink); }
+.seg-toggle button.active { background: var(--lit-y); color: var(--lit-y-ink); box-shadow: inset 0 0 0 1px var(--lit-y-edge); }
+.seg-toggle button.active:first-child { border-radius: 6px 0 0 6px; }
+.seg-toggle button.active:last-child { border-radius: 0 6px 6px 0; }
 .chk { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 0; user-select: none; }
 .chk input { accent-color: var(--accent); }
 
@@ -244,7 +247,7 @@ body.dragover .drop-veil { display: flex; }
 /* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
 #fitBtn { display: inline-flex; align-items: center; justify-content: center; }
 #fitBtn .fit-off { display: none; }
-#fitBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+#fitBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #fitBtn.on .fit-on { display: none; }
 #fitBtn.on .fit-off { display: block; }
 body.fit-view { overflow: hidden; }
@@ -329,7 +332,7 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .key-list .out-range { opacity: .45; }
 .speed-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .speed-presets .btn { padding: 2px 7px; font-size: 12px; }
-.speed-presets .btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.speed-presets .btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 .seg-card { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin-top: 6px; border-left: 3px solid var(--slow); }
 .seg-card.fast { border-left-color: var(--fast); }
 .seg-card.same { border-left-color: #6b7385; }
@@ -433,16 +436,16 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .prog-tl { position: relative; flex: 1; min-width: 0; height: 190px; user-select: none; touch-action: none; }
 .lane-heads { flex: 0 0 152px; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
 .lane-head { height: 53px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 3px 5px; background: #171a21; display: flex; flex-direction: column; justify-content: space-between; }
-.lane-head.active { border-left-color: var(--lit-y); background: #1c2230; }
+.lane-head.active { border-left-color: var(--lit-y-edge); background: #1c2230; }
 .lane-head.off { opacity: .55; }
 .lh-row { display: flex; align-items: center; gap: 3px; }
 .lh-btn { height: 22px; min-width: 22px; padding: 0 4px; border-radius: 5px; border: 1px solid #4a5164; background: #2a2f3a; color: var(--text, #e6e9ef); font-size: 12px; line-height: 20px; cursor: pointer; }
 .lh-btn:hover { background: #3d4454; }
 .lh-btn:disabled { opacity: .35; cursor: default; }
-.lh-btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.lh-btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 .lh-btn.audio-off { text-decoration: line-through; color: var(--danger); }
 .lh-btn.lh-name { font-weight: 700; min-width: 26px; }
-.lane-head.active .lh-name { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.lane-head.active .lh-name { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 .lh-row input[type=range] { flex: 1; min-width: 0; height: 14px; }
 .lh-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
 .lh-op { font-size: 10px; width: 30px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -452,14 +455,14 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .lane-empty { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 10px; font-size: 11px; color: #5c6373; pointer-events: none; }
 .track-tabs { display: flex; gap: 4px; padding: 0 10px 6px; }
 .track-tabs button { flex: 1; height: 26px; border-radius: 6px; border: 1px solid var(--line); background: #1d2028; color: var(--muted); font-weight: 700; cursor: pointer; }
-.track-tabs button.active { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.track-tabs button.active { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 .track-tabs .tab-count { font-weight: 400; font-size: 11px; margin-left: 5px; opacity: .85; }
 .stage.mask-tool { cursor: crosshair; }
 .stage.key-pick { cursor: crosshair; box-shadow: 0 0 0 2px #ffcf4a; }
 .tab-body input[type=color] { width: 44px; height: 26px; padding: 0 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); cursor: pointer; }
-.btn.small.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.btn.small.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 /* 重ねて表示・道具のボタン（構図ガイド・クリップ尺・フレーム番号・サムネイル・鉛筆・マスク・スライド）は、オンのとき緑に点灯 */
-#guidesToggle.on, #ovBadge.on, #ovFrame.on, #ovPip.on, #pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); box-shadow: 0 0 7px var(--lit-g-glow); }
+#guidesToggle.on, #ovBadge.on, #ovFrame.on, #ovPip.on, #pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
 .ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
 .prog-track { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; cursor: text; }
@@ -492,7 +495,7 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
   cursor: pointer; font-size: 18px; line-height: 27px; box-shadow: 0 1px 4px #000a;
 }
 .pc-acts button:hover { background: #3d4454; border-color: #6b7488; }
-.pc-acts button.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.pc-acts button.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 .pc-acts button.audio-off { text-decoration: line-through; color: var(--danger); }
 .pc-acts button:disabled, .pc-acts button:disabled:hover { color: #5c6373; background: #2a2f3a; border-color: #3d4352; cursor: default; }
 .drop-mark { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -2px; background: var(--accent); border-radius: 2px; z-index: 8; pointer-events: none; box-shadow: 0 0 6px var(--accent); }
@@ -571,7 +574,9 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 #exportStatus { font-variant-numeric: tabular-nums; }
 
 .tool-toggle button { padding: 2px 10px; font-size: 12px; }
-.tool-toggle button.on { background: var(--lit-y); color: var(--lit-y-ink); }
+.tool-toggle button.on { background: var(--lit-y); color: var(--lit-y-ink); box-shadow: inset 0 0 0 1px var(--lit-y-edge); }
+.tool-toggle button.on:first-child { border-radius: 6px 0 0 6px; }
+.tool-toggle button.on:last-child { border-radius: 0 6px 6px 0; }
 /* 再生中は停止ボタン */
 #playBtn.playing { background: #b3392f; border-color: #e0685d; color: #fff; }
 .stage.pencil.eraser { cursor: cell; }
@@ -607,7 +612,7 @@ body.mobile .rv-box .btn { min-height: 36px; }
 /* 「記憶を表示」の「記憶を」は、幅に余裕があるときだけ出す（狭いときは「記憶｜表示」） */
 .mem-long { display: none; }
 @container (min-width: 1090px) { .mem-long { display: inline; } }
-#memShowBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+#memShowBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #pipScaleBar { padding: 1px 4px; font-size: 12px; }
 .prop-tool #pipScaleBar, .prop-tool #pipTrackBar { padding: 3px 6px; font-size: 13px; }
 .prop-tool #pipTools .trow > .lbl { min-width: 84px; }
@@ -779,7 +784,7 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 
 /* 2段のボタンが収まる高さ */
 .clip-item { min-height: 68px; }
-.clip-item .acts button.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); box-shadow: 0 0 7px var(--lit-y-glow); }
+.clip-item .acts button.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 .clip-item .badge-flip { display: inline-block; font-size: 11px; line-height: 14px; margin-left: 4px; padding: 0 4px; border-radius: 4px; border: 1px solid #6ea0ff; color: #9cc0ff; vertical-align: 1px; }
 
 
