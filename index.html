@@ -381,26 +381,35 @@
     </div>
   </aside>
 
-  <!-- 下: タイムライン。ソース／全体を、見出しのスイッチで切り替える（動画ビューの左上のスイッチと同じもの。どちらを押しても、動画ビューとタイムラインが一緒に切り替わる） -->
+  <!-- 下: タイムライン。ソース／全体を、見出しのスイッチで切り替える（動画ビューの左上のスイッチと同じもの。どちらを押しても、動画ビューとタイムラインが一緒に切り替わる）。
+       パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、全体タイムラインの C の段の位置に出し、その下は空ける。style.css） -->
   <section class="timelines" id="tlSec">
     <div class="tl-head">
       <div class="seg-toggle tl-mode" role="tablist" aria-label="タイムラインの切り替え">
         <button id="tlModeSource" class="active" title="ソースのタイムライン（選択中クリップの元動画。イン点・アウト点）に切り替えます。動画ビューもソース表示になります (m で切替)">ソース</button>
         <button id="tlModeProgram" title="全体タイムライン（連結後の並び）に切り替えます。動画ビューも全体表示になります (m で切替)">全体</button>
       </div>
-      <span class="seg-toggle tool-toggle tl-of-prog" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">フレーム</button><button data-unit="sec">秒</button></span>
-      <span class="muted tl-info tl-of-src" id="srcTlInfo">クリップ未選択</span>
-      <span class="muted tl-info tl-of-prog" id="progTlInfo"></span>
-      <span class="tl-legend tl-of-src">
+      <!-- スイッチの右：ソース用・全体用の見出しを、同じ場所に重ねて置く（出すのは、表示しているほうだけ。高さは、いつも高いほうに合う） -->
+      <div class="tl-head-rest">
+      <div class="tl-head-var tl-of-src">
+      <span class="muted tl-info" id="srcTlInfo">クリップ未選択</span>
+      <span class="tl-legend">
           <span class="sk-on"><span class="lg kf"></span>キー（ドラッグで移動）
           <span class="lg seg"></span>区間（クリックで伸縮率を編集）</span>
       </span>
-      <span class="tl-legend tl-of-prog">
+      </div>
+      <div class="tl-head-var tl-of-prog">
+      <span class="seg-toggle tool-toggle" id="rulerUnit" title="全体タイムラインの目盛りの単位"><button data-unit="frames" class="on">フレーム</button><button data-unit="sec">秒</button></span>
+      <span class="muted tl-info" id="progTlInfo"></span>
+      <span class="tl-legend">
           <span class="sk-on">クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
           <span class="sk-off">クリップ名の帯をドラッグで並べ替え ／ クリップの右端をドラッグで長さ（＝伸縮率）を変更</span>
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>スライドのキー
       </span>
+      </div>
+      </div>
     </div>
+    <div class="tl-panes">
     <!-- ソースのタイムライン（ソース表示のとき） -->
     <div class="tl-pane tl-src" id="tlSrcSec">
       <div class="src-tl" id="srcTl">
@@ -426,6 +435,7 @@
           <div class="playhead" id="progPlayhead"></div>
         </div>
       </div>
+    </div>
     </div>
   </section>
   <!-- スマホ・タブレット用：ふだんは隠している設定（右のパネル）を開く -->

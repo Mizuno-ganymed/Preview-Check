@@ -329,12 +329,26 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .seg-card.same { border-left-color: #6b7385; }
 
 /* ---------- timelines ---------- */
-/* タイムラインは画面の下に 1 つ。見出しのスイッチ（ソース／全体）で、中身を切り替える（動画ビューの左上のスイッチと連動。app.js の syncTlFold） */
-.tl-head { display: flex; align-items: center; align-content: flex-start; gap: 4px 10px; font-size: 12px; margin-bottom: 4px; flex-wrap: wrap; }
+/* タイムラインは画面の下に 1 つ。見出しのスイッチ（ソース／全体）で、中身を切り替える（動画ビューの左上のスイッチと連動。app.js の syncTlFold）。
+   ソース用と全体用は、同じ場所に重ねて置き、表示しているほうだけ見せる。
+   パソコン用の画面：見せないほうも場所は取る（visibility）ので、切り替えても高さが変わらず、動画ビューの大きさも変わらない。
+   スマホ用の画面：見せないほうは場所も取らない（display。下の body.mobile の所） */
+.tl-head { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; margin-bottom: 4px; }
+.tl-mode { flex: none; }
+.tl-head-rest { flex: 1; min-width: 0; display: grid; }
+.tl-head-var { grid-area: 1 / 1; min-width: 0; min-height: 28px; display: flex; align-items: center; align-content: flex-start; flex-wrap: wrap; gap: 4px 10px; }
 .tl-info { min-width: 0; }
-.tl-pane.folded { display: none; }
-/* 見出しの中の、ソース用・全体用の部品（情報・説明・目盛りの単位）は、表示しているほうだけ出す */
-body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { display: none; }
+.tl-panes { display: grid; }
+.tl-pane { grid-area: 1 / 1; min-width: 0; }
+.tl-pane.folded, body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { visibility: hidden; }
+/* ソースのタイムラインは、全体タイムラインの C の段の位置に出す。その下（B・A の段のぶん）は空ける。
+   全体タイムラインの寸法（目盛り 16px、すき間 2px、段 53px）に合わせる：伸縮率の帯＝目盛りの段、フィルムの帯＝C の段 */
+body:not(.mobile) .tl-src .src-tl { height: 71px; }
+body:not(.mobile) .tl-src .speed-lane { height: 16px; }
+body:not(.mobile) .tl-src .speed-lane .sg { top: 0; bottom: 0; font-size: 10px; }
+body:not(.mobile) .tl-src .strip, body:not(.mobile) .tl-src .handle { top: 18px; }
+body:not(.mobile) .tl-src .key { top: 10px; }
+body:not(.mobile) .tl-src .key .line { height: 47px; }
 /* タイムラインの見た目（パソコン用の画面）：まわりより少し明るく、少し浮いて見えるように。
    上の縁を明るくして、まわりへ影を落とす。見出しの行は、太い帯にする */
 body:not(.mobile) .timelines {
@@ -849,6 +863,7 @@ body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 /* スマホでも、見出しのスイッチ（ソース／全体）で切り替える。見ていないほうのタイムラインは出さない */
 body.mobile .timelines { padding: 8px 12px 12px; border-top: 1px solid var(--line); border-bottom: 0; overflow-x: clip; }
 body.mobile .tl-mode button { min-height: 32px; padding: 4px 16px; font-size: 14px; }
+body.mobile .tl-pane.folded, body.mobile.view-program .tl-of-src, body.mobile:not(.view-program) .tl-of-prog { display: none; }
 body.mobile .tl-legend, body.mobile #speedLane, body.mobile #keyLayer { display: none; }
 body.mobile .piece .grip, body.mobile .tfk, body.mobile .pc-acts, body.mobile .piece .sp { display: none !important; }
 body.mobile .tl-head { font-size: 13px; }

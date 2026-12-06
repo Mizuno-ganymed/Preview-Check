@@ -1619,7 +1619,7 @@
   }
 
   // ソース／全体の切り替えを、画面に映す：スイッチは 2 か所（動画ビューの左上と、タイムラインの見出し）にあり、いつも同じほうが選ばれる。
-  // タイムラインは、表示しているほうだけを出す（見ていないほうは folded で隠す）
+  // タイムラインは、表示しているほうだけを出す（見ていないほうは folded で隠す。パソコン用の画面では、隠しても場所は取るので、切り替えても高さが変わらない）
   function syncTlFold() {
     const src = state.mode !== 'program';
     for (const [id, on] of [['#modeSource', src], ['#modeProgram', !src], ['#tlModeSource', src], ['#tlModeProgram', !src]]) {
@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209q'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 10:38:06'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209r'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 11:30:05'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
