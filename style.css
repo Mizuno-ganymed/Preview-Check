@@ -350,7 +350,11 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .btn.small.tl-prefs { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 8px; font-size: 16px; line-height: 1; }
 .tl-head-rest { flex: 1; min-width: 0; display: grid; }
 .tl-head-var { grid-area: 1 / 1; min-width: 0; min-height: 28px; display: flex; align-items: center; align-content: flex-start; flex-wrap: wrap; gap: 4px 10px; }
-.tl-info { min-width: 0; }
+/* 見出しの文字（クリップ未選択・使用範囲など）は、隣のスイッチ（高さ --tl-sw）と上下の中央をそろえる。
+   文字だけの行は、行の高さが文字の高さになって上に寄るので、スイッチとの差の半分を上下に足す */
+.tl-head { --tl-sw: 30px; }
+body.mobile .tl-head { --tl-sw: 34px; }
+.tl-info { min-width: 0; padding-block: max(0px, calc((var(--tl-sw) - 1lh) / 2)); }
 .tl-panes { display: grid; }
 .tl-pane { grid-area: 1 / 1; min-width: 0; }
 .tl-pane.folded, body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { visibility: hidden; }
@@ -852,19 +856,19 @@ body.mobile .mobile-add { display: inline-flex; align-items: center; white-space
 body.mobile.fit-view .mobile-add, body.mobile.live-recording .mobile-add, body.mobile .clips-panel .add-btns { display: none; }
 body.mobile .mode-info, body.mobile .overlay-toggles, body.mobile .pencil-bar, body.mobile .tf-bar { display: none; }
 /* この段のボタンは、ソース表示でもコンポジション表示でも、同じ大きさ・同じ高さ（コンポジション表示に合わせる。切り替えても、段の高さとスイッチの位置が変わらない）。
-   コンポジション表示のときは、動画を追加・録画・レンダリングを同じ段に並べるので、入りきるように少し詰めてある。高さは、文字の大きさによらず 36px に固定 */
+   動画を追加・録画・レンダリングを同じ段に並べるので（ソース表示でも出す）、入りきるように少し詰めてある。高さは、文字の大きさによらず 36px に固定 */
 body.mobile .mode-bar { gap: clamp(4px, 1.5vw, 6px); font-size: clamp(10.5px, 3.08vw, 14px); }
-body.mobile.view-program .mobile-export { display: flex; align-items: center; gap: clamp(4px, 1.5vw, 6px); font-weight: 600; }
+body.mobile .mobile-export { display: flex; align-items: center; gap: clamp(4px, 1.5vw, 6px); font-weight: 600; }
 body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn, body.mobile .mode-bar .seg-toggle button {
   box-sizing: border-box; height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 1.2; font-size: inherit; white-space: nowrap;
 }
 body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn { padding-left: .42em; padding-right: .42em; }
 body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5em; }
-/* 幅のとても狭い画面（320px 前後）：コンポジション表示のとき 2 段に折り返さないように、もう少し詰める */
+/* 幅のとても狭い画面（320px 前後）：2 段に折り返さないように、もう少し詰める */
 @media (max-width: 350px) {
   body.mobile .mode-bar { gap: 3px; padding-left: 8px; padding-right: 8px; font-size: 3vw; }
   body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn { padding-left: .35em; padding-right: .35em; }
-  body.mobile.view-program .mobile-export { gap: 3px; }
+  body.mobile .mobile-export { gap: 3px; }
   body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5em; }
 }
 /* 再生まわり：フレーム数、再生ボタン、イン点／アウト点の3段 */

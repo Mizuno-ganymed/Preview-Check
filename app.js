@@ -1630,7 +1630,7 @@
     $('#tlProgSec').classList.toggle('folded', src);
     document.body.classList.toggle('view-program', !src); // 見出しの中のソース用・全体用の部品の出し分け／スマホ用の画面の、録画・レンダリングのボタン（style.css）
   }
-  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／コンポジションの段（コンポジション表示のときだけ出す）
+  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／コンポジションの段（ソース表示でも出す。押すと、コンポジションを録画・レンダリングする）
   function placeExportBtns() {
     const mobile = document.body.classList.contains('mobile');
     const host = mobile ? $('#mobileExport') : $('.export-actions');
@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209z'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 17:53:52'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 18:32:49'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2361,6 +2361,9 @@
         else if (c.id === state.selectedId) selectClip(c.id);
         applyOutputSize();
         refreshAll();
+        // コンポジション表示のまま追加したとき：タイムラインに入ったので、いまの位置の絵を出し直す
+        // （これをしないと、次に位置を動かすまで、プレビューが黒いまま＝読み込めていないように見える）
+        if (c.ready && state.mode === 'program' && !state.playing && !state.exporting) seekProgram(state.progT);
         makeThumbs(c);
         loadFrameTimes(c);
         preloadPips();
@@ -3848,7 +3851,7 @@
       lane._track = tr;
       progTrack.append(lane);
       if (!tr.pieces.length) {
-        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : `トラック ${id}：空（左のクリップ一覧で「${id}」を選んで動画を追加）`));
+        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : document.body.classList.contains('mobile') ? `トラック ${id}：空（左の「${id}」を押してから、上の「＋ 動画を追加」）` : `トラック ${id}：空（左のクリップ一覧で「${id}」を選んで動画を追加）`));
         continue;
       }
       renderLaneClips(tr, lane, curTf);
