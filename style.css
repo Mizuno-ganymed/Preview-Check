@@ -82,16 +82,14 @@ a.btn { color: var(--text); text-decoration: none; }
   flex: 1; min-height: 0;
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr) 310px;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "srctl srctl srctl" "clips center inspector" "tl tl tl";
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "clips center inspector" "tl tl tl";
 }
 .panel { background: var(--panel); overflow: auto; }
 .clips-panel { grid-area: clips; border-right: 1px solid var(--line); position: relative; }
 .inspector { grid-area: inspector; border-left: 1px solid var(--line); }
 .center { grid-area: center; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .timelines { grid-area: tl; border-top: 1px solid var(--line); background: var(--panel); padding: 6px 12px 10px; }
-/* ソースのタイムラインは、上のバーのすぐ下（全体タイムラインは下のまま） */
-.timelines.tl-src { grid-area: srctl; border-top: 0; border-bottom: 1px solid var(--line); padding: 2px 12px 8px; }
 
 .panel-title { padding: 10px 12px 6px; font-weight: 600; position: sticky; top: 0; background: var(--panel); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .panel-title .btn { font-weight: 600; }
@@ -331,58 +329,29 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .seg-card.same { border-left-color: #6b7385; }
 
 /* ---------- timelines ---------- */
-.tl-block { margin-top: 4px; }
-.tl-head { display: flex; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 4px; flex-wrap: wrap; }
-.tl-title { font-weight: 600; }
-/* 見出し（タイトルと情報）：畳まれているときに押すと、その表示に切り替わって開く */
-.tl-open { display: inline-flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
-.tl-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
-.tl-chev { display: none; }
-/* タイムラインの本体。パソコン用の画面では、いま見ていないほうを畳む（ソース表示＝全体タイムラインを下へ、全体表示＝ソースのタイムラインを上へ） */
-.tl-fold { display: grid; grid-template-rows: 1fr; }
-.tl-fold-in { min-height: 0; }
-body:not(.mobile) .tl-fold { transition: grid-template-rows .26s ease; }
-/* 左右と上の余白は、つまみ・再生位置の印が枠の外に少し出るぶん（切れないように） */
-body:not(.mobile) .tl-fold-in { overflow: hidden; display: flex; flex-direction: column; margin: -2px -8px 0; padding: 2px 8px 0; }
-body:not(.mobile) .tl-fold-in > * { flex: none; }
-body:not(.mobile) .tl-src .tl-fold-in { justify-content: flex-end; } /* 上へ隠れる：下の端を見出しのほうへ引き上げる */
-body:not(.mobile) .timelines { transition: padding .26s ease, background-color .15s; }
-body:not(.mobile) .tl-chev { display: inline-block; flex: none; width: 0; height: 0; margin-right: -2px; border: 5px solid transparent; border-top: 7px solid #c3c9d6; border-bottom-width: 0; transition: transform .2s; }
-body:not(.mobile) .timelines.folded { padding-bottom: 0; cursor: pointer; }
-body:not(.mobile) .timelines.folded .tl-fold { grid-template-rows: 0fr; }
-body:not(.mobile) .timelines.folded .tl-fold-in { visibility: hidden; transition: visibility 0s linear .26s; } /* 畳み終えたら、中のボタンにキーボードで入れないように */
-body:not(.mobile) .timelines.folded .tl-head { margin-bottom: 0; }
-body:not(.mobile) .timelines.folded .tl-open { cursor: pointer; }
-body:not(.mobile) .timelines.folded .tl-chev { transform: rotate(-90deg); }
-body:not(.mobile) .timelines.folded .tl-legend, body:not(.mobile) .timelines.folded #rulerUnit { display: none; }
+/* タイムラインは画面の下に 1 つ。見出しのスイッチ（ソース／全体）で、中身を切り替える（動画ビューの左上のスイッチと連動。app.js の syncTlFold） */
+.tl-head { display: flex; align-items: center; align-content: flex-start; gap: 4px 10px; font-size: 12px; margin-bottom: 4px; flex-wrap: wrap; }
+.tl-info { min-width: 0; }
+.tl-pane.folded { display: none; }
+/* 見出しの中の、ソース用・全体用の部品（情報・説明・目盛りの単位）は、表示しているほうだけ出す */
+body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { display: none; }
 /* タイムラインの見た目（パソコン用の画面）：まわりより少し明るく、少し浮いて見えるように。
-   上の縁を明るく・下の縁を暗くして、まわりへ影を落とす。見出しの行は、太い帯にして文字も大きく */
+   上の縁を明るくして、まわりへ影を落とす。見出しの行は、太い帯にする */
 body:not(.mobile) .timelines {
   position: relative; z-index: 5; padding: 0 12px 10px;
   background: #22262e;
   border-top: 1px solid #454b5b; box-shadow: 0 -7px 16px -5px #000d;
 }
-body:not(.mobile) .timelines.tl-src { padding: 0 12px 8px; border-top: 0; border-bottom: 1px solid #0c0d11; box-shadow: 0 7px 16px -5px #000d; }
-body:not(.mobile) .timelines.folded { padding-bottom: 0; }
-body:not(.mobile) .tl-block { margin-top: 0; }
 body:not(.mobile) .tl-head {
-  min-height: 40px; margin: 0 -12px 7px; padding: 3px 12px; font-size: 13px;
+  min-height: 40px; margin: 0 -12px 7px; padding: 6px 12px 5px; font-size: 13px; /* 上の余白を決めておく：説明が 2 段目に回っても、スイッチの位置が動かないように */
   background: #2a2f3a; /* 帯は、濃淡を付けずに平らな色で */
   border-bottom: 1px solid #16181e; box-shadow: inset 0 1px 0 #ffffff1c;
 }
-body:not(.mobile) .tl-src .tl-head { box-shadow: inset 0 1px 0 #ffffff14; }
-body:not(.mobile) .timelines.folded:hover .tl-head { background: #343a47; }
-body:not(.mobile) .tl-open { gap: 12px; }
-body:not(.mobile) .tl-title { font-size: 17px; letter-spacing: .02em; }
-body:not(.mobile) .tl-open .muted { font-size: 14px; color: #b3bac8; }
+body:not(.mobile) .tl-head .tl-info { font-size: 14px; color: #b3bac8; }
 body:not(.mobile) .tl-head .tl-legend { color: #a3aaba; }
 /* 中の帯は、くぼんで見えるように */
 body:not(.mobile) .timelines .strip, body:not(.mobile) .timelines .lane { box-shadow: inset 0 1px 3px #000c, 0 1px 0 #ffffff12; }
 body:not(.mobile) .timelines .lane.active { box-shadow: inset 0 0 0 1px #4f8cff55, inset 0 1px 3px #000c, 0 1px 0 #ffffff12; }
-@media (prefers-reduced-motion: reduce) {
-  body:not(.mobile) .tl-fold, body:not(.mobile) .timelines, body:not(.mobile) .tl-chev { transition: none; }
-  body:not(.mobile) .timelines.folded .tl-fold-in { transition: none; }
-}
 .tl-legend { margin-left: auto; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; }
 .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; }
 .lg.in { background: var(--in); }
@@ -542,8 +511,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
   .layout {
     flex: none;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto 60vh auto auto;
-    grid-template-areas: "srctl" "clips" "center" "tl" "inspector";
+    grid-template-rows: auto 60vh auto auto;
+    grid-template-areas: "clips" "center" "tl" "inspector";
   }
   .clips-panel { max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
   .inspector { border-left: 0; }
@@ -774,7 +743,7 @@ body.mobile .layout {
   flex: none; display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: none;
-  grid-template-areas: "center" "clips" "srctl" "tl" "more" "inspector";
+  grid-template-areas: "center" "clips" "tl" "more" "inspector";
 }
 /* 上のバー：名前と環境設定だけ */
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
@@ -877,9 +846,9 @@ body.mobile .mobile-clip-acts .name { flex: 1; min-width: 0; overflow: hidden; t
 body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 
 /* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
-/* スマホでは、見ていないほうのタイムラインを出さない（ソース表示＝ソースだけ、全体表示＝全体だけ） */
+/* スマホでも、見出しのスイッチ（ソース／全体）で切り替える。見ていないほうのタイムラインは出さない */
 body.mobile .timelines { padding: 8px 12px 12px; border-top: 1px solid var(--line); border-bottom: 0; overflow-x: clip; }
-body.mobile .timelines.folded { display: none; }
+body.mobile .tl-mode button { min-height: 32px; padding: 4px 16px; font-size: 14px; }
 body.mobile .tl-legend, body.mobile #speedLane, body.mobile #keyLayer { display: none; }
 body.mobile .piece .grip, body.mobile .tfk, body.mobile .pc-acts, body.mobile .piece .sp { display: none !important; }
 body.mobile .tl-head { font-size: 13px; }
