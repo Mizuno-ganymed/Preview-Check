@@ -10,10 +10,11 @@
   --in: #f5c542;
   --key: #ff6b9a;
   --tf: #4fd1c5;
-  /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示・道具のボタンは緑。
-     「チェック動画の録画」「通常レンダリング」（青）、「動画を追加」（赤）と同じ調子の色違い：地は暗め、輪郭は明るく、文字は白 */
+  /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示のボタンと、タイムラインの表示（目）・音声は緑、道具（鉛筆・マスク・スライド）と、タイムラインのマスクは赤。
+     「チェック動画の録画」「通常レンダリング」「動画を追加」（青）と同じ調子の色違い：地は暗め、輪郭は明るく、文字は白 */
   --lit-y: #5a4710; --lit-y-edge: #e6b422; --lit-y-ink: #fff;
   --lit-g: #17502f; --lit-g-edge: #3fc97a; --lit-g-ink: #fff;
+  --lit-r: #5b1c22; --lit-r-edge: #e5484d; --lit-r-ink: #fff;
   --slow: #4aa3ff;
   --fast: #ff9a3c;
   --hold: #9b7bff;
@@ -443,6 +444,9 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .lh-btn:hover { background: #3d4454; }
 .lh-btn:disabled { opacity: .35; cursor: default; }
 .lh-btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
+/* 表示（目）と音声は、オンのとき緑。マスクは、オンのとき赤 */
+.lh-btn.lh-eye.on, .lh-btn.lh-audio.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
+.lh-btn.lh-mask.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
 .lh-btn.audio-off { text-decoration: line-through; color: var(--danger); }
 .lh-btn.lh-name { font-weight: 700; min-width: 26px; }
 .lane-head.active .lh-name { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
@@ -461,8 +465,9 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .stage.key-pick { cursor: crosshair; box-shadow: 0 0 0 2px #ffcf4a; }
 .tab-body input[type=color] { width: 44px; height: 26px; padding: 0 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); cursor: pointer; }
 .btn.small.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
-/* 重ねて表示・道具のボタン（構図ガイド・クリップ尺・フレーム番号・サムネイル・鉛筆・マスク・スライド）は、オンのとき緑に点灯 */
-#guidesToggle.on, #ovBadge.on, #ovFrame.on, #ovPip.on, #pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
+/* 重ねて表示のボタン（構図ガイド・クリップ尺・フレーム番号・サムネイル）は、オンのとき緑に点灯。道具（鉛筆・マスク・スライド）は、オンのとき赤に点灯 */
+#guidesToggle.on, #ovBadge.on, #ovFrame.on, #ovPip.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
+#pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
 .ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
 .prog-track { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; cursor: text; }
@@ -652,8 +657,8 @@ body.mobile .rv-box .btn { min-height: 36px; }
 body.mobile .top-sep, body.mobile .top-tools, .mode-bar .top-sep { display: none; }
 .btn.rec { padding: 3px 12px; background: #1d3157; border-color: #4f7fd6; color: #fff; }
 .btn.rec:hover { background: #26427a; border-color: #6ea0ff; }
-.btn.add { background: #5b1c22; border-color: #e5484d; color: #fff; }
-.btn.add:hover { background: #7a242c; border-color: #ff6b70; }
+.btn.add { background: #1d3157; border-color: #4f7fd6; color: #fff; }
+.btn.add:hover { background: #26427a; border-color: #6ea0ff; }
 .btn.rec.stop { background: #c92a2f; border-color: #ff8a8e; animation: recPulse 1.4s ease-in-out infinite; }
 .btn.render { padding: 3px 12px; background: #1d3157; border-color: #4f7fd6; color: #fff; }
 .btn.render:hover { background: #26427a; border-color: #6ea0ff; }
