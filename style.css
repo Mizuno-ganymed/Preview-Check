@@ -434,7 +434,7 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 
 /* コンポジションタイムライン：トラック A / B / C のレーン（上に重なるトラックを上に表示） */
 .prog-wrap { display: flex; gap: 6px; }
-.prog-tl { position: relative; flex: 1; min-width: 0; height: 190px; user-select: none; touch-action: none; }
+.prog-tl { position: relative; flex: 1; min-width: 0; height: 190px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .lane-heads { flex: 0 0 152px; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
 .lane-head { height: 53px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 3px 5px; background: #171a21; display: flex; flex-direction: column; justify-content: space-between; }
 .lane-head.active { border-left-color: var(--lit-y-edge); background: #1c2230; }
@@ -474,7 +474,10 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .pclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; border: 1px solid #000; background: #0d0f13; }
 .pclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; }
 .pclip:hover { z-index: 4; }
-.pclip.dragging { opacity: .8; z-index: 7; box-shadow: 0 4px 14px #000a; }
+.pclip.dragging { opacity: .85; z-index: 7; box-shadow: 0 4px 14px #000a; outline: 2px solid var(--lit-y-edge); outline-offset: -1px; pointer-events: none; }
+/* クリップを動かしている間：移す先の段（ほかのトラック）に、黄色の枠 */
+.timelines .lane.drop-lane, body:not(.mobile) .timelines .lane.drop-lane { box-shadow: inset 0 0 0 2px var(--lit-y-edge); background: #1b1a12; }
+body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 /* クリップ名の帯：ドラッグで並べ替え */
 .pc-head {
   position: absolute; left: 0; right: 0; top: 0; height: 18px; background: #262b36; border-radius: 4px 4px 0 0; overflow: hidden;

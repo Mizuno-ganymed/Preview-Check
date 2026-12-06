@@ -161,7 +161,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1209y の画面で説明しています</span>
+    <span class="ver">版 1209z の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -406,7 +406,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <figcaption>1 本目の終わりに「静止 12 フレーム」（斜線）、2 本目は「2倍」（青＝引き伸ばし）にしたところ</figcaption>
   </figure>
   <ul>
-    <li><b>並べ替え</b>：クリップ名の帯（「1. ファイル名」の部分）を左右にドラッグします。</li>
+    <li><b>クリップを動かす（順番・トラック）</b>：クリップ名の帯（「1. ファイル名」の部分）をドラッグします。左右に動かすと順番が変わり、上下の段へ動かすと、タイムライン A / B / C の間で移せます。黄色の線の位置に入ります（移す先の段には、黄色の枠が出ます）。スマホ・タブレットでは、クリップを長押し（0.5 秒）してから、そのまま指を動かします。</li>
     <li><b>長さを変える</b>：クリップの右端を左右にドラッグします（伸ばすとスロー、縮めると早送り）。</li>
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
@@ -510,7 +510,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><th>ボタン</th><th>出るもの</th></tr>
     <tr><td>クリップ尺の倍率表示</td><td>いま映っているクリップの伸縮率（「尺1倍」「尺0.5倍」など。静止中は「静止」）。最初は右上。</td></tr>
     <tr><td>フレーム番号</td><td>いま映っているクリップのファイル名と、「14 / 72」（そのクリップの何フレーム目か／全フレーム数）。最初は左下。</td></tr>
-    <tr><td>サムネイル表示</td><td>画面の隅の小窓。元の速さの元動画、またはタイムライン A / B / C を小さく重ねます（コンポジション表示のとき）。オンにすると、右のパネルで出すものと大きさを選べます。最初は左上。</td></tr>
+    <tr><td>サムネイル表示</td><td>画面の隅の小窓。元の速さの元動画、またはタイムライン A / B / C を小さく重ねます（コンポジション表示のとき）。オンにすると、右のパネルで出すものと大きさを選べます。最初は左上。小窓は、画面の隅に余白なしでぴったり置きます（小窓の角と、画面の角が重なります）。</td></tr>
   </table></div>
   <div class="split">
     <figure>
@@ -738,6 +738,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><span class="ui">記憶</span>・<span class="ui">記憶を表示</span></li>
         <li>タイムライン A / B / C の切り替え、表示・非表示（目のボタン）と不透明度</li>
         <li>クリップの並べ替え（← →）と削除。クリップを長押しすると、音声・反転・複製・削除のメニューが出ます</li>
+        <li>コンポジションタイムラインのクリップを長押し（0.5 秒）して、そのまま指を動かすと、順番と、タイムライン A / B / C を変えられます（長押しせずになぞると、再生位置が動きます）</li>
         <li><span class="ui">録画</span>・<span class="ui">レンダリング</span>（コンポジション表示にすると、<span class="ui">ソース / コンポ</span> と同じ段に出ます。録画中の進み具合と <span class="ui">中止</span> は、上のバーに出ます）</li>
       </ul>
       <p class="note"><b>録画のフレームレート</b>：スマホ・タブレットの <span class="ui">● 録画</span> は、機器の処理能力の限界で、フレームレートが設定した値より低くなることがあります（<a href="#export">書き出しの章</a>）。設定どおりに残したいときは <span class="ui">▶ レンダリング</span> を使ってください。</p>
@@ -847,7 +848,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1209y）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1209z）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

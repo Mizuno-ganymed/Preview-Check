@@ -787,10 +787,11 @@
     drawBadgeAt(g, gm.x, gm.y, gm, text);
   }
   // サムネイル表示（小窓：元の速さの元動画、またはタイムライン）。scale は縦横の倍率（0.5 で画面の1/4）。最初は左上
+  //   画面の隅に、余白なしでぴったり置く（小窓の角と、画面の角が重なる。1/9・1/4 のとき、三分割・二分割の線ともそろう）
   function pipGeom(W, H, scale, pos = 'tl') {
     // ffmpeg の scale / pad に合わせて偶数にそろえる
     const bw = Math.round((W * scale) / 2) * 2, bh = Math.round((H * scale) / 2) * 2;
-    return { ...cornerXY(W, H, bw, bh, pos), bw, bh };
+    return { x: isRight(pos) ? W - bw : 0, y: isBottom(pos) ? H - bh : 0, bw, bh };
   }
   // 枠と「元の速さ」の文字（中は透明）
   function drawPipChrome(g, x, y, bw, bh, H, caption) {
