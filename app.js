@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209s'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 11:58:01'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209t'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 13:48:12'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5520,7 +5520,7 @@
   }
   propsMq.addEventListener('change', () => placeToolMenus());
   /*
-   * 重ねて表示のボタン（クリップ尺の倍率表示・フレーム番号・サムネイル表示）と、道具のボタン（鉛筆・マスク・スライド）の置き場
+   * 構図ガイド・重ねて表示のボタン（クリップ尺の倍率表示・フレーム番号・サムネイル表示）と、道具のボタン（鉛筆・マスク・スライド）の置き場
    *   パソコン用の画面：上のバーの、通常レンダリングの隣（仕切り線の右）。ソース／全体の段は出さない
    *   再生画面を広げたとき：上のバーが見えないので、ソース／全体の段に戻す
    *   スマホ用の画面：ソース／全体の段に置いたまま（これらのボタンは出さない）
@@ -5528,7 +5528,7 @@
   function placeTopTools() {
     const cl = document.body.classList;
     const host = cl.contains('mobile') || cl.contains('fit-view') ? $('.mode-bar') : $('#topTools');
-    if ($('#ovToggles').parentElement !== host) host.append($('#ovToggles'), $('#toolBars'));
+    if ($('#ovToggles').parentElement !== host) host.append($('#ovToggles'), $('#toolSep'), $('#toolBars'));
   }
   placeTopTools();
   $$('[data-tool-end]').forEach((b) => b.addEventListener('click', () => {
@@ -5656,6 +5656,19 @@
       toast('下の文字を選んであります。コピーして、お問い合わせのメールに貼り付けてください');
     }
   });
+  // 環境設定：ウインドウの外（暗くなっている所）を押したら、閉じる。
+  // 中で押し始めて外で離したとき（文字の選択・スライダー・パネルを動かす操作）は、閉じない
+  {
+    const d = $('#prefsDialog');
+    const outside = (e) => {
+      if (e.target !== d) return false;
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOutside = false;
+    d.addEventListener('pointerdown', (e) => { downOutside = outside(e); });
+    d.addEventListener('click', (e) => { if (downOutside && outside(e)) d.close(); downOutside = false; });
+  }
   function openPrefs(focusId) {
     const d = $('#prefsDialog');
     if (!d.open) d.showModal();

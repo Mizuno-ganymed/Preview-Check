@@ -35,7 +35,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
   flex: none; flex-wrap: wrap;
 }
-.brand { font-weight: 700; font-size: 15px; letter-spacing: .02em; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.brand { font-weight: 700; font-size: 15px; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .brand .btn { font-weight: 600; letter-spacing: 0; }
 /* ツール名は、会社のホームページへのリンク（見た目は文字のまま。マウスを乗せると下線） */
 a.brand-name { color: inherit; text-decoration: none; border-radius: 3px; }
@@ -209,9 +209,10 @@ body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
 body.dragover .drop-veil { display: flex; }
 
 /* 再生ボタンを動画ビューの中央に。
-   広いとき : [時間 …… 構図ガイド] [再生ボタン] […… In・キー・Out]
-   中くらい : [構図ガイド] [再生ボタン・記憶] [時間] ／ 2段目に In・キー・Out（再生ボタンの並びに「記憶」「記憶を表示」が入ったので、780px までこの形）
-   狭いとき : 再生ボタン ／ 構図ガイド・時間 ／ In・キー・Out */
+   広いとき : [時間 ……] [再生ボタン] […… In・キー・Out]
+   中くらい : [時間] [再生ボタン・記憶] ／ 2段目に In・キー・Out（再生ボタンの並びに「記憶」「記憶を表示」が入ったので、780px までこの形）
+   狭いとき : 再生ボタン ／ 時間 ／ In・キー・Out
+   （構図ガイドのボタンは、1209t から、上のバーのクリップ尺の倍率表示の左隣） */
 .center { container-type: inline-size; }
 .transport { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 10px; padding: 8px 12px; }
 .tp-left, .tp-center, .tp-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -223,20 +224,20 @@ body.dragover .drop-veil { display: flex; }
 /* 少し狭いとき（幅 1440 前後の画面）：1 段のまま収める。左右の欄を中身の幅にして、In・キー・Out のキー名の表示をしまう */
 @container (min-width: 781px) and (max-width: 960px) {
   .transport { grid-template-columns: max-content auto max-content; justify-content: space-between; column-gap: 6px; }
-  .tp-right .kbd-hint, .guides-chk .key-g { display: none; }
+  .tp-right .kbd-hint { display: none; }
   .mem-btns { margin-left: 2px; }
   .mem-btns .btn { padding-left: 6px; padding-right: 6px; }
 }
 @container (max-width: 780px) {
-  .transport { grid-template-areas: "guides center tc" "edit edit edit"; }
+  .transport { grid-template-areas: "tc center ." "edit edit edit"; }
   .tp-left { display: contents; }
-  .guides-chk { grid-area: guides; justify-self: end; }
   .timecode { grid-area: tc; justify-self: start; }
   .tp-center { grid-area: center; }
   .tp-right { grid-area: edit; justify-content: center; }
 }
 @container (max-width: 500px) {
-  .transport { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "center center" "guides tc" "edit edit"; }
+  .transport { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "center center" "tc tc" "edit edit"; }
+  .timecode { justify-self: center; }
   .tp-center { justify-self: center; }
 }
 /* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
@@ -258,7 +259,7 @@ body.fit-view .transport { padding-top: 6px; padding-bottom: 6px; }
 @container (max-width: 780px) {
   /* 狭い画面では、編集のボタンをしまって1段にする（画面を広く使う） */
   body.fit-view .transport { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tc center"; }
-  body.fit-view .tp-right, body.fit-view .guides-chk { display: none; }
+  body.fit-view .tp-right { display: none; }
   body.fit-view .tp-center { justify-self: end; }
 }
 @container (max-width: 500px) {
@@ -629,10 +630,15 @@ body.mobile .rv-box .btn { min-height: 36px; }
 /* 録画・レンダリングのボタン（環境設定の隣）。録画は少し目立たせる */
 .export-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
 /* 通常レンダリングの隣：仕切り線をはさんで、重ねて表示・道具のボタン（パソコン用の画面。app.js の placeTopTools） */
-.top-sep { flex: none; align-self: stretch; width: 1px; min-height: 22px; margin: 0 5px; background: var(--line); }
-.top-tools { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; min-width: 0; font-size: 13px; font-weight: 400; }
+.top-sep { flex: none; align-self: stretch; width: 1px; min-height: 22px; margin: 0 2px; background: var(--line); }
+.top-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 13px; font-weight: 400; }
 .top-tools .btn { font-weight: 400; }
-body.mobile .top-sep, body.mobile .top-tools { display: none; }
+/* 幅 1440px の画面でも 1 段に収まるように、上のバーの中では、ボタンの間隔と左右の余白を少し詰める */
+.top-tools .btn.small { padding-left: 6px; padding-right: 6px; }
+.top-tools .overlay-toggles { gap: 4px; }
+.top-tools .tool-bars, .top-tools .pencil-bar, .top-tools .tf-bar { gap: 6px; }
+.export-actions > .btn.rec, .export-actions > .btn.render { padding-left: 10px; padding-right: 10px; }
+body.mobile .top-sep, body.mobile .top-tools, .mode-bar .top-sep { display: none; }
 .btn.rec { padding: 3px 12px; background: #5b1c22; border-color: #e5484d; color: #fff; }
 .btn.rec:hover { background: #7a242c; border-color: #ff6b70; }
 .btn.rec.stop { background: #c92a2f; border-color: #ff8a8e; animation: recPulse 1.4s ease-in-out infinite; }
@@ -845,7 +851,7 @@ body.mobile #setInBtn { order: 3; }
 body.mobile .mem-btns { order: 4; display: inline-flex; margin-top: 8px; }
 body.mobile #setOutBtn { order: 5; }
 body.mobile #setInBtn, body.mobile #setOutBtn { flex: 1 1 0; max-width: 96px; min-height: 40px; margin-top: 8px; padding: 6px 8px; font-size: 15px; font-weight: 600; }
-body.mobile .guides-chk, body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
+body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
 /* スマホ用の画面では、時間（いま / 全体の長さ）は出さない。フレーム数だけ（1 行。動画がないときも、行の高さは残す） */
 body.mobile .tc-time { display: none; }
 body.mobile .timecode { min-width: 16em; min-height: 1.25em; font-size: clamp(12.5px, 3.8vw, 15px); text-align: center; white-space: nowrap; } /* 幅も決めておく（桁が変わっても、隣のボタンが動かない） */
