@@ -798,14 +798,21 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
    確認に絞る：再生・フレーム送り・重ねて見る（表示と不透明度）・イン点／アウト点。
    鉛筆・キー・伸縮・動き・マスクなどは隠す。書き出しや構図ガイドは「詳細設定を開く」から。
    ===================================================================== */
-.mobile-more, .mobile-clip-acts { display: none; }
+.mobile-more, .mobile-clip-acts, .mobile-tabs { display: none; }
 body.mobile { overflow: auto; font-size: 15px; }
 body.mobile .layout {
   flex: none; display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: none;
-  grid-template-areas: "center" "clips" "tl" "more" "inspector";
+  grid-template-areas: "center" "mtabs" "clips" "tl" "more" "inspector";
 }
+/* クリップ一覧とタイムラインは、タブで切り替える（出すのは、選んでいるほうだけ。app.js の setMobileTab）。
+   見た目は、右のパネル・環境設定のタブと同じ（下線）。指で押せる高さにする */
+body.mobile .mobile-tabs { grid-area: mtabs; display: flex; gap: 2px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+body.mobile .mobile-tabs button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+body.mobile .mobile-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+body.mobile .mobile-tabs .tab-count { font-weight: 400; font-size: 13px; margin-left: 2px; opacity: .85; }
+body.mobile:not(.mtab-tl) .timelines, body.mobile.mtab-tl .clips-panel { display: none; }
 /* 上のバー：名前と環境設定だけ */
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
 body.mobile .brand { flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -907,9 +914,9 @@ body.mobile.fit-view .mem-btns { margin-top: 0; }
 
 /* クリップ：タイムラインの切り替えと追加、横に並べた一覧 */
 body.mobile .clips-panel { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
-body.mobile .clips-panel .panel-title { position: static; padding: 10px 12px 8px; }
+body.mobile .clips-panel .panel-title { display: none; } /* 見出し（クリップ・本数）は、タブに出す */
 body.mobile #seqDirInput, body.mobile label:has(#seqDirInput) { display: none; }
-body.mobile .track-tabs { padding: 0 12px 8px; gap: 8px; }
+body.mobile .track-tabs { padding: 10px 12px 8px; gap: 8px; }
 body.mobile .track-tabs button { height: 40px; font-size: 15px; }
 body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; scroll-snap-type: x proximity; }
 body.mobile .clip-item { flex: 0 0 236px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
@@ -924,7 +931,7 @@ body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 
 /* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
 /* スマホでも、見出しのスイッチ（ソース／コンポジション）で切り替える。見ていないほうのタイムラインは出さない */
-body.mobile .timelines { padding: 8px 12px 12px; border-top: 1px solid var(--line); border-bottom: 0; overflow-x: clip; }
+body.mobile .timelines { padding: 10px 12px 12px; border-top: 0; border-bottom: 0; overflow-x: clip; }
 body.mobile .tl-mode button, body.mobile #rulerUnit button { min-height: 32px; padding: 4px .62em; font-size: clamp(11px, 3.6vw, 14px); white-space: nowrap; }
 body.mobile .btn.small.tl-prefs { height: 34px; min-width: 34px; padding: 0 6px; font-size: 18px; }
 body.mobile .tl-head { gap: 6px; }

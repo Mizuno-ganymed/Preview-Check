@@ -390,6 +390,11 @@
 
   <!-- 下: タイムライン。ソース／コンポジションを、見出しのスイッチで切り替える（動画ビューとタイムラインが一緒に切り替わる。スマホ用の画面と、再生画面を広げたときは、動画ビューの上の段にも同じスイッチがある）。
        パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出し、その下は空ける。style.css） -->
+  <!-- スマホ・タブレット用：クリップ一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
+  <div class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="クリップとタイムラインの切り替え">
+    <button role="tab" data-mtab="clips" class="active" aria-selected="true">クリップ <span id="mobileClipCount" class="tab-count"></span></button>
+    <button role="tab" data-mtab="tl" aria-selected="false">タイムライン</button>
+  </div>
   <section class="timelines" id="tlSec">
     <div class="tl-head">
       <div class="seg-toggle tl-mode" role="tablist" aria-label="タイムラインの切り替え">

@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 16:07:55'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209y'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 17:23:02'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2862,6 +2862,7 @@
     clipListEl.innerHTML = '';
     $('#emptyHint').style.display = clips.length ? 'none' : '';
     $('#clipCount').textContent = clips.length ? `(${clips.length})` : '';
+    $('#mobileClipCount').textContent = $('#clipCount').textContent; // スマホ用の画面のタブ「クリップ」にも、本数を出す
     clips.forEach((c, i) => {
       const od = c.ready ? clipOutDuration(c) : 0;
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
@@ -6041,6 +6042,22 @@
   });
   if (coarseMq.addEventListener) coarseMq.addEventListener('change', applyUiMode);
   applyUiMode();
+  /*
+   * スマホ用の画面：クリップ一覧とタイムラインを、タブで切り替える
+   *   出すのは、選んでいるほうだけ（style.css の body.mobile.mtab-tl）。選んだタブは、このブラウザに覚えておく。
+   *   パソコン用の画面では、タブは出さず、どちらも出したまま（mtab-tl が付いていても変わらない）
+   */
+  const MTAB_KEY = 'checkEditor.mobileTab';
+  function setMobileTab(name, save) {
+    const tl = name === 'tl';
+    document.body.classList.toggle('mtab-tl', tl);
+    $$('#mobileTabs button').forEach((b) => { const on = (b.dataset.mtab === 'tl') === tl; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+    if (!save) return;
+    try { localStorage.setItem(MTAB_KEY, tl ? 'tl' : 'clips'); } catch { /* 覚えられない環境 */ }
+    if (tl) renderProgramTimeline(); // 目盛りの間隔は、タイムラインの幅で決める。隠れている間は幅がわからないので、出したときに描き直す
+  }
+  $$('#mobileTabs button').forEach((b) => b.addEventListener('click', () => setMobileTab(b.dataset.mtab, true)));
+  setMobileTab((() => { try { return localStorage.getItem(MTAB_KEY); } catch { return null; } })(), false);
 
   // コンポジションタイムラインの目盛り（フレーム / 秒）
   function setRulerUnit(u) {
