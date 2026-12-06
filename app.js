@@ -1618,7 +1618,7 @@
     renderAllTimes();
   }
 
-  // ソース／全体の切り替えを、画面に映す：スイッチは 2 か所（動画ビューの左上と、タイムラインの見出し）にあり、いつも同じほうが選ばれる。
+  // ソース／全体の切り替えを、画面に映す：スイッチは 2 か所（タイムラインの見出しと、動画ビューの上の段。上の段は、スマホ用の画面と、再生画面を広げたときだけ出る）にあり、いつも同じほうが選ばれる。
   // タイムラインは、表示しているほうだけを出す（見ていないほうは folded で隠す。パソコン用の画面では、隠しても場所は取るので、切り替えても高さが変わらない）
   function syncTlFold() {
     const src = state.mode !== 'program';
@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209r'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 11:30:05'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209s'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 11:58:01'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4880,9 +4880,13 @@
     showResultPanel(false);
     $('#exportDone').hidden = true;
   }
-  // 終わったあとの知らせ（ボタンの右の 1 行）。詳しい結果のパネルは、「結果を見る」で開く
+  // 終わったあとの知らせ（パソコン用の画面は、上のバーの下の左上。スマホ用の画面は、上のバーの中）。詳しい結果のパネルは、「結果を見る」で開く
   const resultMove = makeMovable($('#exportResultBox'), $('#exportResultBox .er-head'), () => !$('#exportResultBox').hidden);
   function showResultPanel(open) {
+    if (open) { // パソコン用の画面：終わったあとの知らせのすぐ下に出す（上のバーが 2 段のときも、重ならない）
+      const d = $('#exportDone').getBoundingClientRect();
+      if (d.height) $('#exportResultBox').style.setProperty('--er-top', Math.round(d.bottom + 6) + 'px');
+    }
     $('#exportResultBox').hidden = !open;
     if (open) resultMove.keep(); // 動かしたあとで画面の大きさが変わっていても、つかめる所に出す
     $('#exportDoneShow').setAttribute('aria-expanded', String(open));
@@ -4898,7 +4902,7 @@
   $('#exportResultClose').addEventListener('click', () => showResultPanel(false));
   $('#exportDoneShow').addEventListener('click', () => showResultPanel($('#exportResultBox').hidden));
   $('#exportDoneClose').addEventListener('click', clearExportResult);
-  // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は、上のボタンの右に出す）
+  // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は、録画・レンダリングと同じ場所に出す）
   async function renderProgramFile() {
     buildPieces();
     if (!anyPieces()) { toast('クリップがありません'); return null; }
@@ -5515,6 +5519,18 @@
     if (show && inPanel) { setTab('clip'); const p = $('.inspector'); if (p) p.scrollTop = 0; }
   }
   propsMq.addEventListener('change', () => placeToolMenus());
+  /*
+   * 重ねて表示のボタン（クリップ尺の倍率表示・フレーム番号・サムネイル表示）と、道具のボタン（鉛筆・マスク・スライド）の置き場
+   *   パソコン用の画面：上のバーの、通常レンダリングの隣（仕切り線の右）。ソース／全体の段は出さない
+   *   再生画面を広げたとき：上のバーが見えないので、ソース／全体の段に戻す
+   *   スマホ用の画面：ソース／全体の段に置いたまま（これらのボタンは出さない）
+   */
+  function placeTopTools() {
+    const cl = document.body.classList;
+    const host = cl.contains('mobile') || cl.contains('fit-view') ? $('.mode-bar') : $('#topTools');
+    if ($('#ovToggles').parentElement !== host) host.append($('#ovToggles'), $('#toolBars'));
+  }
+  placeTopTools();
   $$('[data-tool-end]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.toolEnd;
     if (k === 'pencil') setPencil(false); else if (k === 'mask') setMaskTool(false); else if (k === 'pip') setOverlay('pip', false); else setTfTool(false);
@@ -5741,6 +5757,7 @@
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? '元の画面に戻す (f / Esc)' : '再生画面を画面いっぱいに表示 (f)';
+    placeTopTools();
     placeToolMenus();
     layoutStage();
     if (on) toast(document.body.classList.contains('mobile') ? '再生画面を広げました（もう一度押すと戻ります）' : '再生画面を広げました（もう一度押すか、Esc で戻ります）');
@@ -5979,6 +5996,7 @@
     document.body.classList.toggle('mobile', mobile);
     syncTlFold();
     placeExportBtns();
+    placeTopTools();
     placeToolMenus();
     if (mobile) {
       // 隠す道具は終了しておく

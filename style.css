@@ -41,9 +41,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 a.brand-name { color: inherit; text-decoration: none; border-radius: 3px; }
 a.brand-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* ツール名と、開発用のサイトの目印 */
-.brand-id { display: inline-flex; align-items: center; gap: 8px; }
+.brand-id { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; }
+/* 開発用のサイトの目印は、ツール名の下に小さく置く（横幅を取らないので、上のバーの並びと高さは、公開用のサイトと同じ） */
+body.dev-site:not(.mobile) .brand-id { line-height: 1.1; margin: -5px 0; }
 /* 開発用のサイトで開いているときの目印（公開版では出ない） */
-.dev-badge { padding: 1px 8px; border-radius: 10px; background: #e0a100; color: #1a1300; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-decoration: none; white-space: nowrap; }
+.dev-badge { padding: 0 6px; border-radius: 10px; background: #e0a100; color: #1a1300; font-size: 10px; line-height: 1.25; font-weight: 700; letter-spacing: 0; text-decoration: none; white-space: nowrap; }
 .dev-badge:hover { background: #f2b61a; }
 .dev-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dev-badge[hidden] { display: none; }
@@ -136,6 +138,8 @@ a.btn { color: var(--text); text-decoration: none; }
 
 /* ---------- center ---------- */
 .mode-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; flex-wrap: wrap; }
+/* パソコン用の画面では、ソース／全体の段を出さない（切り替えはタイムラインの見出し、ボタンは上のバー）。再生画面を広げたときだけ出す */
+body:not(.mobile):not(.fit-view) .mode-bar { display: none; }
 .mode-info { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 鉛筆ツール */
 .pencil-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -624,6 +628,11 @@ body.mobile .rv-box .btn { min-height: 36px; }
 .project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
 /* 録画・レンダリングのボタン（環境設定の隣）。録画は少し目立たせる */
 .export-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; letter-spacing: 0; }
+/* 通常レンダリングの隣：仕切り線をはさんで、重ねて表示・道具のボタン（パソコン用の画面。app.js の placeTopTools） */
+.top-sep { flex: none; align-self: stretch; width: 1px; min-height: 22px; margin: 0 5px; background: var(--line); }
+.top-tools { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; min-width: 0; font-size: 13px; font-weight: 400; }
+.top-tools .btn { font-weight: 400; }
+body.mobile .top-sep, body.mobile .top-tools { display: none; }
 .btn.rec { padding: 3px 12px; background: #5b1c22; border-color: #e5484d; color: #fff; }
 .btn.rec:hover { background: #7a242c; border-color: #ff6b70; }
 .btn.rec.stop { background: #c92a2f; border-color: #ff8a8e; animation: recPulse 1.4s ease-in-out infinite; }
@@ -643,6 +652,20 @@ body.live-recording #recBtn { display: none; }
 /* 録画・レンダリングの結果：上のボタンの下に出す小さなパネル */
 .export-result { position: fixed; top: 50px; left: 14px; z-index: 60; width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 70px); overflow: auto; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
 .export-result[hidden] { display: none; }
+/* パソコン用の画面：進み具合（と「中止」）、終わったあとの知らせは、上のバーの下（左上）に、小さなパネルで出す。
+   上のバーの中に並べると、重ねて表示・道具のボタンを置いたぶん入りきらず、録画を始めたときにバーが 2 段になって、動画ビューが動いてしまうため。
+   進み具合のパネルは、左のクリップ一覧の幅に収める（録画中に、動画ビューに重ならない） */
+body:not(.mobile) .topbar { position: relative; }
+body:not(.mobile) .export-status, body:not(.mobile) .export-done {
+  position: absolute; left: 14px; top: calc(100% + 6px); z-index: 60; box-sizing: border-box;
+  padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #000a;
+}
+body:not(.mobile) .export-status { width: 228px; flex-wrap: wrap; gap: 6px 8px; }
+body:not(.mobile) .export-status .bar { flex: 1 1 0; width: auto; }
+body:not(.mobile) #exportStatus { order: 3; flex: 0 0 100%; line-height: 1.5; }
+body:not(.mobile) .export-done { max-width: min(360px, calc(100vw - 28px)); }
+body:not(.mobile) #exportDoneText { flex: 1 1 auto; min-width: 0; max-width: none; }
+body:not(.mobile) .export-result { top: var(--er-top, 96px); } /* 終わったあとの知らせのすぐ下（app.js の showResultPanel が、位置を入れる） */
 .er-head { display: flex; align-items: center; justify-content: space-between; margin: -10px -12px 4px; padding: 10px 12px 4px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
 .er-head button { cursor: pointer; }
 /* 録画・レンダリングの間は、出力の設定（大きさ・フレームレート・音声）を変えられない */
@@ -791,16 +814,25 @@ body.mobile.fit-view .stage { flex: 1; aspect-ratio: auto; max-height: none; }
 /* 画面の上のバー：ソース／全体の切り替えだけ */
 body.mobile .mode-bar { justify-content: space-between; padding: 8px 12px; }
 body.mobile .mode-bar > .seg-toggle { margin-left: auto; }
-body.mobile .mobile-add { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 14px; font-size: 14px; white-space: nowrap; }
+body.mobile .mobile-add { display: inline-flex; align-items: center; white-space: nowrap; }
 body.mobile.fit-view .mobile-add, body.mobile.live-recording .mobile-add, body.mobile .clips-panel .add-btns { display: none; }
 body.mobile .mode-info, body.mobile .overlay-toggles, body.mobile .pencil-bar, body.mobile .tf-bar { display: none; }
-body.mobile .mode-bar .seg-toggle button { min-height: 36px; padding: 6px 22px; font-size: 14px; }
-/* 全体表示のとき：動画を追加・録画・レンダリングを、ソース／全体と同じ段に並べる（入りきるように、少し詰める） */
-body.mobile.view-program .mode-bar { gap: clamp(4px, 1.5vw, 6px); font-size: clamp(10.5px, 3.08vw, 14px); }
+/* この段のボタンは、ソース表示でも全体表示でも、同じ大きさ・同じ高さ（全体表示に合わせる。切り替えても、段の高さとスイッチの位置が変わらない）。
+   全体表示のときは、動画を追加・録画・レンダリングを同じ段に並べるので、入りきるように少し詰めてある。高さは、文字の大きさによらず 36px に固定 */
+body.mobile .mode-bar { gap: clamp(4px, 1.5vw, 6px); font-size: clamp(10.5px, 3.08vw, 14px); }
 body.mobile.view-program .mobile-export { display: flex; align-items: center; gap: clamp(4px, 1.5vw, 6px); font-weight: 600; }
-body.mobile .mobile-export .btn { min-height: 36px; padding: 4px .5em; font-size: inherit; white-space: nowrap; }
-body.mobile.view-program .mobile-add { padding: 6px .5em; font-size: inherit; }
-body.mobile.view-program .mode-bar .seg-toggle button { padding: 6px .65em; font-size: inherit; white-space: nowrap; }
+body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn, body.mobile .mode-bar .seg-toggle button {
+  box-sizing: border-box; height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 1.2; font-size: inherit; white-space: nowrap;
+}
+body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn { padding-left: .5em; padding-right: .5em; }
+body.mobile .mode-bar .seg-toggle button { padding-left: .65em; padding-right: .65em; }
+/* 幅のとても狭い画面（320px 前後）：全体表示のとき 2 段に折り返さないように、もう少し詰める */
+@media (max-width: 350px) {
+  body.mobile .mode-bar { gap: 3px; padding-left: 8px; padding-right: 8px; font-size: 3vw; }
+  body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn { padding-left: .35em; padding-right: .35em; }
+  body.mobile.view-program .mobile-export { gap: 3px; }
+  body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5em; }
+}
 /* 再生まわり：フレーム数、再生ボタン、イン点／アウト点の3段 */
 body.mobile .transport { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 clamp(5px, 2vw, 8px); padding: 8px 12px 10px; }
 body.mobile .tp-left { flex: 0 0 100%; display: flex; justify-content: center; margin-bottom: 8px; }
@@ -814,8 +846,10 @@ body.mobile .mem-btns { order: 4; display: inline-flex; margin-top: 8px; }
 body.mobile #setOutBtn { order: 5; }
 body.mobile #setInBtn, body.mobile #setOutBtn { flex: 1 1 0; max-width: 96px; min-height: 40px; margin-top: 8px; padding: 6px 8px; font-size: 15px; font-weight: 600; }
 body.mobile .guides-chk, body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
-body.mobile .timecode { font-size: clamp(10px, 3.05vw, 12px); color: var(--muted); text-align: center; white-space: normal; }
-body.mobile .timecode #tcFrames { display: inline-block; margin-left: clamp(6px, 3vw, 12px); white-space: nowrap; font-size: clamp(12.5px, 3.8vw, 15px); font-weight: 600; }
+/* スマホ用の画面では、時間（いま / 全体の長さ）は出さない。フレーム数だけ（1 行。動画がないときも、行の高さは残す） */
+body.mobile .tc-time { display: none; }
+body.mobile .timecode { min-width: 16em; min-height: 1.25em; font-size: clamp(12.5px, 3.8vw, 15px); text-align: center; white-space: nowrap; } /* 幅も決めておく（桁が変わっても、隣のボタンが動かない） */
+body.mobile .timecode #tcFrames { display: inline-block; margin-left: 0; font-size: inherit; font-weight: 600; }
 body.mobile .tp-center { justify-content: center; gap: 8px; flex-wrap: wrap; }
 body.mobile .mem-btns { margin-left: 0; gap: 8px; }
 body.mobile .mem-btns .btn { border-radius: 7px; margin-left: 0; }
@@ -831,16 +865,21 @@ body.mobile.fit-view .tp-right { display: none; }
 body.mobile.fit-view .transport::after { display: none; }
 body.mobile.fit-view .tp-left { flex: 0 1 auto; margin-bottom: 0; }
 body.mobile.fit-view .mem-btns { margin-top: 0; }
+/* 幅が足りないとき（縦持ちなど）は、フレーム数を 1 段目に、再生ボタンを次の段に（フレーム数の隣に、ボタンが半端に入らないように） */
+@media (max-width: 699px) { body.mobile.fit-view .tp-left { flex: 0 0 100%; } }
 /* 横向きのスマホ：高さが足りないので、操作ボタンを 1 段にまとめる */
 @media (max-height: 520px) and (orientation: landscape) {
   body.mobile:not(.fit-view) .stage { max-height: 56vh; }
   body.mobile .mode-bar { padding: 4px 12px; }
   body.mobile .transport { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; padding: 6px 12px; }
-  body.mobile .transport::after { display: none; }
   body.mobile .tp-left { flex: 0 1 auto; margin-bottom: 0; }
   body.mobile .mem-btns, body.mobile #setInBtn, body.mobile #setOutBtn { margin-top: 0; }
   body.mobile #setInBtn, body.mobile #setOutBtn { flex: none; min-width: 64px; }
 }
+/* 1 段に入りきる幅のときだけ、段の区切り（transport::after）をなくす。入りきらない幅では、In・記憶・記憶を表示・Out を、まとめて 2 段目へ送る
+   （区切りの行は高さ 0 だが、段の間隔が 2 回ぶん入るので、間隔を半分にして合わせる） */
+@media (max-height: 520px) and (orientation: landscape) and (min-width: 1011px) { body.mobile .transport::after { display: none; } }
+@media (max-height: 520px) and (orientation: landscape) and (max-width: 1010px) { body.mobile:not(.fit-view) .transport { row-gap: 3px; } }
 
 /* クリップ：タイムラインの切り替えと追加、横に並べた一覧 */
 body.mobile .clips-panel { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
