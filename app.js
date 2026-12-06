@@ -139,7 +139,7 @@
   // ====================================================================
   /** @type {Clip[]} 並び順どおりのクリップ */
   /*
-   * 全体タイムラインは A・B・C の3本（トラック）。それぞれに別々のクリップを並べ、重ねて表示する。
+   * コンポジションタイムラインは A・B・C の3本（トラック）。それぞれに別々のクリップを並べ、重ねて表示する。
    *   clips      : いま編集中のトラック（activeTrack）のクリップ。クリップ一覧・ソース表示・編集はこれを使う
    *   stackOrder : 重ねる順番（下から上）
    *   トラックごと: 表示 / 非表示、不透明度、音声 off、マスク（手描きの範囲。反転・ぼかし）
@@ -170,7 +170,7 @@
     exporting: null,
   };
 
-  // 録画設定（環境設定の「録画設定」タブ）。このブラウザに覚えておく
+  // コンポジション設定（環境設定の「コンポジション設定」タブ）。このブラウザに覚えておく
   const REC_PREFS_KEY = 'checkEditor.recPrefs';
   const RES_PRESETS = ['auto', '1920x1080', '1280x720', '3840x2160', '1080x1920', '1080x1080', '1080x1350', 'custom'];
   const recPrefs = (() => {
@@ -193,7 +193,7 @@
       } catch { /* 覚えていない・読めない */ }
       return def;
     })(),
-    rulerUnit: (() => { try { return localStorage.getItem('checkEditor.rulerUnit') === 'sec' ? 'sec' : 'frames'; } catch { return 'frames'; } })(), // 全体タイムラインの目盛り：'frames'（フレーム）/ 'sec'（秒）
+    rulerUnit: (() => { try { return localStorage.getItem('checkEditor.rulerUnit') === 'sec' ? 'sec' : 'frames'; } catch { return 'frames'; } })(), // コンポジションタイムラインの目盛り：'frames'（フレーム）/ 'sec'（秒）
     pip: false,                // サムネイル表示（小窓。最初は非表示・左上）
     pipScale: 0.3333,          // 元動画の大きさ（縦横の倍率。0.3333 = 画面の1/9）
     pipTrack: 'orig',          // 小窓に出すもの：'orig'（元の速さの元動画）/ 'A' / 'B' / 'C'（そのタイムライン）
@@ -388,12 +388,12 @@
   /*
    *  c.tf     : キーがないときの値
    *  c.tfKeys : [{ id, t, x, y, s, r, ease }]
-   *     t    : クリップの頭からの時間（完成後の秒。静止や伸縮も含めた、全体タイムライン上の時間）
+   *     t    : クリップの頭からの時間（完成後の秒。静止や伸縮も含めた、コンポジションタイムライン上の時間）
    *     x, y : 画面の中心からのずれ（画面の幅・高さに対する割合。0.1 = 幅の10%右 / 高さの10%下）
    *     s    : 倍率（1 = 100%）   r : 回転（度、時計回り）
    *     ease : このキーの前後をなめらかに動かす（イーズイン・アウト）
    *  キーとキーの間は補間する。最初のキーより前・最後のキーより後は、そのキーの値のまま。
-   *  プレビュー（全体表示）、実時間で録画、フレーム落ちなしの書き出し、ffmpeg のすべてに入る。
+   *  プレビュー（コンポジション表示）、実時間で録画、フレーム落ちなしの書き出し、ffmpeg のすべてに入る。
    */
   const keyDefault = () => ({ on: false, color: '#ffffff', tol: 20, soft: 15 }); // 色抜きの初期値（白を抜く）
   const TF_PROPS = ['x', 'y', 's', 'r'];
@@ -690,7 +690,7 @@
       fillChecker(sctx, W, H); // 抜けた所が分かるように
       [img, vw, vh] = window.ClipJoinerOverlay.keyedImage(clip, img, vw, vh);
     }
-    // 全体表示では、クリップの動き（位置・スケール・回転）を入れる
+    // コンポジション表示では、クリップの動き（位置・スケール・回転）を入れる
     let tf = null;
     if (clip && state.mode === 'program') {
       const st = clipStartOut(clip);
@@ -756,7 +756,7 @@
     tr.snapAt = performance.now();
   }
   const snapUsable = (tr) => !!tr.snap && !!tr.snapAt && performance.now() - tr.snapAt < 5000 && tr.snap.width === screen.width && tr.snap.height === screen.height;
-  // 全体表示：表示しているトラックを下から順に重ねる（不透明度・マスク）
+  // コンポジション表示：表示しているトラックを下から順に重ねる（不透明度・マスク）
   function drawComposite() {
     const W = screen.width, H = screen.height;
     const layers = [];
@@ -805,7 +805,7 @@
   //   記憶：動画ビューに出ている絵（重ねた結果・小窓・鉛筆の書き込みを含む。構図ガイドは含まない）を、そのまま写す
   //   表示：記憶した絵を、動画ビューいっぱいに出す。ボタン（またはキー）を押している間だけ出す。
   //         短く押したときは出したままにして、もう一度押すと戻す（押して離すだけで見比べられる・置いたままにもできる）
-  //         再生する・位置を動かす・ソース／全体を切り替えると、表示は自動で戻る（止まって見えるのを防ぐ）
+  //         再生する・位置を動かす・ソース／コンポジションを切り替えると、表示は自動で戻る（止まって見えるのを防ぐ）
   //   覚えるのはメモリの中だけ。ページを閉じる・読み込み直すと消える
   // ====================================================================
   const mem = { canvas: null, label: '', show: false, want: false, pressed: false, pressAt: 0, wasOn: false, pos: { k: '', t: 0 } };
@@ -830,7 +830,7 @@
     mem.canvas.height = screen.height;
     mem.canvas.getContext('2d').drawImage(screen, 0, 0);
     const n = parseInt($('#tcFrames').textContent, 10);
-    mem.label = (state.mode === 'program' ? '全体' : 'ソース') + (n ? ` ${n} フレーム目` : '');
+    mem.label = (state.mode === 'program' ? 'コンポジション' : 'ソース') + (n ? ` ${n} フレーム目` : '');
     const b = $('#memShowBtn');
     b.disabled = false;
     b.title = `記憶した絵（${mem.label}）を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります`;
@@ -1410,7 +1410,7 @@
   function audioBadge(c) {
     const st = c.hasAudio === false ? 'none' : (c.muted || settings.noAudio) ? 'off' : 'on';
     const title = st === 'none' ? 'この動画には音声が入っていません'
-      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '環境設定の「録画設定」で完成動画の音声offが設定されています')
+      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '環境設定の「コンポジション設定」で完成動画の音声offが設定されています')
       : '音声が入ります';
     return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
   }
@@ -1463,7 +1463,7 @@
    *   アドレスの最後に ?prime を付けると、ほかのブラウザでも同じ動きをする（テスト用）
    */
   const PRIME = IS_IOS || /[?&]prime\b/.test(location.search);
-  // 再生が、いま使っている動画か（ソース表示：選んでいるクリップ。全体表示：各トラックが映している動画と、小窓の元動画）
+  // 再生が、いま使っている動画か（ソース表示：選んでいるクリップ。コンポジション表示：各トラックが映している動画と、小窓の元動画）
   const usedByPlayback = (v) => (state.mode === 'source' ? v === activeVideo : tracks.some((tr) => tr.video === v) || !!(pipClip && pipClip.pipVideo === v));
   function primeVideo(v) {
     if (!PRIME || !v || v.isSeq || v._primed || v._priming || !v.paused || !v.src) return;
@@ -1603,7 +1603,7 @@
     if (state.mode === mode) return;
     if (mode !== 'program' && blockedWhileRec()) return;
     stop();
-    if (mode !== 'program' && tfTool.on) setTfTool(false, true); // 動きツールは全体表示だけ
+    if (mode !== 'program' && tfTool.on) setTfTool(false, true); // 動きツールはコンポジション表示だけ
     if (mode !== 'program' && maskTool.on) setMaskTool(false, true);
     state.mode = mode;
     syncTlFold();
@@ -1618,7 +1618,7 @@
     renderAllTimes();
   }
 
-  // ソース／全体の切り替えを、画面に映す：スイッチは 2 か所（タイムラインの見出しと、動画ビューの上の段。上の段は、スマホ用の画面と、再生画面を広げたときだけ出る）にあり、いつも同じほうが選ばれる。
+  // ソース／コンポジションの切り替えを、画面に映す：スイッチは 2 か所（タイムラインの見出しと、動画ビューの上の段。上の段は、スマホ用の画面と、再生画面を広げたときだけ出る）にあり、いつも同じほうが選ばれる。
   // タイムラインは、表示しているほうだけを出す（見ていないほうは folded で隠す。パソコン用の画面では、隠しても場所は取るので、切り替えても高さが変わらない）
   function syncTlFold() {
     const src = state.mode !== 'program';
@@ -1630,7 +1630,7 @@
     $('#tlProgSec').classList.toggle('folded', src);
     document.body.classList.toggle('view-program', !src); // 見出しの中のソース用・全体用の部品の出し分け／スマホ用の画面の、録画・レンダリングのボタン（style.css）
   }
-  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／全体の段（全体表示のときだけ出す）
+  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／コンポジションの段（コンポジション表示のときだけ出す）
   function placeExportBtns() {
     const mobile = document.body.classList.contains('mobile');
     const host = mobile ? $('#mobileExport') : $('.export-actions');
@@ -1714,7 +1714,7 @@
   }
 
   /*
-   * 全体表示の再生（トラックが複数あるとき）
+   * コンポジション表示の再生（トラックが複数あるとき）
    *   先導するトラック（lead）を1本決め、その動画の進み方で全体の時刻 progT を進める（1本のときと同じ動き）。
    *   ほかのトラックの動画は progT に合わせて再生し、ずれたら速さを少し変えて追いつかせる（大きくずれたらシーク）。
    *   表示しているトラックがどれも区間を持たない時刻は、時計で進める。
@@ -2052,7 +2052,7 @@
    * フレーム送り（dir = +1 / -1）
    *   ソース表示：そのクリップの実際の次・前のフレームへ（動画はファイルのフレームの時刻、PNG 連番は1枚ずつ）。
    *              出力の fps とは関係なく、60fps の素材でも1フレームずつ、24fps でも止まらずに進む
-   *   全体表示  ：完成動画の1フレーム（出力の fps）ずつ。早送りの区間では元のフレームが飛ぶのが正しい動き
+   *   コンポジション表示  ：完成動画の1フレーム（出力の fps）ずつ。早送りの区間では元のフレームが飛ぶのが正しい動き
    */
   function stepFrame(dir, tap) {
     if (state.exporting && state.exporting.offline) return;
@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209t'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 13:48:12'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 16:07:55'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2851,7 +2851,7 @@
     box.innerHTML = '';
     for (const id of TRACK_IDS) {
       const tr = trackById(id);
-      const b = el('button', { class: id === activeTid ? 'active' : '', title: `トラック ${id} のクリップ（全体タイムライン ${id}）` },
+      const b = el('button', { class: id === activeTid ? 'active' : '', title: `トラック ${id} のクリップ（コンポジションタイムライン ${id}）` },
         id, el('span', { class: 'tab-count' }, tr.clips.length ? String(tr.clips.length) : ''));
       b.addEventListener('click', () => setActiveTrack(id));
       box.append(b);
@@ -3242,7 +3242,7 @@
       el('div', { class: 'row' },
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップ：音声off'); refreshAll(); } }, '全クリップ音声off'),
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
-      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '環境設定の「録画設定」で完成動画の音声offが設定されています。') : null,
+      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '環境設定の「コンポジション設定」で完成動画の音声offが設定されています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
     ));
   }
@@ -3260,7 +3260,7 @@
     let t;
     if (state.mode === 'program') {
       t = state.progT - start;
-      // 再生位置がこのクリップの外（全体表示で別のクリップを見ている）
+      // 再生位置がこのクリップの外（コンポジション表示で別のクリップを見ている）
       if (t < -EPS || t > dur + EPS) return { c, t: clamp(t, 0, dur), dur, start, outside: true };
     } else {
       // ソース表示：いまのソース位置が全体のどこになるか（使わない部分なら頭か終わり）
@@ -3270,7 +3270,7 @@
     }
     return { c, t: clamp(t, 0, dur), dur, start };
   }
-  // 編集の前に：録画中は止める。ソース表示なら全体表示の同じ位置へ切り替える（動きは全体表示で見えるため）
+  // 編集の前に：録画中は止める。ソース表示ならコンポジション表示の同じ位置へ切り替える（動きはコンポジション表示で見えるため）
   function tfBegin() {
     if (blockedWhileRec()) return null;
     const tg = tfEditTarget();
@@ -3394,7 +3394,7 @@
           ? el('button', { class: 'btn small on', title: 'この位置のスライドのキーを削除', onclick: () => deleteTfKey(c, key.id) }, '◆ キーを削除')
           : el('button', { class: 'btn small', title: '現在位置に、いまの値でスライドのキーを打つ', onclick: () => addTfKey(c) }, '◆ キーを打つ'),
         el('button', { class: 'btn small', title: '次のスライドのキーへ', disabled: !hasNext, onclick: () => stepTfKey(c, t, 1) }, '◆▶'),
-        el('button', { class: 'btn small' + (tfTool.on ? ' on' : ''), title: 'プレビューにマニピュレータを出して、移動・拡大縮小・回転する（t）', onclick: () => setTfTool(!tfTool.on) }, '✥ 画面で動かす')),
+        el('button', { class: 'btn small tf-prop' + (tfTool.on ? ' on' : ''), title: 'プレビューにマニピュレータを出して、移動・拡大縮小・回転する（t）', onclick: () => setTfTool(!tfTool.on) }, '✥ 画面で動かす')),
     );
     if (ks.length) {
       const ul = el('ul', { class: 'key-list' });
@@ -3417,7 +3417,7 @@
     box.append(el('p', { class: 'note' },
       'キーがないときは、値を変えるとクリップ全体にかかります。「◆ キーを打つ」と、キーとキーの間が動くアニメーションになります（キーがあるときに値を変えると、現在位置のキーが自動で作られます）。',
       el('br'),
-      '「✥ 画面で動かす」をオンにすると、プレビューのドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転できます。全体表示と書き出しに反映されます。全体タイムラインの ◆ はドラッグで時間をずらせます。'));
+      '「✥ 画面で動かす」をオンにすると、プレビューのドラッグで移動、Shift+ドラッグで拡大縮小、Alt+ドラッグで回転できます。コンポジション表示と書き出しに反映されます。コンポジションタイムラインの ◆ はドラッグで時間をずらせます。'));
   }
 
   // マスクツール：プレビューをなぞって、編集中のトラックの表示する範囲を描く
@@ -3432,6 +3432,7 @@
     placeToolMenus(on);
     stage.classList.toggle('mask-tool', on);
     syncMaskTools();
+    renderLaneHeads(); // レーンの左のマスクのボタン（描いている間は点灯）
     drawOverlay();
     if (!quiet) toast(on ? `マスク（トラック ${activeTid}）：プレビューをなぞって、表示する範囲を描きます` : 'マスクの編集を終了しました');
   }
@@ -3800,7 +3801,7 @@
   });
 
   // ====================================================================
-  // 描画: 全体タイムライン
+  // 描画: コンポジションタイムライン
   // ====================================================================
   const progTl = $('#progTl');
   const progTrack = $('#progTrack');
@@ -3984,13 +3985,15 @@
       });
       op.addEventListener('change', () => { opCommitted = false; });
       const hasMask = tr.mask.pts.length >= 3;
+      const maskDrawing = !hasMask && maskTool.on && id === activeTid; // まだ範囲がなく、このトラックのマスクを描いているところ
       box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off') },
         el('div', { class: 'lh-row' },
           btn('lh-name', `トラック ${id}（押すと、クリップ一覧・プロパティがこのトラックになります）`, id, () => setActiveTrack(id)),
           btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
-          btn('lh-audio' + (tr.muted ? ' audio-off' : ''), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
-          btn('lh-mask' + (tr.mask.on && hasMask ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : 'マスクを描く（プレビューをなぞって範囲を決めます）', icon('icoMask', 14), () => {
-            if (!hasMask) { setActiveTrack(id); setMaskTool(true); return; }
+          btn('lh-audio' + (tr.muted ? ' audio-off' : ' on'), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
+          btn('lh-mask' + ((tr.mask.on && hasMask) || maskDrawing ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : maskDrawing ? 'マスクを描いています（押すと、描くのをやめます）' : 'マスクを描く（プレビューをなぞって範囲を決めます）', icon('icoMask', 14), () => {
+            // 範囲がまだないとき：押すたびに、マスクを描く道具をオン／オフ（オンにしたまま戻せなかった）
+            if (!hasMask) { if (maskDrawing) { setMaskTool(false); } else { setActiveTrack(id); setMaskTool(true); } return; }
             if (blockedWhileRec()) return;
             commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
           }),
@@ -4057,7 +4060,7 @@
     }, () => { grip.classList.remove('active'); refreshAll(); });
   }
 
-  // 全体タイムラインの位置へ移動（そのクリップを選択）
+  // コンポジションタイムラインの位置へ移動（そのクリップを選択）
   function progSeekAt(x) {
     seekProgram(progTimeFromX(x));
     const p = pieces[state.pieceIdx];
@@ -4133,7 +4136,7 @@
     });
   }
 
-  // 全体タイムラインの ◆（動きのキー）：クリックでその位置へ、ドラッグで時間をずらす（フレーム単位）
+  // コンポジションタイムラインの ◆（動きのキー）：クリックでその位置へ、ドラッグで時間をずらす（フレーム単位）
   function startTfKeyDrag(e, c, k, dur) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -4161,7 +4164,7 @@
 
   // プレビュー画面を左ボタン（指）で左右にドラッグ：5 フレーム単位でスクラブ（1 フレームずつはフレーム送りボタンで）
   //   押した位置からの横移動 STAGE_SCRUB_PX ごとに STAGE_SCRUB_FRAMES フレーム進む（右）/ 戻る（左）
-  //   ソース表示：そのクリップの実際のフレーム（フレーム送りと同じ数え方）。全体表示：完成動画のフレーム（出力の fps）
+  //   ソース表示：そのクリップの実際のフレーム（フレーム送りと同じ数え方）。コンポジション表示：完成動画のフレーム（出力の fps）
   const STAGE_SCRUB_FRAMES = 5;
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
@@ -4253,7 +4256,7 @@
     const c = selectedClip();
     $('#modeInfo').textContent = state.mode === 'source'
       ? (c ? `ソース: ${c.name}（トリム前の元動画）` : 'クリップを追加してください')
-      : `全体: 完成プレビュー（${TRACK_IDS.map((id) => `${id} ${trackById(id).clips.length}`).join(' / ')}）`;
+      : `コンポジション: 完成プレビュー（${TRACK_IDS.map((id) => `${id} ${trackById(id).clips.length}`).join(' / ')}）`;
   }
 
   function refreshAll(opts = {}) {
@@ -4339,7 +4342,7 @@
   // フレーム落ちしない書き出し（webcodecs-export.js）
   // ====================================================================
   // 書き出しの保存先（ボタンを押したときに決め、終わったらそのまま保存する）
-  //   環境設定の「録画設定」で保存先のフォルダを選んであるとき：聞かずに、そのフォルダへ保存する（ファイル名は自動）
+  //   環境設定の「コンポジション設定」で保存先のフォルダを選んであるとき：聞かずに、そのフォルダへ保存する（ファイル名は自動）
   //   選んでいないとき（毎回聞く）：
   //   1) 保存ダイアログ（Chrome / Edge でこのページを直接開いたとき）
   //   2) デスクトップアプリとしてインストールしたとき：保存先のパスを入れる画面（ファイルに直接書く）
@@ -4596,7 +4599,7 @@
       const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2]);
       O.compositeLayer(g, tmp, W, H, (gg) => O.drawLayer(gg, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), what === 'all' ? tr.opacity : 1, tr.mask);
     }
-    return { canvas: cv, label: what === 'all' ? '全体' : what };
+    return { canvas: cv, label: what === 'all' ? 'コンポジション' : what };
   }
   async function saveCurrentFrame() {
     stop();
@@ -4676,7 +4679,7 @@
     const fps = settings.fps;
     $('#refFile').value = '';
     $('#refMsg').textContent = '';
-    $('#refStart').textContent = `全体の ${Math.round(T * fps) + 1} フレーム目（${fmt(T)}。いまの位置）`;
+    $('#refStart').textContent = `コンポジションの ${Math.round(T * fps) + 1} フレーム目（${fmt(T)}。いまの位置）`;
     const sel = $('#refTrack');
     const upd = () => { const r = refDefaultDuration(T, sel.value); $('#refDur').value = Math.max(1, Math.round(r.d * fps)); $('#refDurNote').textContent = r.note; };
     sel.onchange = upd;
@@ -4798,11 +4801,11 @@
     } else if ($('#subWhat').value === 'all') {
       file = await renderProgramFile();
       if (!file) return;
-      from = '編集結果（全体）';
+      from = '編集結果（コンポジション）';
     } else {
       const c = state.mode === 'source' ? selectedClip() : ((pieces[state.pieceIdx] || {}).clip || selectedClip());
       if (!c) { toast('字幕をつけるクリップを選んでください'); return; }
-      if (c.seq) { showMessage('PNG 連番・静止画には音声がないため、字幕エディタでは開けません。「全体（いまの編集結果）」を選ぶと、音声つきの編集結果ごと開けます。'); return; }
+      if (c.seq) { showMessage('PNG 連番・静止画には音声がないため、字幕エディタでは開けません。「コンポジション（いまの編集結果）」を選ぶと、音声つきの編集結果ごと開けます。'); return; }
       file = c.file;
       from = `クリップ「${c.name}」`;
     }
@@ -5094,7 +5097,7 @@
     if (n === 'NotFoundError') return 'マイクが見つかりません。';
     return 'マイクを使えませんでした: ' + ((e && e.message) || e);
   }
-  // 録画設定：はじめの値（最後まで再生したら自動で終了＝オフ／マイクの音声を録音する＝オン／書き出し中も音を鳴らす＝オフ）。
+  // コンポジション設定：はじめの値（最後まで再生したら自動で終了＝オフ／マイクの音声を録音する＝オン／書き出し中も音を鳴らす＝オフ）。
   // 変えた値は、このブラウザに覚えておく
   $('#recAutoStop').checked = recPrefs.autoStop === true;
   $('#recMic').checked = recPrefs.mic !== false;
@@ -5138,7 +5141,7 @@
     if (useMic) {
       try { await openMic(); } catch (e) {
         // マイクが使えないとき：マイクなしで録画するかを聞く
-        const go = await askDialog(micErrorText(e) + '\n\nマイクなしで録画しますか？\n（毎回これが出るときは、環境設定の「録画設定」で「マイクの音声を録音する」をオフにしてください）', 'マイクなしで録画');
+        const go = await askDialog(micErrorText(e) + '\n\nマイクなしで録画しますか？\n（毎回これが出るときは、環境設定の「コンポジション設定」で「マイクの音声を録音する」をオフにしてください）', 'マイクなしで録画');
         if (!go || state.exporting) return;
         useMic = false;
       }
@@ -5521,9 +5524,9 @@
   propsMq.addEventListener('change', () => placeToolMenus());
   /*
    * 構図ガイド・重ねて表示のボタン（クリップ尺の倍率表示・フレーム番号・サムネイル表示）と、道具のボタン（鉛筆・マスク・スライド）の置き場
-   *   パソコン用の画面：上のバーの、通常レンダリングの隣（仕切り線の右）。ソース／全体の段は出さない
-   *   再生画面を広げたとき：上のバーが見えないので、ソース／全体の段に戻す
-   *   スマホ用の画面：ソース／全体の段に置いたまま（これらのボタンは出さない）
+   *   パソコン用の画面：上のバーの、通常レンダリングの隣（仕切り線の右）。ソース／コンポジションの段は出さない
+   *   再生画面を広げたとき：上のバーが見えないので、ソース／コンポジションの段に戻す
+   *   スマホ用の画面：ソース／コンポジションの段に置いたまま（これらのボタンは出さない）
    */
   function placeTopTools() {
     const cl = document.body.classList;
@@ -5715,6 +5718,8 @@
   }
   $$('[data-ovpos]').forEach((b) => b.addEventListener('click', () => { const [key, pos] = b.dataset.ovpos.split(':'); setOvPos(key, pos); }));
   $('#prefsBtn').addEventListener('click', () => openPrefs());
+  // タイムラインの見出しの歯車：環境設定の「コンポジション設定」タブを開く
+  $('#compPrefsBtn').addEventListener('click', () => { openPrefs(); setPrefsTab('record'); const b = $('[data-prefs-body="record"]'); (b.closest('.prefs-scroll') || $('#prefsDialog')).scrollTop = 0; });
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
   $('#openShortcuts').addEventListener('click', openShortcuts);
   // 説明書：ふつうは同じ場所の manual.html。claude.ai のページ（開発中の確認用）には説明書のファイルがないので、開発用のサイトのものを開く
@@ -6037,7 +6042,7 @@
   if (coarseMq.addEventListener) coarseMq.addEventListener('change', applyUiMode);
   applyUiMode();
 
-  // 全体タイムラインの目盛り（フレーム / 秒）
+  // コンポジションタイムラインの目盛り（フレーム / 秒）
   function setRulerUnit(u) {
     settings.rulerUnit = u;
     try { localStorage.setItem('checkEditor.rulerUnit', u); } catch { /* 覚えられない環境 */ }
