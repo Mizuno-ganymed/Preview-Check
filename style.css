@@ -350,7 +350,11 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .btn.small.tl-prefs { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 8px; font-size: 16px; line-height: 1; }
 .tl-head-rest { flex: 1; min-width: 0; display: grid; }
 .tl-head-var { grid-area: 1 / 1; min-width: 0; min-height: 28px; display: flex; align-items: center; align-content: flex-start; flex-wrap: wrap; gap: 4px 10px; }
-.tl-info { min-width: 0; }
+/* 見出しの文字（クリップ未選択・使用範囲など）は、隣のスイッチ（高さ --tl-sw）と上下の中央をそろえる。
+   文字だけの行は、行の高さが文字の高さになって上に寄るので、スイッチとの差の半分を上下に足す */
+.tl-head { --tl-sw: 30px; }
+body.mobile .tl-head { --tl-sw: 34px; }
+.tl-info { min-width: 0; padding-block: max(0px, calc((var(--tl-sw) - 1lh) / 2)); }
 .tl-panes { display: grid; }
 .tl-pane { grid-area: 1 / 1; min-width: 0; }
 .tl-pane.folded, body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { visibility: hidden; }
@@ -434,7 +438,7 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 
 /* コンポジションタイムライン：トラック A / B / C のレーン（上に重なるトラックを上に表示） */
 .prog-wrap { display: flex; gap: 6px; }
-.prog-tl { position: relative; flex: 1; min-width: 0; height: 190px; user-select: none; touch-action: none; }
+.prog-tl { position: relative; flex: 1; min-width: 0; height: 190px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .lane-heads { flex: 0 0 152px; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
 .lane-head { height: 53px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 3px 5px; background: #171a21; display: flex; flex-direction: column; justify-content: space-between; }
 .lane-head.active { border-left-color: var(--lit-y-edge); background: #1c2230; }
@@ -474,7 +478,10 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .pclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; border: 1px solid #000; background: #0d0f13; }
 .pclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; }
 .pclip:hover { z-index: 4; }
-.pclip.dragging { opacity: .8; z-index: 7; box-shadow: 0 4px 14px #000a; }
+.pclip.dragging { opacity: .85; z-index: 7; box-shadow: 0 4px 14px #000a; outline: 2px solid var(--lit-y-edge); outline-offset: -1px; pointer-events: none; }
+/* クリップを動かしている間：移す先の段（ほかのトラック）に、黄色の枠 */
+.timelines .lane.drop-lane, body:not(.mobile) .timelines .lane.drop-lane { box-shadow: inset 0 0 0 2px var(--lit-y-edge); background: #1b1a12; }
+body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 /* クリップ名の帯：ドラッグで並べ替え */
 .pc-head {
   position: absolute; left: 0; right: 0; top: 0; height: 18px; background: #262b36; border-radius: 4px 4px 0 0; overflow: hidden;
@@ -798,14 +805,21 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
    確認に絞る：再生・フレーム送り・重ねて見る（表示と不透明度）・イン点／アウト点。
    鉛筆・キー・伸縮・動き・マスクなどは隠す。書き出しや構図ガイドは「詳細設定を開く」から。
    ===================================================================== */
-.mobile-more, .mobile-clip-acts { display: none; }
+.mobile-more, .mobile-clip-acts, .mobile-tabs { display: none; }
 body.mobile { overflow: auto; font-size: 15px; }
 body.mobile .layout {
   flex: none; display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: none;
-  grid-template-areas: "center" "clips" "tl" "more" "inspector";
+  grid-template-areas: "center" "mtabs" "clips" "tl" "more" "inspector";
 }
+/* クリップ一覧とタイムラインは、タブで切り替える（出すのは、選んでいるほうだけ。app.js の setMobileTab）。
+   見た目は、右のパネル・環境設定のタブと同じ（下線）。指で押せる高さにする */
+body.mobile .mobile-tabs { grid-area: mtabs; display: flex; gap: 2px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+body.mobile .mobile-tabs button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+body.mobile .mobile-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+body.mobile .mobile-tabs .tab-count { font-weight: 400; font-size: 13px; margin-left: 2px; opacity: .85; }
+body.mobile:not(.mtab-tl) .timelines, body.mobile.mtab-tl .clips-panel { display: none; }
 /* 上のバー：名前と環境設定だけ */
 body.mobile .topbar { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
 body.mobile .brand { flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -842,19 +856,19 @@ body.mobile .mobile-add { display: inline-flex; align-items: center; white-space
 body.mobile.fit-view .mobile-add, body.mobile.live-recording .mobile-add, body.mobile .clips-panel .add-btns { display: none; }
 body.mobile .mode-info, body.mobile .overlay-toggles, body.mobile .pencil-bar, body.mobile .tf-bar { display: none; }
 /* この段のボタンは、ソース表示でもコンポジション表示でも、同じ大きさ・同じ高さ（コンポジション表示に合わせる。切り替えても、段の高さとスイッチの位置が変わらない）。
-   コンポジション表示のときは、動画を追加・録画・レンダリングを同じ段に並べるので、入りきるように少し詰めてある。高さは、文字の大きさによらず 36px に固定 */
+   動画を追加・録画・レンダリングを同じ段に並べるので（ソース表示でも出す）、入りきるように少し詰めてある。高さは、文字の大きさによらず 36px に固定 */
 body.mobile .mode-bar { gap: clamp(4px, 1.5vw, 6px); font-size: clamp(10.5px, 3.08vw, 14px); }
-body.mobile.view-program .mobile-export { display: flex; align-items: center; gap: clamp(4px, 1.5vw, 6px); font-weight: 600; }
+body.mobile .mobile-export { display: flex; align-items: center; gap: clamp(4px, 1.5vw, 6px); font-weight: 600; }
 body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn, body.mobile .mode-bar .seg-toggle button {
   box-sizing: border-box; height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 1.2; font-size: inherit; white-space: nowrap;
 }
 body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn { padding-left: .42em; padding-right: .42em; }
 body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5em; }
-/* 幅のとても狭い画面（320px 前後）：コンポジション表示のとき 2 段に折り返さないように、もう少し詰める */
+/* 幅のとても狭い画面（320px 前後）：2 段に折り返さないように、もう少し詰める */
 @media (max-width: 350px) {
   body.mobile .mode-bar { gap: 3px; padding-left: 8px; padding-right: 8px; font-size: 3vw; }
   body.mobile .mode-bar .mobile-add, body.mobile .mode-bar .mobile-export .btn { padding-left: .35em; padding-right: .35em; }
-  body.mobile.view-program .mobile-export { gap: 3px; }
+  body.mobile .mobile-export { gap: 3px; }
   body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5em; }
 }
 /* 再生まわり：フレーム数、再生ボタン、イン点／アウト点の3段 */
@@ -907,9 +921,9 @@ body.mobile.fit-view .mem-btns { margin-top: 0; }
 
 /* クリップ：タイムラインの切り替えと追加、横に並べた一覧 */
 body.mobile .clips-panel { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
-body.mobile .clips-panel .panel-title { position: static; padding: 10px 12px 8px; }
+body.mobile .clips-panel .panel-title { display: none; } /* 見出し（クリップ・本数）は、タブに出す */
 body.mobile #seqDirInput, body.mobile label:has(#seqDirInput) { display: none; }
-body.mobile .track-tabs { padding: 0 12px 8px; gap: 8px; }
+body.mobile .track-tabs { padding: 10px 12px 8px; gap: 8px; }
 body.mobile .track-tabs button { height: 40px; font-size: 15px; }
 body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; scroll-snap-type: x proximity; }
 body.mobile .clip-item { flex: 0 0 236px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
@@ -924,7 +938,7 @@ body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 
 /* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
 /* スマホでも、見出しのスイッチ（ソース／コンポジション）で切り替える。見ていないほうのタイムラインは出さない */
-body.mobile .timelines { padding: 8px 12px 12px; border-top: 1px solid var(--line); border-bottom: 0; overflow-x: clip; }
+body.mobile .timelines { padding: 10px 12px 12px; border-top: 0; border-bottom: 0; overflow-x: clip; }
 body.mobile .tl-mode button, body.mobile #rulerUnit button { min-height: 32px; padding: 4px .62em; font-size: clamp(11px, 3.6vw, 14px); white-space: nowrap; }
 body.mobile .btn.small.tl-prefs { height: 34px; min-width: 34px; padding: 0 6px; font-size: 18px; }
 body.mobile .tl-head { gap: 6px; }
