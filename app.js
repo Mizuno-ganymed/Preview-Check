@@ -170,7 +170,7 @@
     exporting: null,
   };
 
-  // 録画設定（環境設定の「録画設定」タブ）。このブラウザに覚えておく
+  // コンポジション設定（環境設定の「コンポジション設定」タブ）。このブラウザに覚えておく
   const REC_PREFS_KEY = 'checkEditor.recPrefs';
   const RES_PRESETS = ['auto', '1920x1080', '1280x720', '3840x2160', '1080x1920', '1080x1080', '1080x1350', 'custom'];
   const recPrefs = (() => {
@@ -1410,7 +1410,7 @@
   function audioBadge(c) {
     const st = c.hasAudio === false ? 'none' : (c.muted || settings.noAudio) ? 'off' : 'on';
     const title = st === 'none' ? 'この動画には音声が入っていません'
-      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '環境設定の「録画設定」で完成動画の音声offが設定されています')
+      : st === 'off' ? (c.muted ? 'このクリップの音声はoffです' : '環境設定の「コンポジション設定」で完成動画の音声offが設定されています')
       : '音声が入ります';
     return el('span', { class: 'badge-audio ' + st, title }, '音声' + st);
   }
@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209u'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 14:20:13'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209v'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 14:39:57'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -3242,7 +3242,7 @@
       el('div', { class: 'row' },
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = true; updateClipGain(x); }); toast('全クリップ：音声off'); refreshAll(); } }, '全クリップ音声off'),
         el('button', { class: 'btn small', onclick: () => { commit(); clips.forEach((x) => { x.muted = false; updateClipGain(x); }); toast('全クリップ：音声on'); refreshAll(); } }, '全クリップ音声on')),
-      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '環境設定の「録画設定」で完成動画の音声offが設定されています。') : null,
+      settings.noAudio ? el('p', { class: 'note', style: 'color:var(--danger)' }, '環境設定の「コンポジション設定」で完成動画の音声offが設定されています。') : null,
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, '音量'), vol),
     ));
   }
@@ -4342,7 +4342,7 @@
   // フレーム落ちしない書き出し（webcodecs-export.js）
   // ====================================================================
   // 書き出しの保存先（ボタンを押したときに決め、終わったらそのまま保存する）
-  //   環境設定の「録画設定」で保存先のフォルダを選んであるとき：聞かずに、そのフォルダへ保存する（ファイル名は自動）
+  //   環境設定の「コンポジション設定」で保存先のフォルダを選んであるとき：聞かずに、そのフォルダへ保存する（ファイル名は自動）
   //   選んでいないとき（毎回聞く）：
   //   1) 保存ダイアログ（Chrome / Edge でこのページを直接開いたとき）
   //   2) デスクトップアプリとしてインストールしたとき：保存先のパスを入れる画面（ファイルに直接書く）
@@ -5097,7 +5097,7 @@
     if (n === 'NotFoundError') return 'マイクが見つかりません。';
     return 'マイクを使えませんでした: ' + ((e && e.message) || e);
   }
-  // 録画設定：はじめの値（最後まで再生したら自動で終了＝オフ／マイクの音声を録音する＝オン／書き出し中も音を鳴らす＝オフ）。
+  // コンポジション設定：はじめの値（最後まで再生したら自動で終了＝オフ／マイクの音声を録音する＝オン／書き出し中も音を鳴らす＝オフ）。
   // 変えた値は、このブラウザに覚えておく
   $('#recAutoStop').checked = recPrefs.autoStop === true;
   $('#recMic').checked = recPrefs.mic !== false;
@@ -5141,7 +5141,7 @@
     if (useMic) {
       try { await openMic(); } catch (e) {
         // マイクが使えないとき：マイクなしで録画するかを聞く
-        const go = await askDialog(micErrorText(e) + '\n\nマイクなしで録画しますか？\n（毎回これが出るときは、環境設定の「録画設定」で「マイクの音声を録音する」をオフにしてください）', 'マイクなしで録画');
+        const go = await askDialog(micErrorText(e) + '\n\nマイクなしで録画しますか？\n（毎回これが出るときは、環境設定の「コンポジション設定」で「マイクの音声を録音する」をオフにしてください）', 'マイクなしで録画');
         if (!go || state.exporting) return;
         useMic = false;
       }
@@ -5718,6 +5718,8 @@
   }
   $$('[data-ovpos]').forEach((b) => b.addEventListener('click', () => { const [key, pos] = b.dataset.ovpos.split(':'); setOvPos(key, pos); }));
   $('#prefsBtn').addEventListener('click', () => openPrefs());
+  // タイムラインの見出しの歯車：環境設定の「コンポジション設定」タブを開く
+  $('#compPrefsBtn').addEventListener('click', () => { openPrefs(); setPrefsTab('record'); const b = $('[data-prefs-body="record"]'); (b.closest('.prefs-scroll') || $('#prefsDialog')).scrollTop = 0; });
   $('#ffOpenPrefs').addEventListener('click', () => openPrefs('#ffPath'));
   $('#openShortcuts').addEventListener('click', openShortcuts);
   // 説明書：ふつうは同じ場所の manual.html。claude.ai のページ（開発中の確認用）には説明書のファイルがないので、開発用のサイトのものを開く

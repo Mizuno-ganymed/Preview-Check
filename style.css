@@ -341,6 +341,9 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
    スマホ用の画面：見せないほうは場所も取らない（display。下の body.mobile の所） */
 .tl-head { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; margin-bottom: 4px; }
 .tl-mode { flex: none; }
+/* 目盛りの単位（フレーム／秒）は、隣のスイッチ（ソース／コンポジション）と同じ大きさ。その隣に、コンポジション設定を開く歯車 */
+.tl-head #rulerUnit button { padding: 4px 14px; font-size: inherit; }
+.btn.small.tl-prefs { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 8px; font-size: 16px; line-height: 1; }
 .tl-head-rest { flex: 1; min-width: 0; display: grid; }
 .tl-head-var { grid-area: 1 / 1; min-width: 0; min-height: 28px; display: flex; align-items: center; align-content: flex-start; flex-wrap: wrap; gap: 4px 10px; }
 .tl-info { min-width: 0; }
@@ -752,8 +755,8 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 .prefs-head button { cursor: pointer; }
 .prefs-head form { margin: 0; }
 /* 環境設定のタブ（一般 / 重ねて表示） */
-.prefs-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.prefs-tabs button { border: 0; background: none; padding: 10px 14px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; font-size: 13px; }
+.prefs-tabs { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.prefs-tabs button { border: 0; background: none; padding: 10px 14px; white-space: nowrap; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; font-size: 13px; }
 .prefs-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
 /* 重ねて表示の位置：項目ごとに四隅のボタン。下の図は、いまの置き場所 */
 .ovpos-row { flex-wrap: nowrap; gap: 10px; }
@@ -912,12 +915,14 @@ body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 /* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
 /* スマホでも、見出しのスイッチ（ソース／コンポジション）で切り替える。見ていないほうのタイムラインは出さない */
 body.mobile .timelines { padding: 8px 12px 12px; border-top: 1px solid var(--line); border-bottom: 0; overflow-x: clip; }
-body.mobile .tl-mode button { min-height: 32px; padding: 4px 16px; font-size: 14px; }
+body.mobile .tl-mode button, body.mobile #rulerUnit button { min-height: 32px; padding: 4px .62em; font-size: clamp(11px, 3.6vw, 14px); white-space: nowrap; }
+body.mobile .btn.small.tl-prefs { height: 34px; min-width: 34px; padding: 0 6px; font-size: 18px; }
+body.mobile .tl-head { gap: 6px; }
+body.mobile .tl-head-var { gap: 4px 6px; }
 body.mobile .tl-pane.folded, body.mobile.view-program .tl-of-src, body.mobile:not(.view-program) .tl-of-prog { display: none; }
 body.mobile .tl-legend, body.mobile #speedLane, body.mobile #keyLayer { display: none; }
 body.mobile .piece .grip, body.mobile .tfk, body.mobile .pc-acts, body.mobile .piece .sp { display: none !important; }
 body.mobile .tl-head { font-size: 13px; }
-body.mobile #rulerUnit button { min-height: 30px; padding: 2px 12px; }
 body.mobile .handle { width: 26px; margin-left: -6px; } /* イン点・アウト点のつまみを、指でつかみやすく */
 /* タイムラインの設定：名前・表示・不透明度だけ */
 body.mobile .lane-heads { flex-basis: 112px; min-width: 0; }
