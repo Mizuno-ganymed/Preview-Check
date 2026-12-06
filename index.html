@@ -37,11 +37,14 @@
     <button class="btn small" id="prefsBtn" aria-label="環境設定" title="画面の種類・重ねて表示・録画設定・このツールについて"><span class="lbl-long">⚙ 環境設定</span><span class="lbl-short">⚙</span></button>
     <!-- ヘルプ：説明書（manual.html）を別のタブで開く。録画中は押せない（ほかのタブを前面にすると、録画が乱れるため） -->
     <a class="btn small manual-link" id="helpBtn" href="manual.html" target="cjManual" aria-label="ヘルプ（説明書を開く）" title="説明書を、別のタブで開きます（画面の見かた、編集、録画・レンダリング、困ったとき）">？<span class="lbl-long"> ヘルプ</span></a>
-    <!-- 録画・レンダリング：設定は環境設定の「録画設定」。進み具合と「中止」は、ボタンの右に出す -->
+    <!-- 録画・レンダリング：設定は環境設定の「録画設定」。進み具合と「中止」は、パソコン用の画面では、上のバーの下（左上）に小さなパネルで出す（style.css）。スマホ用の画面では、上のバーの中 -->
     <div class="export-actions">
       <button class="btn small rec" id="recBtn" title="画面に映っているとおりに、操作ごと録画します（再生・停止・スクラブがそのまま入ります）。設定は「⚙ 環境設定」の「録画設定」">● <span class="lbl-long">チェック動画の録画</span><span class="lbl-short">録画</span></button>
       <button class="btn small rec stop" id="exportFinish" hidden title="録画を終えて、保存します">■ <span class="lbl-long">録画を終了して保存</span><span class="lbl-short">終了して保存</span></button>
       <button class="btn small render" id="renderBtn" title="いまの編集結果を、フレーム落ちなしで MP4 に書き出します。設定は「⚙ 環境設定」の「録画設定」">▶ <span class="lbl-long">通常レンダリング</span><span class="lbl-short">レンダリング</span></button>
+      <!-- 重ねて表示（クリップ尺の倍率表示〜サムネイル表示）と、道具（鉛筆・マスク・スライド）のボタン：パソコン用の画面では、仕切り線をはさんで、ここに並べる（app.js の placeTopTools が移す） -->
+      <span class="top-sep" aria-hidden="true"></span>
+      <div class="top-tools" id="topTools"></div>
       <div class="export-status hidden" id="exportProgress">
         <div class="bar"><div id="exportBar"></div></div>
         <span id="exportStatus" class="muted"></span>
@@ -57,7 +60,7 @@
     <button class="btn small primary" id="installAppBtn" hidden title="Claude デスクトップアプリに、このツールをアプリとしてインストールします（書き出した動画を、指定した場所へそのまま保存できるようになります）">アプリとしてインストール</button>
   </div>
 </header>
-<!-- 録画・レンダリングの結果（保存したファイル・確認用の再生）。「結果を見る」を押したとき（保存できなかったときは自動で）、上のボタンの下に出す -->
+<!-- 録画・レンダリングの結果（保存したファイル・確認用の再生）。「結果を見る」を押したとき（保存できなかったときは自動で）、左上（終わったあとの知らせの下）に出す -->
 <div class="export-result" id="exportResultBox" hidden>
   <div class="er-head" title="ここをドラッグすると、動かせます（ダブルクリックで元の位置に戻ります）"><b>書き出しの結果</b><button class="btn small" id="exportResultClose" title="閉じる">✕</button></div>
   <div id="exportResult"></div>
@@ -89,6 +92,7 @@
 
   <!-- 中央: プレビュー -->
   <section class="center">
+    <!-- ソース／全体の段：スマホ用の画面と、再生画面を広げたときだけ出す。パソコン用の画面では、切り替えはタイムラインの見出し、ボタンは上のバーにある -->
     <div class="mode-bar">
       <!-- スマホ・タブレット用：動画の読み込みは左端、ソース／全体は右端 -->
       <label class="btn primary mobile-add" for="fileInput" title="動画ファイル、または PNG 連番（複数選択）を追加">＋ 動画を追加</label>
@@ -99,8 +103,8 @@
         <button id="modeProgram" title="連結後の完成プレビュー (m で切替)">全体</button>
       </div>
       <div class="mode-info" id="modeInfo"></div>
-      <!-- 重ねて表示のオン／オフ：表記そのものがボタン（オンの間は色が付く） -->
-      <div class="overlay-toggles">
+      <!-- 重ねて表示のオン／オフ：表記そのものがボタン（オンの間は色が付く）。パソコン用の画面では、上のバーへ移す（placeTopTools） -->
+      <div class="overlay-toggles" id="ovToggles">
         <button class="btn small on" id="ovBadge" role="switch" aria-checked="true" title="クリップ尺の倍率表示：いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します（最初は右上。位置は環境設定の「重ねて表示」で選べます）">クリップ尺の倍率表示</button>
         <button class="btn small on" id="ovFrame" role="switch" aria-checked="true" title="フレーム番号：いま映っているクリップのファイル名と、フレーム番号（そのクリップの何フレーム目か / 全フレーム数）を表示します（最初は左下。位置は環境設定の「重ねて表示」で選べます）">フレーム番号</button>
         <button class="btn small" id="ovPip" role="switch" aria-checked="false" title="サムネイル表示：画面の隅に小さく重ねます（全体表示のとき。最初は左上）。オンにすると、画面右の「プロパティ」で、表示するものと大きさを選べます。位置は環境設定の「重ねて表示」で選べます">サムネイル表示</button>
@@ -121,8 +125,8 @@
           </select></div>
         </div>
       </div>
-      <!-- 鉛筆・マスク・動き：幅が足りないときは、3 つまとめて次の段へ送る -->
-      <div class="tool-bars">
+      <!-- 鉛筆・マスク・動き：幅が足りないときは、3 つまとめて次の段へ送る。パソコン用の画面では、上のバーへ移す（placeTopTools） -->
+      <div class="tool-bars" id="toolBars">
       <div class="pencil-bar" id="pencilBar">
         <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画の録画」の動画に入ります（「通常レンダリング」には入りません）">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
@@ -186,7 +190,7 @@
     </div>
     <div class="transport">
       <div class="tp-left">
-        <div class="timecode"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span><span id="tcFrames" title="いまのフレーム / 全フレーム数（ソース表示は元の動画のフレーム、全体表示は完成動画のフレーム）"></span></div>
+        <div class="timecode"><span class="tc-time"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></span><span id="tcFrames" title="いまのフレーム / 全フレーム数（ソース表示は元の動画のフレーム、全体表示は完成動画のフレーム）"></span></div>
         <button class="btn guides-chk on" id="guidesToggle" aria-pressed="true" title="構図ガイドを表示／非表示 (g)">構図ガイド<span class="key-g"> (g)</span></button>
       </div>
       <div class="tp-center">
@@ -381,7 +385,7 @@
     </div>
   </aside>
 
-  <!-- 下: タイムライン。ソース／全体を、見出しのスイッチで切り替える（動画ビューの左上のスイッチと同じもの。どちらを押しても、動画ビューとタイムラインが一緒に切り替わる）。
+  <!-- 下: タイムライン。ソース／全体を、見出しのスイッチで切り替える（動画ビューとタイムラインが一緒に切り替わる。スマホ用の画面と、再生画面を広げたときは、動画ビューの上の段にも同じスイッチがある）。
        パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、全体タイムラインの C の段の位置に出し、その下は空ける。style.css） -->
   <section class="timelines" id="tlSec">
     <div class="tl-head">
@@ -523,7 +527,7 @@
     </div>
     <p class="note" id="ovPosNote" role="status"></p>
     <p class="note">同じ隅に 2 つは置けません。ほかの表示がある隅を選ぶと、その表示と場所が入れ替わります。選んだ位置は、このブラウザに覚えておきます。</p>
-    <p class="note">表示のオン／オフは、動画ビュー上のバーの「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のボタンで切り替えます。サムネイル表示に出すものと大きさは、オンにしたときに画面右の「プロパティ」で選べます。</p>
+    <p class="note">表示のオン／オフは、上のバーの「クリップ尺の倍率表示」「フレーム番号」「サムネイル表示」のボタンで切り替えます。サムネイル表示に出すものと大きさは、オンにしたときに画面右の「プロパティ」で選べます。</p>
   </section>
   </div>
   <!-- 録画設定：チェック動画の録画・通常レンダリングの設定と、出力（大きさ・フレームレート・音声） -->
