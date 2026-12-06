@@ -1630,7 +1630,7 @@
     $('#tlProgSec').classList.toggle('folded', src);
     document.body.classList.toggle('view-program', !src); // 見出しの中のソース用・全体用の部品の出し分け／スマホ用の画面の、録画・レンダリングのボタン（style.css）
   }
-  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／コンポジションの段（コンポジション表示のときだけ出す）
+  // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／コンポジションの段（ソース表示でも出す。押すと、コンポジションを録画・レンダリングする）
   function placeExportBtns() {
     const mobile = document.body.classList.contains('mobile');
     const host = mobile ? $('#mobileExport') : $('.export-actions');
@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 16:07:55'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210a'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 18:32:49'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2361,6 +2361,9 @@
         else if (c.id === state.selectedId) selectClip(c.id);
         applyOutputSize();
         refreshAll();
+        // コンポジション表示のまま追加したとき：タイムラインに入ったので、いまの位置の絵を出し直す
+        // （これをしないと、次に位置を動かすまで、プレビューが黒いまま＝読み込めていないように見える）
+        if (c.ready && state.mode === 'program' && !state.playing && !state.exporting) seekProgram(state.progT);
         makeThumbs(c);
         loadFrameTimes(c);
         preloadPips();
@@ -2862,6 +2865,7 @@
     clipListEl.innerHTML = '';
     $('#emptyHint').style.display = clips.length ? 'none' : '';
     $('#clipCount').textContent = clips.length ? `(${clips.length})` : '';
+    $('#mobileClipCount').textContent = $('#clipCount').textContent; // スマホ用の画面のタブ「クリップ」にも、本数を出す
     clips.forEach((c, i) => {
       const od = c.ready ? clipOutDuration(c) : 0;
       const trimmed = c.ready && (c.in > 0.001 || c.out < c.duration - 0.001);
@@ -3734,11 +3738,13 @@
     const up = (ev) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       hideTip();
       onEnd && onEnd(ev);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up); // 指の操作をブラウザに取り上げられたときも、終わらせる
   }
 
   function startHandleDrag(e, which) {
@@ -3845,7 +3851,7 @@
       lane._track = tr;
       progTrack.append(lane);
       if (!tr.pieces.length) {
-        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : `トラック ${id}：空（左のクリップ一覧で「${id}」を選んで動画を追加）`));
+        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : document.body.classList.contains('mobile') ? `トラック ${id}：空（左の「${id}」を押してから、上の「＋ 動画を追加」）` : `トラック ${id}：空（左のクリップ一覧で「${id}」を選んで動画を追加）`));
         continue;
       }
       renderLaneClips(tr, lane, curTf);
@@ -3865,10 +3871,10 @@
       const ci = list.indexOf(c);
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
       block._clip = c;
-      // クリップ名の帯：ドラッグで並べ替え（動かさずに離すと、その位置へ移動）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで並べ替え（クリックでその位置へ移動）` },
+      // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`));
-      head.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c, block); });
+      head.addEventListener('pointerdown', (e) => { if (document.body.classList.contains('mobile')) return; useTrack(tr); startClipReorder(e, c); });
       const body = el('div', { class: 'pc-body' });
       block.append(head, body);
       // マウスを乗せると出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）
@@ -3889,7 +3895,7 @@
         c.hasAudio === false
           ? B('音声none（この動画には音声が入っていません）', '♪', () => {}, { cls: 'audio-off', disabled: true })
           : B(c.muted ? '音声on' : '音声off', '♪', (b) => toggleClipAudio(c, b), { cls: c.muted ? 'audio-off' : '' }));
-      acts.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c, block); }); // ボタンの間はドラッグで並べ替え
+      acts.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c); }); // ボタンの間はドラッグで移動
       block.append(acts);
       block.addEventListener('pointerenter', () => placeTlActs(block, acts));
       // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
@@ -4066,52 +4072,146 @@
     const p = pieces[state.pieceIdx];
     if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
   }
+  const CLIP_HOLD_MS = 500; // 長押しと見なす時間（クリップ一覧の長押しメニューと同じ）
   progTl.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.grip, .pc-head, .pc-acts, .tfk')) return;
+    // スマホ用の画面では、クリップ名の帯も、ほかの所と同じ（なぞると再生位置、長押しでクリップの移動）
+    const mobileUi = document.body.classList.contains('mobile');
+    if (e.target.closest(mobileUi ? '.grip, .pc-acts, .tfk' : '.grip, .pc-head, .pc-acts, .tfk')) return;
     buildPieces();
     if (!totalDur) return;
     const lane = e.target.closest('.lane');
-    const onClip = !!e.target.closest('.pclip'); // 下の操作でタイムラインを描き直すので、先に調べておく
+    const clipEl = e.target.closest('.pclip'); // 下の操作でタイムラインを描き直すので、先に調べておく
+    const onClip = !!clipEl;
+    // 長押しでクリップを動かせるのは、指・ペンのとき（スマホ用の画面では、マウスでも）
+    const holdClip = clipEl && e.button === 0 && (e.pointerType !== 'mouse' || mobileUi) ? clipEl._clip : null;
     if (lane && lane._track) useTrack(lane._track);
     stop();
     if (state.mode !== 'program') setMode('program');
     progSeekAt(e.clientX);
     if (onClip) setTab('clip'); // タイムラインのクリップを選んだら、プロパティにそのクリップの情報を出す
-    drag(e, (ev) => progSeekAt(ev.clientX));
+    const x0 = e.clientX, y0 = e.clientY;
+    let mover = null, last = e;
+    // 動かさずに押し続けたら（長押し）、クリップの移動に切り替える。先に動かしたら、これまでどおり再生位置を動かす
+    let timer = holdClip ? setTimeout(() => {
+      timer = 0;
+      if (liveRec()) return;
+      mover = clipMover(holdClip, x0);
+      if (!mover) return;
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) { /* 振動できない環境 */ }
+      mover.move(last);
+    }, CLIP_HOLD_MS) : 0;
+    drag(e, (ev) => {
+      last = ev;
+      if (mover) { mover.move(ev); return; }
+      if (timer && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) { clearTimeout(timer); timer = 0; }
+      progSeekAt(ev.clientX);
+    }, (ev) => {
+      if (timer) clearTimeout(timer);
+      if (mover) mover.end(!!ev && ev.type === 'pointercancel');
+    });
+  });
+  // 指で長押ししたときに、ブラウザのメニューを出さない（クリップの移動のじゃまになる）
+  progTl.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.pclip') && (e.pointerType ? e.pointerType !== 'mouse' : document.body.classList.contains('mobile'))) e.preventDefault();
   });
 
-  // クリップ名の帯をドラッグして、クリップの順番を変える（クリップ一覧の順番も変わる）
-  function startClipReorder(e, c, block) {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    buildPieces();
-    const x0 = e.clientX;
+  /*
+   * コンポジションタイムラインのクリップを動かす：順番（同じトラックの中）と、トラック（A・B・C の間）
+   *   パソコン（マウス）：クリップ名の帯を左ドラッグ（startClipReorder）
+   *   スマホ・タブレット（指）：クリップを長押ししてから、そのまま動かす（上の progTl の pointerdown）
+   *   落とす場所は、指・マウスのある段（トラック）の、目印の線の位置。クリップ一覧の順番も変わる
+   * clipMover は、動かしている間の見た目（move）と、離したときの入れ替え（end）を受け持つ
+   */
+  function clipMover(c, x0) {
+    const block = [...progTrack.querySelectorAll('.pclip')].find((b) => b._clip === c);
+    if (!block) return null;
+    const srcTr = trackOf(c);
     const tr = progTrack.getBoundingClientRect();
-    const all = [...block.parentElement.querySelectorAll('.pclip')].map((b) => { const r = b.getBoundingClientRect(); return { clip: b._clip, left: r.left, right: r.right, mid: (r.left + r.right) / 2 }; });
-    const others = all.filter((o) => o.clip !== c);
-    const endX = Math.max(...all.map((o) => o.right));
-    let moved = false, blocked = false, target = null;
+    const srcTop = block.parentElement.getBoundingClientRect().top;
+    // 段（トラック）ごとに、ほかのクリップの位置を覚えておく（動かしている間は描き直さない）
+    const lanes = [...progTrack.querySelectorAll('.lane')].map((lane) => {
+      const r = lane.getBoundingClientRect();
+      const others = [...lane.querySelectorAll('.pclip')].filter((b) => b._clip !== c).map((b) => { const q = b.getBoundingClientRect(); return { clip: b._clip, left: q.left, right: q.right, mid: (q.left + q.right) / 2 }; });
+      return { lane, track: lane._track, top: r.top, bottom: r.bottom, others, endX: others.length ? Math.max(...others.map((o) => o.right)) : tr.left };
+    });
     const mark = el('div', { class: 'drop-mark' });
-    drag(e, (ev) => {
-      if (blocked) return;
-      if (!moved) {
-        if (Math.abs(ev.clientX - x0) < 5) return;
-        if (blockedWhileRec()) { blocked = true; return; }
-        moved = true;
+    let started = false, target = null;
+    const move = (ev) => {
+      if (!started) {
+        started = true;
         stop();
         block.classList.add('dragging');
-        block.parentElement.append(mark);
+        document.body.classList.add('clip-moving');
       }
-      block.style.transform = `translateX(${ev.clientX - x0}px)`;
-      target = others.find((o) => ev.clientX < o.mid) || null;
-      mark.style.left = ((target ? target.left : endX) - tr.left) + 'px';
-      showTip(ev.clientX, tr.top, target ? `「${target.clip.name}」の前へ` : '最後へ');
-    }, () => {
+      // 指・マウスのある段。段の外（上・下）へ出たら、いちばん近い段
+      const ln = lanes.find((l) => ev.clientY < l.bottom + 2) || lanes[lanes.length - 1];
+      const before = ln.others.find((o) => ev.clientX < o.mid) || null;
+      target = { ln, before };
+      block.style.transform = `translate(${ev.clientX - x0}px, ${ln.top - srcTop}px)`;
+      for (const l of lanes) l.lane.classList.toggle('drop-lane', l === ln && l.track !== srcTr);
+      if (mark.parentElement !== ln.lane) ln.lane.append(mark);
+      mark.style.left = ((before ? before.left : ln.endX) - tr.left) + 'px';
+      const where = before ? `「${before.clip.name}」の前へ` : '最後へ';
+      showTip(ev.clientX, tr.top, ln.track === srcTr ? where : `トラック ${ln.track.id}：${where}`);
+    };
+    const end = (cancel) => {
       mark.remove();
       block.classList.remove('dragging');
       block.style.transform = '';
+      for (const l of lanes) l.lane.classList.remove('drop-lane');
+      document.body.classList.remove('clip-moving');
+      hideTip();
+      if (!started || !target || cancel) return;
+      const dst = target.ln.track;
+      const to = target.before ? dst.clips.indexOf(target.before.clip) : dst.clips.length;
+      if (dst === srcTr) {
+        const from = dst.clips.indexOf(c);
+        if (to === from || to === from + 1) { renderProgramTimeline(); return; }
+        if (srcTr.id !== activeTid) setActiveTrack(srcTr.id, false);
+        moveClip(c.id, to);
+      } else {
+        // ほかのトラックへ：元のトラックから抜いて、移す先の、目印の位置に入れる
+        commit();
+        srcTr.clips.splice(srcTr.clips.indexOf(c), 1);
+        dst.clips.splice(to, 0, c);
+        c.track = dst.id;
+        updateClipGain(c);
+        setActiveTrack(dst.id, false);
+        applyOutputSize();
+      }
+      // 動かしたクリップの頭へ
+      buildPieces();
+      state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+      const st = clipStartOut(c);
+      if (st != null) {
+        if (state.mode !== 'program') setMode('program');
+        seekProgram(st);
+      }
+      refreshAll();
+      const n = dst.clips.indexOf(c) + 1;
+      toast(dst === srcTr ? `${c.name} を ${n} 番目に移動しました` : `${c.name} を、トラック ${dst.id} の ${n} 番目に移動しました`);
+    };
+    return { move, end };
+  }
+  // クリップ名の帯を左ドラッグ：クリップの順番・トラックを変える。動かさずに離すと、その位置へ移動
+  function startClipReorder(e, c) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    buildPieces();
+    const x0 = e.clientX, y0 = e.clientY;
+    let mover = null, blocked = false;
+    drag(e, (ev) => {
       if (blocked) return;
-      if (!moved) {
+      if (!mover) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+        if (blockedWhileRec()) { blocked = true; return; }
+        mover = clipMover(c, x0);
+        if (!mover) { blocked = true; return; }
+      }
+      mover.move(ev);
+    }, (ev) => {
+      if (blocked) return;
+      if (!mover) {
         // クリックだけ：その位置へ移動（プロパティに、このクリップの情報を出す）
         stop();
         if (state.mode !== 'program') setMode('program');
@@ -4119,20 +4219,7 @@
         setTab('clip');
         return;
       }
-      const from = clips.indexOf(c);
-      const to = target ? clips.indexOf(target.clip) : clips.length;
-      if (to === from || to === from + 1) { renderProgramTimeline(); return; }
-      moveClip(c.id, to);
-      // 並べ替えたクリップの頭へ
-      buildPieces();
-      const st = clipStartOut(c);
-      if (st != null) {
-        if (state.mode !== 'program') setMode('program');
-        seekProgram(st);
-      }
-      state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
-      refreshAll();
-      toast(`${c.name} を ${clips.indexOf(c) + 1} 番目に移動しました`);
+      mover.end(!!ev && ev.type === 'pointercancel');
     });
   }
 
@@ -6041,6 +6128,22 @@
   });
   if (coarseMq.addEventListener) coarseMq.addEventListener('change', applyUiMode);
   applyUiMode();
+  /*
+   * スマホ用の画面：クリップ一覧とタイムラインを、タブで切り替える
+   *   出すのは、選んでいるほうだけ（style.css の body.mobile.mtab-tl）。選んだタブは、このブラウザに覚えておく。
+   *   パソコン用の画面では、タブは出さず、どちらも出したまま（mtab-tl が付いていても変わらない）
+   */
+  const MTAB_KEY = 'checkEditor.mobileTab';
+  function setMobileTab(name, save) {
+    const tl = name === 'tl';
+    document.body.classList.toggle('mtab-tl', tl);
+    $$('#mobileTabs button').forEach((b) => { const on = (b.dataset.mtab === 'tl') === tl; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+    if (!save) return;
+    try { localStorage.setItem(MTAB_KEY, tl ? 'tl' : 'clips'); } catch { /* 覚えられない環境 */ }
+    if (tl) renderProgramTimeline(); // 目盛りの間隔は、タイムラインの幅で決める。隠れている間は幅がわからないので、出したときに描き直す
+  }
+  $$('#mobileTabs button').forEach((b) => b.addEventListener('click', () => setMobileTab(b.dataset.mtab, true)));
+  setMobileTab((() => { try { return localStorage.getItem(MTAB_KEY); } catch { return null; } })(), false);
 
   // コンポジションタイムラインの目盛り（フレーム / 秒）
   function setRulerUnit(u) {

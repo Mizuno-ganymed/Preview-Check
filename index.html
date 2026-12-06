@@ -390,6 +390,11 @@
 
   <!-- 下: タイムライン。ソース／コンポジションを、見出しのスイッチで切り替える（動画ビューとタイムラインが一緒に切り替わる。スマホ用の画面と、再生画面を広げたときは、動画ビューの上の段にも同じスイッチがある）。
        パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出し、その下は空ける。style.css） -->
+  <!-- スマホ・タブレット用：クリップ一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
+  <div class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="クリップとタイムラインの切り替え">
+    <button role="tab" data-mtab="clips" class="active" aria-selected="true">クリップ <span id="mobileClipCount" class="tab-count"></span></button>
+    <button role="tab" data-mtab="tl" aria-selected="false">タイムライン</button>
+  </div>
   <section class="timelines" id="tlSec">
     <div class="tl-head">
       <div class="seg-toggle tl-mode" role="tablist" aria-label="タイムラインの切り替え">
@@ -410,8 +415,8 @@
       <button class="btn small tl-prefs" id="compPrefsBtn" aria-label="コンポジション設定" title="コンポジション設定（出力サイズ・フレームレート・音声、録画・レンダリングの設定）を開きます">⚙</button>
       <span class="muted tl-info" id="progTlInfo"></span>
       <span class="tl-legend">
-          <span class="sk-on">クリップ名の帯をドラッグで並べ替え ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
-          <span class="sk-off">クリップ名の帯をドラッグで並べ替え ／ クリップの右端をドラッグで長さ（＝伸縮率）を変更</span>
+          <span class="sk-on">クリップ名の帯をドラッグで移動（順番・トラック） ／ 区間の右端をドラッグで長さ（＝伸縮率）を変更</span>
+          <span class="sk-off">クリップ名の帯をドラッグで移動（順番・トラック） ／ クリップの右端をドラッグで長さ（＝伸縮率）を変更</span>
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>スライドのキー
       </span>
       </div>
