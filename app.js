@@ -1606,11 +1606,11 @@
     if (mode !== 'program' && tfTool.on) setTfTool(false, true); // 動きツールは全体表示だけ
     if (mode !== 'program' && maskTool.on) setMaskTool(false, true);
     state.mode = mode;
-    $('#modeSource').classList.toggle('active', mode === 'source');
-    $('#modeProgram').classList.toggle('active', mode === 'program');
     syncTlFold();
-    if (mode === 'program') seekProgram(state.progT);
-    else {
+    if (mode === 'program') {
+      renderProgramTimeline(); // 目盛りの間隔は、タイムラインの幅で決める。隠れている間は幅がわからないので、出したときに描き直す
+      seekProgram(state.progT);
+    } else {
       const c = selectedClip();
       activeVideo = c ? c.video : null;
       pauseAllExcept(activeVideo);
@@ -1618,15 +1618,17 @@
     renderAllTimes();
   }
 
-  // いま見ていないほうのタイムラインを、見出しの行だけに畳む（ソース表示＝全体タイムライン、全体表示＝ソースのタイムライン）。
-  // 畳むのはパソコン用の画面だけ（スマホ用の画面では、style.css が畳まない）
+  // ソース／全体の切り替えを、画面に映す：スイッチは 2 か所（動画ビューの左上と、タイムラインの見出し）にあり、いつも同じほうが選ばれる。
+  // タイムラインは、表示しているほうだけを出す（見ていないほうは folded で隠す）
   function syncTlFold() {
-    const src = state.mode !== 'program', pc = !document.body.classList.contains('mobile');
+    const src = state.mode !== 'program';
+    for (const [id, on] of [['#modeSource', src], ['#modeProgram', !src], ['#tlModeSource', src], ['#tlModeProgram', !src]]) {
+      $(id).classList.toggle('active', on);
+      $(id).setAttribute('aria-pressed', String(on));
+    }
     $('#tlSrcSec').classList.toggle('folded', !src);
     $('#tlProgSec').classList.toggle('folded', src);
-    document.body.classList.toggle('view-program', !src); // スマホ用の画面：全体表示のときだけ、録画・レンダリングのボタンを出す（style.css）
-    $('#srcTlOpen').setAttribute('aria-expanded', String(src || !pc));
-    $('#progTlOpen').setAttribute('aria-expanded', String(!src || !pc));
+    document.body.classList.toggle('view-program', !src); // 見出しの中のソース用・全体用の部品の出し分け／スマホ用の画面の、録画・レンダリングのボタン（style.css）
   }
   // 録画・レンダリングのボタンの置き場：パソコン用の画面は上のバー、スマホ用の画面はソース／全体の段（全体表示のときだけ出す）
   function placeExportBtns() {
@@ -1636,14 +1638,6 @@
     if (btns[0].parentElement === host) return;
     if (mobile) host.append(...btns); else host.prepend(...btns);
   }
-  // 畳まれている行（どこでも）を押すと、その表示に切り替わって開く
-  for (const [sec, mode] of [['#tlSrcSec', 'source'], ['#tlProgSec', 'program']]) {
-    $(sec).addEventListener('click', () => {
-      if (document.body.classList.contains('mobile') || !$(sec).classList.contains('folded')) return;
-      setMode(mode);
-    });
-  }
-
   function play() {
     if (state.exporting && !state.exporting.running) return;
     cancelPrimes();
@@ -2091,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1209p'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-05 22:27:43'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1209q'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-06 10:38:06'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5735,6 +5729,10 @@
   }
   onTap($('#modeSource'), () => setMode('source'));
   onTap($('#modeProgram'), () => setMode('program'));
+  // タイムラインの見出しのスイッチ（動画ビューの左上のスイッチと同じ働き）
+  onTap($('#tlModeSource'), () => setMode('source'));
+  onTap($('#tlModeProgram'), () => setMode('program'));
+  syncTlFold();
   onTap($('#playBtn'), togglePlay);
   // 再生画面を画面にフィット（プレビューの欄をウインドウいっぱいに。もう一度押すか Esc で戻る）
   function setFitView(on) {
