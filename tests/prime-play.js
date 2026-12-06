@@ -86,7 +86,7 @@ async function pressPlayWhilePriming(page, label, press, { force = true, pip = f
   await PRESS[press](page);
   const s0 = await snap(page);
   check(`${label}：最初の 1 回で再生が始まる`, s0.playing && s0.btn, { playing: s0.playing, btn: s0.btn, running: running(s0), priming: priming(s0) });
-  const usedId = s0.mode === 'source' ? s0.selectedId : s0.clips[0].id; // 全体表示は先頭から（1 本目のクリップ）
+  const usedId = s0.mode === 'source' ? s0.selectedId : s0.clips[0].id; // コンポジション表示は先頭から（1 本目のクリップ）
   let stray = null, strayPip = null, stopped = null, last = s0;
   for (let i = 0; i < 8; i++) {
     await page.waitForTimeout(100);
@@ -124,11 +124,11 @@ async function pressPlayWhilePriming(page, label, press, { force = true, pip = f
       const { ctx, page } = await openApp(browser, {}, clipDir);
       await pressPlayWhilePriming(page, '下準備なし ソース表示 クリック', 'click', { force: false });
       await page.evaluate(() => { window.ClipJoiner.setMode('program'); window.ClipJoiner.seekProgram(0); });
-      await pressPlayWhilePriming(page, '下準備なし 全体表示 Space', 'space', { force: false });
+      await pressPlayWhilePriming(page, '下準備なし コンポジション表示 Space', 'space', { force: false });
       await ctx.close();
     }
 
-    // ---- 1. パソコンのブラウザ + ?prime：クリックと Space（ソース表示・全体表示・サムネイル表示）
+    // ---- 1. パソコンのブラウザ + ?prime：クリックと Space（ソース表示・コンポジション表示・サムネイル表示）
     {
       const { ctx, page } = await openApp(browser, { query: '?prime' }, clipDir);
       await pressPlayWhilePriming(page, '?prime ソース表示 クリック', 'click');
@@ -152,16 +152,16 @@ async function pressPlayWhilePriming(page, label, press, { force = true, pip = f
 
       await page.evaluate(() => { window.ClipJoiner.setMode('program'); window.ClipJoiner.seekProgram(0); });
       await waitIdle(page);
-      await pressPlayWhilePriming(page, '?prime 全体表示 クリック', 'click');
+      await pressPlayWhilePriming(page, '?prime コンポジション表示 クリック', 'click');
       await page.evaluate(() => window.ClipJoiner.seekProgram(0));
-      await pressPlayWhilePriming(page, '?prime 全体表示 Space', 'space');
+      await pressPlayWhilePriming(page, '?prime コンポジション表示 Space', 'space');
 
       // サムネイル表示（元の速さ）：クリップごとの小窓用の動画も、下準備の対象
       await page.click('#ovPip');
       await page.evaluate(() => window.ClipJoiner.seekProgram(0));
       await page.waitForFunction(() => window.ClipJoiner.clips.every((c) => c.pipVideo && c.pipVideo.readyState >= 1), null, { timeout: 15000 });
       await waitIdle(page);
-      await pressPlayWhilePriming(page, '?prime 全体表示＋サムネイル表示 クリック', 'click', { pip: true });
+      await pressPlayWhilePriming(page, '?prime コンポジション表示＋サムネイル表示 クリック', 'click', { pip: true });
       await ctx.close();
     }
 
@@ -172,7 +172,7 @@ async function pressPlayWhilePriming(page, label, press, { force = true, pip = f
       await pressPlayWhilePriming(page, 'iPhone ソース表示 クリック', 'click');
       await page.evaluate(() => { window.ClipJoiner.setMode('program'); window.ClipJoiner.seekProgram(0); });
       await waitIdle(page);
-      await pressPlayWhilePriming(page, 'iPhone 全体表示 タップ', 'tap');
+      await pressPlayWhilePriming(page, 'iPhone コンポジション表示 タップ', 'tap');
       await ctx.close();
     }
 
