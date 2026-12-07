@@ -483,6 +483,10 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 }
 .lh-opn::-webkit-outer-spin-button, .lh-opn::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .lh-opn:focus { outline: none; border-color: var(--lit-y-edge); background: #0b0c10; }
+/* 数値の上で左右にドラッグすると増減する（マウス）。ドラッグ中は、どこにいても左右の矢印 */
+body:not(.mobile) .lh-opn { cursor: ew-resize; }
+body:not(.mobile) .lh-opn:focus { cursor: text; }
+body.scrub-x, body.scrub-x * { cursor: ew-resize !important; user-select: none; }
 .lane { position: relative; height: 36px; margin-bottom: 4px; border-radius: 6px; background: #0d0f13; }
 .lane.active { box-shadow: inset 0 0 0 1px #ffd42655; }
 /* テキストの段（いちばん上。文字があるとき・テキストの道具を使っているときだけ出す） */
@@ -580,6 +584,9 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 .piece.hold { background: repeating-linear-gradient(45deg, #4b3c8a 0 4px, #33295f 4px 8px); }
 .piece .sp { position: absolute; top: 0; left: 3px; font-size: 10px; line-height: 12px; color: #cfd5e2; white-space: nowrap; pointer-events: none; }
 .piece .grip { position: absolute; right: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 3; }
+/* クリップの端（イン点・アウト点）：区間の内側に置く（隣のクリップ・静止の区間のつまみと重ならないように） */
+.piece .grip.trim { right: 0; width: min(7px, 50%); }
+.piece .grip.grip-l { left: 0; right: auto; }
 .piece .grip:hover, .piece .grip.active { background: #ffffff55; }
 .drag-tip {
   position: fixed; z-index: 100; pointer-events: none; background: #000d; color: #fff; padding: 3px 7px; border-radius: 5px; font-size: 12px;
@@ -878,6 +885,8 @@ body.mobile .mobile-proj .btn { min-width: 64px; min-height: 40px; }
 /* 2段のボタンが収まる高さ */
 .clip-item { min-height: 68px; }
 .clip-item .acts button.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
+/* 逆再生のボタン・印：文字（逆）なので、少し小さく */
+.rev-btn { font-size: 11px !important; font-weight: 700; }
 .clip-item .badge-flip { display: inline-block; font-size: 11px; line-height: 14px; margin-left: 4px; padding: 0 4px; border-radius: 4px; border: 1px solid #6ea0ff; color: #9cc0ff; vertical-align: 1px; }
 
 
