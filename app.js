@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 15:00:27'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210e'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 15:26:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4448,7 +4448,7 @@
    * 戻り値：{ container: 'mp4' | 'webm' | null, video, audio }（わからないものは null）
    */
   async function sniffCodecs(blob) {
-    const out = { container: null, video: null, audio: null, color: null };
+    const out = { container: null, video: null, audio: null, color: null, fragmented: false };
     const text = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; };
     const pick = (s, table) => { for (const [keys, label] of table) if (keys.some((k) => s.includes(k))) return label; return null; };
     try {
@@ -4478,6 +4478,7 @@
       const s = text(moov);
       out.video = pick(s, [[['avc1', 'avc3'], 'H.264'], [['hvc1', 'hev1'], 'HEVC'], [['vp09'], 'VP9'], [['av01'], 'AV1'], [['vp08'], 'VP8']]);
       out.audio = pick(s, [[['mp4a'], 'AAC'], [['Opus'], 'Opus'], [['fLaC'], 'FLAC']]);
+      out.fragmented = s.includes('mvex'); // 断片化 MP4（録画用の入れ物。ブラウザの録画は、この形になる）
       // 色の記録（colr 箱の nclx）：原色・ガンマ・行列の番号と、フルレンジかどうか
       const ci = s.indexOf('colrnclx');
       if (ci >= 0 && ci + 15 <= s.length) {
@@ -4495,24 +4496,27 @@
   // QuickTime Player（Mac・iPhone の標準の再生ソフト）で再生できない形式のときの注意書き。再生できる形式なら null
   //   container: 'mp4' | 'webm'、video / audio: 'H.264'・'VP9'・'AAC'・'Opus' など（音声なしは null）
   //   color: 色の記録（上の colorOdd を参照）。rendered: 通常レンダリングの結果か（案内の文を変える）
-  function qtNote(container, video, audio, color, rendered) {
+  //   fragmented: 断片化 MP4 か（ブラウザの録画の入れ物。Windows 版の QuickTime Player は開けない）
+  function qtNote(container, video, audio, color, rendered, fragmented) {
     const fix = 'QuickTime Player でも再生できる形式（MP4：映像 H.264 / 音声 AAC）にするには、パソコン（Windows・Mac）の Chrome か Edge で「▶ 通常レンダリング」をお使いください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。';
     if (container === 'webm') return `⚠ この動画は WebM 形式のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では再生できません。${fix}`;
     if (video && video !== 'H.264' && video !== 'HEVC') return `⚠ この動画は、映像が ${video} のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では再生できないことがあります。${fix}`;
     if (audio === 'Opus' || audio === 'Vorbis' || audio === 'FLAC') return `⚠ この動画は、音声が ${audio} のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では、音が出ない・開けないことがあります。${fix}`;
-    if (colorOdd(color)) {
-      const head = '⚠ この動画は、色の記録のしかた（フルレンジ・sRGB）のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では開けないことがあります。';
-      return rendered
-        ? `${head}このブラウザでは、色の記録を変えられませんでした。パソコン（Windows・Mac）の Chrome か Edge の新しい版でお試しください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。`
-        : `${head}QuickTime Player で見る相手に渡すときは、「▶ 通常レンダリング」で書き出してください（一般的な色の記録で書き出します）。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。`;
+    const odd = colorOdd(color);
+    if (rendered) {
+      return odd ? '⚠ この動画は、色の記録のしかた（フルレンジ・sRGB）のため、QuickTime Player（とくに Windows 版）では開けないことがあります。このブラウザでは、色の記録を変えられませんでした。パソコン（Windows・Mac）の Chrome か Edge の新しい版でお試しください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。' : null;
+    }
+    if (odd || fragmented) {
+      const why = [fragmented ? '入れ物の形（録画用の、断片化 MP4）' : '', odd ? '色の記録のしかた（フルレンジ・sRGB）' : ''].filter(Boolean).join('と、');
+      return `⚠ この動画は、${why}のため、QuickTime Player（とくに Windows 版）では開けないことがあります。QuickTime Player で見る相手に渡すときは、パソコン（Windows・Mac）の Chrome か Edge の「▶ 通常レンダリング」で書き出してください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。`;
     }
     return null;
   }
   // 書き出しの結果に出す、形式の行と注意書き
-  function formatNotes(container, video, audio, color) {
+  function formatNotes(container, video, audio, color, fragmented) {
     const notes = [];
     if (container) notes.push(`形式：${container === 'webm' ? 'WebM' : 'MP4'}（映像 ${video || '不明'}${audio ? ' / 音声 ' + audio : ' / 音声なし'}）`);
-    const w = qtNote(container, video, audio, color, false);
+    const w = qtNote(container, video, audio, color, false, fragmented);
     if (w) notes.push(w);
     return notes;
   }
@@ -5415,7 +5419,7 @@
     const type = (ex.mime || 'video/webm').split(';')[0];
     const blob = new Blob(ex.chunks, { type });
     // 録画の形式はブラウザ任せなので、できたファイルの中身を見て、形式を結果に出す（QuickTime で再生できない形式なら、注意書きも）
-    sniffCodecs(blob).then((f) => formatNotes(f.container || (type.includes('webm') ? 'webm' : type.includes('mp4') ? 'mp4' : null), f.video, f.audio, f.color), () => [])
+    sniffCodecs(blob).then((f) => formatNotes(f.container || (type.includes('webm') ? 'webm' : type.includes('mp4') ? 'mp4' : null), f.video, f.audio, f.color, f.fragmented), () => [])
       .then((notes) => showExportResult(blob, ex.target, notes));
   }
 
