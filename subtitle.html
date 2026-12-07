@@ -454,6 +454,16 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
 (() => {
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// 外部の API（OpenAI 互換）を使う字幕作成・読み上げは、いまは画面に出さない（中身は残してある）。
+// true にすると元どおり出る。URL に ?api=1 を付けたときも出る（試す用）
+const SHOW_EXTERNAL_API = false || new URLSearchParams(location.search).get('api') === '1';
+function hideExternal(selectId) { // 選択肢から「外部の API」を除き、選ぶものが 1 つだけになった「方法」の行も隠す
+  if (SHOW_EXTERNAL_API) return;
+  const sel = $(selectId);
+  const o = sel.querySelector('option[value="http"]');
+  if (o) o.remove();
+  sel.closest('.row').hidden = true;
+}
 const host = (() => { try { return window.parent !== window && window.parent.ClipJoiner ? window.parent : null; } catch { return null; } })();
 if (host) { document.documentElement.classList.add('embedded'); document.documentElement.dataset.theme = 'dark'; } // checkEditor の画面（暗い色）に合わせる
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && typeof v === 'object' ? { ...d, ...v } : { ...d }; } catch { return { ...d }; } };
@@ -1723,6 +1733,8 @@ $('revertText').addEventListener('click', () => { $('srtText').value = toSrt(); 
 // ====================================================================
 const ASR_KEY = 'checkEditor.subtitle.asr';
 const asrConf = load(ASR_KEY, { engine: 'local', model: 'whisper-small', lang: 'ja', maxChars: 28, punct: 'keep', url: '', key: '', httpModel: '', consent: false, skip: true });
+if (!SHOW_EXTERNAL_API && asrConf.engine === 'http') asrConf.engine = 'local';
+hideExternal('engine');
 $('engine').value = asrConf.engine; $('model').value = asrConf.model; $('lang').value = asrConf.lang;
 $('maxChars').value = asrConf.maxChars; $('punct').value = asrConf.punct;
 $('httpUrl').value = asrConf.url; $('httpKey').value = asrConf.key; $('httpModel').value = asrConf.httpModel; $('httpConsent').checked = !!asrConf.consent; $('httpSkip').checked = asrConf.skip !== false;
@@ -2227,6 +2239,8 @@ const ttsConf = load(TTS_KEY, {
   url: '', key: '', model: 'gpt-4o-mini-tts', voice: 'alloy', consent: false,
   speed: 1, fit: true, preview: true, gain: 100, duck: 40, inVideo: true,
 });
+if (!SHOW_EXTERNAL_API && ttsConf.engine === 'http') ttsConf.engine = 'voicevox';
+hideExternal('ttsEngine');
 const tts = new Map(); // 字幕の id → { key, room, k, buf: AudioBuffer, dur }
 let ttsRun = null;     // 作っている途中 { ctl }
 const ttsText = (c) => c.text.replace(/\s*\n\s*/g, ' ').trim();
