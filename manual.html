@@ -166,7 +166,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210m の画面で説明しています</span>
+    <span class="ver">版 1210n の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -244,7 +244,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt><span class="n">2</span></dt><dd><b>クリップ一覧</b>動画の追加、タイムライン A・B・C の切り替え、クリップの並べ替えをします。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
-    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、再生・フレーム送り、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
+    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、再生・フレーム送り、繰り返し再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
     <dt><span class="n">6</span></dt><dd><b>右のパネル</b><span class="ui">プロパティ</span>（選んだクリップや道具の設定）、<span class="ui">構図ガイド</span>、<span class="ui">実験機能</span> の 3 つのタブです。</dd>
     <dt><span class="n">7</span></dt><dd><b>タイムライン</b>画面の下にあります。見出しの左端のスイッチ <span class="ui">ソース / コンポジション</span> で、中身を切り替えます（動画ビューも一緒に切り替わります）。<b>ソース</b>は、選んだクリップの元の動画です。黄色い IN / OUT のつまみで、頭とお尻を切ります。<b>コンポジション</b>は、完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。スイッチの隣の <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</dd>
   </dl>
@@ -375,6 +375,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td>動画ビューを左右にドラッグ</td><td>5 フレーム単位で大きく動かします（スクラブ）。</td></tr>
     <tr><td>タイムラインをクリック・ドラッグ</td><td>その位置へ移動します。</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd>（先頭へ・末尾へのボタン）</td><td>先頭／末尾へ。</td></tr>
+    <tr><td><kbd>l</kbd>（輪になった矢印のボタン）</td><td>繰り返し再生のオン／オフ。オンの間は、最後まで再生すると、先頭に戻って再生を続けます（コンポジション表示は全体、ソース表示は選んでいるクリップの元の動画）。オン／オフは、次に開いた時も覚えています。</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選びます。</td></tr>
   </table></div>
   <p>フレーム送りは、ソース表示では元の動画の 1 フレーム、コンポジション表示では完成動画の 1 フレームずつ動きます。速く連打しても、間のフレームを飛ばしません。</p>
@@ -482,6 +483,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>イン点・アウト点を変える</b>：クリップの左端をドラッグするとイン点、右端をドラッグするとアウト点が、1 フレームずつ動きます（動かしている間、その端の絵が動画ビューに出ます）。元の動画の端より外へは伸びません。逆再生のクリップでは、左端がアウト点、右端がイン点です。</li>
     <li><b>長さを変える（伸縮率）</b>：<kbd>Ctrl</kbd>（Mac は <kbd>⌘</kbd> でも可）を押しながら、クリップの端を左右にドラッグします（伸ばすとスロー、縮めると早送り）。</li>
     <li><b>静止の長さを変える</b>：静止（斜線）の部分の端をドラッグします。</li>
+    <li><b>ドラッグの途中で、カーソルがウインドウ（画面）の端に着いたとき</b>：マウスのボタンを押したまま、端に置いておくと、その向きへ動かし続けます（置いている時間が長いほど、速くなります）。中へ戻すと止まります。端をドラッグする 3 つの操作（イン点・アウト点、長さ、静止）で使えます。</li>
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
     <li>クリップにマウスを乗せると、クリップ一覧と同じ操作ボタンと、<span class="ui">✂</span>（切る）が出ます。</li>
@@ -760,7 +762,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>書き出しの設定は、<span class="ui">⚙ 環境設定</span> の <span class="ui">コンポジション設定</span> タブにまとまっています。コンポジションタイムラインの見出しの、<span class="ui">フレーム / 秒</span> の隣にある歯車（<span class="ui">⚙</span>）を押しても、このタブが開きます。ここの設定は、ブラウザが覚えています（次に開いたときも同じです）。</p>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_record.webp" width="520" height="1034" alt="環境設定のコンポジション設定のタブ。コンポジション設定（出力）、チェック動画の録画、通常レンダリングの 3 つの欄がある">
+      <img src="manual-img/prefs_record.webp" width="520" height="1086" alt="環境設定のコンポジション設定のタブ。コンポジション設定（出力）、チェック動画の録画、通常レンダリングの 3 つの欄がある">
       <figcaption>⚙ 環境設定 → コンポジション設定（Chrome / Edge の場合）</figcaption>
     </figure>
     <div class="split-text">
@@ -784,7 +786,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
       <h3>通常レンダリング</h3>
       <ul>
-        <li><b>画質</b>：標準（4 Mbps）・高（8 Mbps）・最高（16 Mbps）。チェック動画の録画にも使います。</li>
+        <li><b>画質</b>：軽い（4 Mbps）・標準（8 Mbps）・高（16 Mbps）・最高（32 Mbps）・最高＋（50 Mbps）。数字が大きいほど、圧縮が弱く（絵がきれいに）なり、ファイルは大きくなります（1 分あたり、8 Mbps で約 60 MB、32 Mbps で約 240 MB）。線のまわりのにじみや、色の面のブロックが気になるときは上げてください。チェック動画の録画にも使います。</li>
       </ul>
     </div>
   </div>
@@ -872,7 +874,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       </ul>
       <h4>使えること</h4>
       <ul>
-        <li>再生・停止、フレーム送り、先頭へ・末尾へ、画面を広げる</li>
+        <li>再生・停止、フレーム送り、先頭へ・末尾へ、繰り返し再生、画面を広げる</li>
         <li><span class="ui">ソース / コンポ</span>（コンポジション）の切り替え</li>
         <li><span class="ui">In</span>・<span class="ui">Out</span>（いまのフレームをイン点・アウト点に）</li>
         <li><span class="ui">記憶</span>・<span class="ui">記憶を表示</span></li>
@@ -902,6 +904,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>Space</kbd></td><td>再生／停止</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1 フレーム戻る／進む（<kbd>Shift</kbd> を押しながらで 1 秒）</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭／末尾へ</td></tr>
+    <tr><td><kbd>l</kbd></td><td>繰り返し再生のオン／オフ</td></tr>
     <tr><td><kbd>m</kbd></td><td>ソース／コンポジションの切り替え</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選ぶ</td></tr>
   </table></div>
@@ -1004,7 +1007,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210m）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210n）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

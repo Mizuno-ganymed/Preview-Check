@@ -249,7 +249,8 @@ body.dragover .drop-veil { display: flex; }
   .tp-right { justify-content: center; }
 }
 /* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
-#fitBtn { display: inline-flex; align-items: center; justify-content: center; }
+#fitBtn, #loopBtn { display: inline-flex; align-items: center; justify-content: center; }
+#loopBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #fitBtn .fit-off { display: none; }
 #fitBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #fitBtn.on .fit-on { display: none; }
@@ -987,8 +988,9 @@ body.mobile .mem-btns { margin-left: 0; gap: 8px; }
 body.mobile .mem-btns .btn { border-radius: 7px; margin-left: 0; }
 body.mobile .mem-long { display: inline; }
 body.mobile .mem-btns .btn { min-height: 40px; padding: 6px 16px; font-size: 14px; }
-body.mobile .tp-center .btn.icon { width: clamp(38px, 12vw, 50px); min-height: 46px; font-size: 16px; }
-body.mobile .tp-center .btn.play { width: clamp(52px, 17vw, 68px); font-size: 20px; }
+/* 1 段に 7 個（先頭・戻る・再生・進む・末尾・繰り返し・フィット）が並ぶ幅にする（幅 320 の画面でも折り返さない） */
+body.mobile .tp-center .btn.icon { width: clamp(34px, 10.8vw, 50px); min-height: 46px; font-size: 16px; }
+body.mobile .tp-center .btn.play { width: clamp(46px, 15vw, 68px); font-size: 20px; }
 body.mobile .tp-ico { width: 20px; height: 20px; }
 body.mobile .btn.play .tp-ico { width: 24px; height: 24px; }
 /* 画面にフィット中は、再生ボタンだけの1段にする */

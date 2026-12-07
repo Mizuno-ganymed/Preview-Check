@@ -657,10 +657,12 @@
   // ==================================================================
   async function pickVideoConfig(W, H, fps, bitrate) {
     const big = W * H > 1920 * 1088;
+    // H.264 のレベル：4.0 は 25 Mbps まで、4.2 は 62.5 Mbps まで（High プロファイル）。ビットレートが高いときは、レベルを上げる
+    const avc = big ? ['avc1.640033'] : bitrate > 25e6 ? ['avc1.64002A', 'avc1.640033'] : ['avc1.640028'];
     const list = [
-      { mux: 'avc', codec: big ? 'avc1.640033' : 'avc1.640028', extra: { avc: { format: 'avc' } }, label: 'H.264' },
-      { mux: 'vp9', codec: big ? 'vp09.00.51.08' : 'vp09.00.41.08', extra: {}, label: 'VP9' },
-      { mux: 'av1', codec: big ? 'av01.0.12M.08' : 'av01.0.08M.08', extra: {}, label: 'AV1' },
+      ...avc.map((codec) => ({ mux: 'avc', codec, extra: { avc: { format: 'avc' } }, label: 'H.264' })),
+      { mux: 'vp9', codec: big || bitrate > 25e6 ? 'vp09.00.51.08' : 'vp09.00.41.08', extra: {}, label: 'VP9' },
+      { mux: 'av1', codec: big || bitrate > 25e6 ? 'av01.0.12M.08' : 'av01.0.08M.08', extra: {}, label: 'AV1' },
     ];
     for (const c of list) {
       const cfg = { codec: c.codec, width: W, height: H, bitrate, framerate: fps, ...c.extra };
