@@ -161,7 +161,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210b の画面で説明しています</span>
+    <span class="ver">版 1210c の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -571,6 +571,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td>かかる時間</td><td>録画した長さのぶん</td><td>多くの場合、実時間より速い</td></tr>
     <tr><td>できるファイル</td><td>MP4 または WebM（ブラウザによる）</td><td>MP4</td></tr>
   </table></div>
+  <p class="note"><b>QuickTime Player で再生したいとき</b>：QuickTime Player（Mac・iPhone の標準の再生ソフト）で再生できるのは、MP4（映像 H.264 / 音声 AAC）です。パソコン（Windows・Mac）の Chrome か Edge で <span class="ui">▶ 通常レンダリング</span> を使うと、この形式になります。ブラウザによっては、WebM や、映像 VP9・音声 Opus の動画になり、QuickTime Player では再生できません。書き出したあと、結果のパネルに形式（「映像 ○○ / 音声 ○○」）が出て、QuickTime Player で再生できない形式のときは、黄色の注意書きが出ます。</p>
   <p>どちらも、倍率表示・フレーム番号・サムネイル表示（オンにしているもの）は入り、構図ガイドは入りません。設定は <a href="#recprefs">11 章</a> を見てください。</p>
 
   <h3>チェック動画の録画</h3>
@@ -799,6 +800,9 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
      <dt>コンポジションタイムライン（またはソースのタイムライン）が見えない</dt>
     <dd>タイムラインは画面の下に 1 つで、いま見ているほう（ソースかコンポジション）だけが出ます。タイムラインの見出しの左端の <span class="ui">ソース / コンポジション</span> のスイッチで切り替えてください。<kbd>m</kbd> でも切り替えられます。</dd>
+    <dt>書き出した動画が、QuickTime Player で再生できない</dt>
+    <dd>動画の形式が、QuickTime Player の対応していないもの（WebM、映像 VP9、音声 Opus など）になっています。書き出したときに、結果のパネルに黄色の注意書きが出ます。パソコン（Windows・Mac）の Chrome か Edge で <span class="ui">▶ 通常レンダリング</span> を使うと、QuickTime Player でも再生できる MP4（映像 H.264 / 音声 AAC）になります。すでにある動画は、VLC やブラウザ（Chrome・Edge）で再生できます。→ <a href="#export">10 章</a></dd>
+
     <dt>動画が読み込めない・絵が出ない</dt>
     <dd>そのブラウザで再生できない形式の動画かもしれません。MP4（H.264）に変換すると、ほとんどの環境で読み込めます。連番は PNG だけに対応しています。</dd>
 
@@ -848,7 +852,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210b）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210c）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

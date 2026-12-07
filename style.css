@@ -570,6 +570,8 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .path-status { font-size: 11.5px; overflow-wrap: anywhere; }
 .path-status.ok, .note.ok { color: #5fd18a; }
 .path-status.ng, .note.ng { color: var(--danger); }
+/* 注意書き（QuickTime で再生できない形式など） */
+.note.warn { color: #f0c674; font-size: 12px; line-height: 1.6; padding: 6px 8px; border: 1px solid #6b5a22; border-radius: 6px; background: #2a2412; }
 .confirm-box { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 8px; background: #3a1f24; }
 .confirm-box p { margin: 0 0 6px; overflow-wrap: anywhere; }
 #ffLog { height: 140px; white-space: pre-wrap; overflow: auto; }
