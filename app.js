@@ -2085,8 +2085,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-06 23:15:20'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210e'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 15:26:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4414,16 +4414,111 @@
   // ====================================================================
   // 書き出し（MediaRecorder）
   // ====================================================================
+  /*
+   * 録画の形式を選ぶ。QuickTime Player（Mac・iPhone の標準）でも再生できる「MP4（映像 H.264 / 音声 AAC）」を優先する。
+   *   1) H.264 + AAC の MP4
+   *   2) H.264 + Opus の MP4（AAC で録画できないブラウザ。映像は H.264 なので、WebM より再生できる環境が多い）
+   *   3) 形式を指定しない MP4：ブラウザ任せ。Safari では H.264 + AAC になる。
+   *      Chrome 系では VP9 + Opus の MP4（拡張子は .mp4 なのに、QuickTime で開けない）になることがあるので、
+   *      VP9 入りの MP4 を作れるブラウザでは選ばない（正直に WebM にする）
+   *   4) WebM
+   * できたファイルの中身は、録画のあとに sniffCodecs で調べて、結果に表示する（QuickTime で再生できない形式なら、注意書きを出す）
+   */
   function pickMime() {
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    const can = (m) => { try { return MediaRecorder.isTypeSupported(m); } catch (_) { return false; } };
+    const vp9InMp4 = can('video/mp4;codecs=vp9,opus') || can('video/mp4;codecs=vp9') || can('video/mp4;codecs=vp09.00.10.08');
     const list = [
       'video/mp4;codecs=avc1.640028,mp4a.40.2',
+      'video/mp4;codecs=avc1,mp4a.40.2',
       'video/mp4;codecs=avc1,mp4a',
-      'video/mp4',
+      'video/mp4;codecs=avc1.640028,opus',
+      'video/mp4;codecs=avc1,opus',
+      ...(vp9InMp4 ? [] : ['video/mp4']),
       'video/webm;codecs=vp9,opus',
       'video/webm;codecs=vp8,opus',
       'video/webm',
     ];
-    return list.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+    return list.find(can) || '';
+  }
+  /*
+   * 動画ファイルの中身（入れ物・映像の形式・音声の形式）を調べる。録画したファイルは、形式がブラウザ任せなので、できたものを見て確かめる。
+   *   MP4 / MOV：moov（目次）の中の、形式の名前（avc1・vp09・mp4a・Opus など）を探す
+   *   WebM / MKV：先頭にある、形式の名前（V_VP9・A_OPUS など）を探す
+   * 戻り値：{ container: 'mp4' | 'webm' | null, video, audio }（わからないものは null）
+   */
+  async function sniffCodecs(blob) {
+    const out = { container: null, video: null, audio: null, color: null, fragmented: false };
+    const text = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; };
+    const pick = (s, table) => { for (const [keys, label] of table) if (keys.some((k) => s.includes(k))) return label; return null; };
+    try {
+      const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+      if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) {
+        out.container = 'webm';
+        const s = text(await blob.slice(0, 65536).arrayBuffer());
+        out.video = pick(s, [[['V_VP9'], 'VP9'], [['V_VP8'], 'VP8'], [['V_AV1'], 'AV1'], [['V_MPEG4/ISO/AVC'], 'H.264'], [['V_MPEGH/ISO/HEVC'], 'HEVC']]);
+        out.audio = pick(s, [[['A_OPUS'], 'Opus'], [['A_VORBIS'], 'Vorbis'], [['A_AAC'], 'AAC']]);
+        return out;
+      }
+      // MP4：いちばん上の箱を順にたどって、moov を探す（mdat＝映像・音声の中身は読まない）
+      let pos = 0, moov = null;
+      for (let k = 0; k < 64 && pos + 8 <= blob.size; k++) {
+        const h = new DataView(await blob.slice(pos, pos + 16).arrayBuffer());
+        let size = h.getUint32(0);
+        const type = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+        if (size === 1 && h.byteLength >= 16) size = h.getUint32(8) * 4294967296 + h.getUint32(12);
+        else if (size === 0) size = blob.size - pos;
+        if (k === 0 && type !== 'ftyp' && type !== 'moov' && type !== 'mdat' && type !== 'free' && type !== 'wide' && type !== 'styp') return out;
+        if (type === 'moov') { moov = await blob.slice(pos, pos + Math.min(size, 8 * 1048576)).arrayBuffer(); break; }
+        if (size < 8) break;
+        pos += size;
+      }
+      if (!moov) return out;
+      out.container = 'mp4';
+      const s = text(moov);
+      out.video = pick(s, [[['avc1', 'avc3'], 'H.264'], [['hvc1', 'hev1'], 'HEVC'], [['vp09'], 'VP9'], [['av01'], 'AV1'], [['vp08'], 'VP8']]);
+      out.audio = pick(s, [[['mp4a'], 'AAC'], [['Opus'], 'Opus'], [['fLaC'], 'FLAC']]);
+      out.fragmented = s.includes('mvex'); // 断片化 MP4（録画用の入れ物。ブラウザの録画は、この形になる）
+      // 色の記録（colr 箱の nclx）：原色・ガンマ・行列の番号と、フルレンジかどうか
+      const ci = s.indexOf('colrnclx');
+      if (ci >= 0 && ci + 15 <= s.length) {
+        const u = new Uint8Array(moov, ci + 8, 7);
+        out.color = { primaries: (u[0] << 8) | u[1], transfer: (u[2] << 8) | u[3], matrix: (u[4] << 8) | u[5], fullRange: (u[6] & 0x80) !== 0 };
+      }
+    } catch (e) { console.warn(e); }
+    return out;
+  }
+  // 色の記録が、QuickTime Player の開けない形（フルレンジ、または ガンマが sRGB）か
+  //   color: { transfer, fullRange }（transfer は番号（13 = sRGB）か、WebCodecs の名前（'iec61966-2-1'））。わからないときは null
+  function colorOdd(color) {
+    return !!color && (color.fullRange === true || color.transfer === 13 || color.transfer === 'iec61966-2-1');
+  }
+  // QuickTime Player（Mac・iPhone の標準の再生ソフト）で再生できない形式のときの注意書き。再生できる形式なら null
+  //   container: 'mp4' | 'webm'、video / audio: 'H.264'・'VP9'・'AAC'・'Opus' など（音声なしは null）
+  //   color: 色の記録（上の colorOdd を参照）。rendered: 通常レンダリングの結果か（案内の文を変える）
+  //   fragmented: 断片化 MP4 か（ブラウザの録画の入れ物。Windows 版の QuickTime Player は開けない）
+  function qtNote(container, video, audio, color, rendered, fragmented) {
+    const fix = 'QuickTime Player でも再生できる形式（MP4：映像 H.264 / 音声 AAC）にするには、パソコン（Windows・Mac）の Chrome か Edge で「▶ 通常レンダリング」をお使いください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。';
+    if (container === 'webm') return `⚠ この動画は WebM 形式のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では再生できません。${fix}`;
+    if (video && video !== 'H.264' && video !== 'HEVC') return `⚠ この動画は、映像が ${video} のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では再生できないことがあります。${fix}`;
+    if (audio === 'Opus' || audio === 'Vorbis' || audio === 'FLAC') return `⚠ この動画は、音声が ${audio} のため、QuickTime Player（Mac・iPhone の標準の再生ソフト）では、音が出ない・開けないことがあります。${fix}`;
+    const odd = colorOdd(color);
+    if (rendered) {
+      return odd ? '⚠ この動画は、色の記録のしかた（フルレンジ・sRGB）のため、QuickTime Player（とくに Windows 版）では開けないことがあります。このブラウザでは、色の記録を変えられませんでした。パソコン（Windows・Mac）の Chrome か Edge の新しい版でお試しください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。' : null;
+    }
+    if (odd || fragmented) {
+      const why = [fragmented ? '入れ物の形（録画用の、断片化 MP4）' : '', odd ? '色の記録のしかた（フルレンジ・sRGB）' : ''].filter(Boolean).join('と、');
+      return `⚠ この動画は、${why}のため、QuickTime Player（とくに Windows 版）では開けないことがあります。QuickTime Player で見る相手に渡すときは、パソコン（Windows・Mac）の Chrome か Edge の「▶ 通常レンダリング」で書き出してください。この動画は、VLC やブラウザ（Chrome・Edge）では再生できます。`;
+    }
+    return null;
+  }
+  // 書き出しの結果に出す、形式の行と注意書き
+  function formatNotes(container, video, audio, color, fragmented) {
+    const notes = [];
+    if (container) notes.push(`形式：${container === 'webm' ? 'WebM' : 'MP4'}（映像 ${video || '不明'}${audio ? ' / 音声 ' + audio : ' / 音声なし'}）`);
+    const w = qtNote(container, video, audio, color, false, fragmented);
+    if (w) notes.push(w);
+    return notes;
   }
 
   // フレーム落ちしない書き出し（webcodecs-export.js）
@@ -5085,6 +5180,7 @@
       showExportResult(res.blob, target, [
         `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
         ...res.notes,
+        ...[qtNote('mp4', res.videoCodec, res.audioCodec, res.color, true)].filter(Boolean),
       ]);
     } catch (e) {
       if (e && e.name === 'AbortError') toast('書き出しを中止しました');
@@ -5104,7 +5200,7 @@
     setExportDone('保存しています…');
     const status = el('p', { class: 'note' }, '保存しています…');
     const again = el('button', { class: 'btn block', onclick: () => download(blob, target.name) }, `⬇ ${target.name} を別に保存（${(blob.size / 1048576).toFixed(1)} MB）`);
-    box.append(status, ...notes.map((n) => el('p', { class: 'note' }, n)), el('video', { src: url, controls: true }));
+    box.append(status, ...notes.map((n) => el('p', { class: n.startsWith('⚠') ? 'note warn' : 'note' }, n)), el('video', { src: url, controls: true }));
     let ok = false;
     try { ok = await saveToTarget(target, blob); } catch (e) {
       console.error(e);
@@ -5322,7 +5418,9 @@
     if (!ex || ex.cancelled) { toast('書き出しを中止しました'); return; }
     const type = (ex.mime || 'video/webm').split(';')[0];
     const blob = new Blob(ex.chunks, { type });
-    showExportResult(blob, ex.target);
+    // 録画の形式はブラウザ任せなので、できたファイルの中身を見て、形式を結果に出す（QuickTime で再生できない形式なら、注意書きも）
+    sniffCodecs(blob).then((f) => formatNotes(f.container || (type.includes('webm') ? 'webm' : type.includes('mp4') ? 'mp4' : null), f.video, f.audio, f.color, f.fragmented), () => [])
+      .then((notes) => showExportResult(blob, ex.target, notes));
   }
 
   // ====================================================================
@@ -6732,7 +6830,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript() };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
