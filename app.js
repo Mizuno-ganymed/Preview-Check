@@ -1549,7 +1549,25 @@
       }
     }
   }
+  /*
+   * 再生中の絵の更新を、止めない（パソコン・Android の Chrome / Edge）
+   *   動画は画面に出さず、絵だけをキャンバスに写している。Chrome は、画面に出ていない動画の絵を、
+   *   キャンバスが取りに来たときに新しくするが、再生の開始とシークが重なったあと（最後まで再生してから、もう一度再生したとき
+   *   など）に、動画は進んでいるのに絵が 0.25 秒新しくならないことがある（毎回、再生を始めて約 1 秒の所で、絵が止まって見える）。
+   *   「次の絵が出たら知らせる」（requestVideoFrameCallback）を頼んでいる間は、Chrome が絵を毎回新しくするので、
+   *   再生している間だけ、頼み続ける。止めたら、頼むのをやめる（止まっている動画の分まで、画面の更新を起こさない）。
+   *   iPhone・iPad は、この現象が出ていないので、これまでどおり（動きを変えない）
+   */
+  function keepFramesFresh(v) {
+    if (IS_IOS || !v.requestVideoFrameCallback || !v.cancelVideoFrameCallback) return;
+    v._vfOn = true; // 状態表示（?diag）の「枚/秒」も、この数え方を使う
+    let id = 0;
+    const cb = () => { v._vf = (v._vf || 0) + 1; id = v.paused ? 0 : v.requestVideoFrameCallback(cb); };
+    v.addEventListener('play', () => { if (!id) id = v.requestVideoFrameCallback(cb); });
+    v.addEventListener('pause', () => { if (id) { v.cancelVideoFrameCallback(id); id = 0; } });
+  }
   function installSeekChain(v) {
+    keepFramesFresh(v);
     v.addEventListener('playing', () => { v._primed = true; }, { once: true }); // 一度でも再生すれば、下準備は済み
     v.addEventListener('seeking', () => {
       if (v._seekT0 == null) v._seekT0 = performance.now();
@@ -2085,8 +2103,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210e'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 15:26:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210f'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 16:39:54'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
