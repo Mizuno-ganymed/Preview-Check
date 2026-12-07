@@ -379,7 +379,7 @@ body.mobile .tl-head { --tl-sw: 34px; }
 .tl-pane { grid-area: 1 / 1; min-width: 0; }
 .tl-pane.folded, body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { visibility: hidden; }
 /* ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出す。その下（B・A の段のぶん）は空ける。
-   コンポジションタイムラインの寸法（目盛り 16px、すき間 2px、段 53px）に合わせる：伸縮率の帯＝目盛りの段、フィルムの帯＝C の段 */
+   コンポジションタイムラインの寸法（目盛り 16px、すき間 2px）に合わせる：伸縮率の帯＝目盛りの段、フィルムの帯は C の段の位置から（段より背が高い。サムネイルを見やすく） */
 body:not(.mobile) .tl-src .src-tl { height: 71px; }
 body:not(.mobile) .tl-src .speed-lane { height: 16px; }
 body:not(.mobile) .tl-src .speed-lane .sg { top: 0; bottom: 0; font-size: 10px; }
@@ -458,13 +458,13 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 
 /* コンポジションタイムライン：トラック A / B / C のレーン（上に重なるトラックを上に表示） */
 .prog-wrap { display: flex; gap: 6px; }
-.prog-tl { position: relative; flex: 1; min-width: 0; height: 190px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
-.lane-heads { flex: 0 0 152px; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
-.lane-head { height: 53px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 3px 5px; background: #171a21; display: flex; flex-direction: column; justify-content: space-between; }
+.prog-tl { position: relative; flex: 1; min-width: 0; height: 139px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.lane-heads { flex: 0 0 220px; min-width: 0; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
+.lane-head { height: 36px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 0 5px; background: #171a21; display: flex; flex-direction: column; justify-content: center; }
 .lane-head.active { border-left-color: var(--lit-y-edge); background: #1c2230; }
 .lane-head.off { opacity: .55; }
 .lh-row { display: flex; align-items: center; gap: 3px; }
-.lh-btn { height: 22px; min-width: 22px; padding: 0 4px; border-radius: 5px; border: 1px solid #4a5164; background: #2a2f3a; color: var(--text, #e6e9ef); font-size: 12px; line-height: 20px; cursor: pointer; }
+.lh-btn { height: 22px; min-width: 22px; padding: 0 3px; flex: 0 0 auto; border-radius: 5px; border: 1px solid #4a5164; background: #2a2f3a; color: var(--text, #e6e9ef); font-size: 12px; line-height: 20px; cursor: pointer; }
 .lh-btn:hover { background: #3d4454; }
 .lh-btn:disabled { opacity: .35; cursor: default; }
 .lh-btn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
@@ -474,10 +474,15 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .lh-btn.audio-off { text-decoration: line-through; color: var(--danger); }
 .lh-btn.lh-name { font-weight: 700; min-width: 26px; }
 .lane-head.active .lh-name { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
-.lh-row input[type=range] { flex: 1; min-width: 0; height: 14px; }
-.lh-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
-.lh-op { font-size: 10px; width: 30px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.lane { position: relative; height: 53px; margin-bottom: 4px; border-radius: 6px; background: #0d0f13; }
+/* 不透明度：数値（%）だけ。アイコンと同じ並びの右端 */
+.lh-op { margin-left: auto; display: flex; align-items: center; gap: 2px; font-size: 11px; color: var(--muted); }
+.lh-opn {
+  width: 38px; height: 22px; box-sizing: border-box; padding: 0 4px; border-radius: 5px; border: 1px solid #4a5164; background: #12141a; color: var(--text, #e6e9ef);
+  font: inherit; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield;
+}
+.lh-opn::-webkit-outer-spin-button, .lh-opn::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.lh-opn:focus { outline: none; border-color: var(--lit-y-edge); background: #0b0c10; }
+.lane { position: relative; height: 36px; margin-bottom: 4px; border-radius: 6px; background: #0d0f13; }
 .lane.active { box-shadow: inset 0 0 0 1px #ffd42655; }
 .lane.off .pclip { opacity: .4; }
 .lane-empty { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 10px; font-size: 11px; color: #5c6373; pointer-events: none; }
@@ -504,16 +509,16 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 /* クリップ名の帯：ドラッグで並べ替え */
 .pc-head {
-  position: absolute; left: 0; right: 0; top: 0; height: 18px; background: #262b36; border-radius: 4px 4px 0 0; overflow: hidden;
+  position: absolute; left: 0; right: 0; top: 0; height: 14px; background: #262b36; border-radius: 4px 4px 0 0; overflow: hidden;
   cursor: grab; border-bottom: 1px solid #000;
 }
 .pc-head:hover { background: #30364a; }
 .pclip.dragging .pc-head { cursor: grabbing; }
 .pc-head .label {
-  position: absolute; left: 4px; top: 1px; right: 4px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: absolute; left: 4px; top: 0; right: 4px; font-size: 10px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   text-shadow: 0 1px 2px #000; pointer-events: none;
 }
-.pc-body { position: absolute; left: 0; right: 0; top: 19px; bottom: 0; border-radius: 0 0 4px 4px; overflow: hidden; }
+.pc-body { position: absolute; left: 0; right: 0; top: 15px; bottom: 0; border-radius: 0 0 4px 4px; overflow: hidden; }
 /* マウスを乗せると出るボタン：クリップリストと同じ大きさで、クリップの中央に出す
    （クリップが狭いときははみ出して表示。タイムラインの端では内側へずらす：placeTlActs） */
 .pc-acts {
@@ -533,7 +538,7 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 .drop-mark { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -2px; background: var(--accent); border-radius: 2px; z-index: 8; pointer-events: none; box-shadow: 0 0 6px var(--accent); }
 /* 動きのキー */
 .tfk {
-  position: absolute; bottom: 3px; width: 9px; height: 9px; margin-left: -5px; background: var(--tf); border: 1px solid #000;
+  position: absolute; bottom: 2px; width: 7px; height: 7px; margin-left: -4px; background: var(--tf); border: 1px solid #000;
   transform: rotate(45deg); z-index: 5; cursor: pointer;
 }
 .tfk:hover { background: #a8fff5; }
@@ -543,7 +548,7 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 .piece.slow { background: #23476f; }
 .piece.fast { background: #6b4320; }
 .piece.hold { background: repeating-linear-gradient(45deg, #4b3c8a 0 4px, #33295f 4px 8px); }
-.piece .sp { position: absolute; top: 2px; left: 3px; font-size: 10px; color: #cfd5e2; white-space: nowrap; pointer-events: none; }
+.piece .sp { position: absolute; top: 0; left: 3px; font-size: 10px; line-height: 12px; color: #cfd5e2; white-space: nowrap; pointer-events: none; }
 .piece .grip { position: absolute; right: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 3; }
 .piece .grip:hover, .piece .grip.active { background: #ffffff55; }
 .drag-tip {
@@ -906,7 +911,7 @@ body.mobile #setInBtn { order: 3; }
 body.mobile .mem-btns { order: 4; display: inline-flex; margin-top: 8px; }
 body.mobile #setOutBtn { order: 5; }
 body.mobile #setInBtn, body.mobile #setOutBtn { flex: 1 1 0; max-width: 96px; min-height: 40px; margin-top: 8px; padding: 6px 8px; font-size: 15px; font-weight: 600; }
-body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
+body.mobile #addKeyBtn, body.mobile #splitBtn, body.mobile .kbd-hint { display: none; }
 /* スマホ用の画面では、時間（いま / 全体の長さ）は出さない。フレーム数だけ（1 行。動画がないときも、行の高さは残す） */
 body.mobile .tc-time { display: none; }
 body.mobile .timecode { min-width: 16em; min-height: 1.25em; font-size: clamp(12.5px, 3.8vw, 15px); text-align: center; white-space: nowrap; } /* 幅も決めておく（桁が変わっても、隣のボタンが動かない） */
@@ -976,12 +981,11 @@ body.mobile .piece .grip, body.mobile .tfk, body.mobile .pc-acts, body.mobile .p
 body.mobile .tl-head { font-size: 13px; }
 body.mobile .handle { width: 26px; margin-left: -6px; } /* イン点・アウト点のつまみを、指でつかみやすく */
 /* タイムラインの設定：名前・表示・不透明度だけ */
-body.mobile .lane-heads { flex-basis: 112px; min-width: 0; }
-body.mobile .lh-row input[type=range] { width: 0; }
+body.mobile .lane-heads { flex-basis: 132px; min-width: 0; }
 body.mobile #progTlInfo, body.mobile .src-name { display: none; }
-body.mobile .lh-audio, body.mobile .lh-mask, body.mobile .lh-up, body.mobile .lh-down, body.mobile .lh-label { display: none; }
-body.mobile .lh-btn { height: 26px; min-width: 34px; font-size: 13px; }
-body.mobile .lh-op { width: 34px; }
+body.mobile .lh-audio, body.mobile .lh-mask, body.mobile .lh-up, body.mobile .lh-down { display: none; }
+body.mobile .lh-btn { height: 26px; min-width: 30px; font-size: 13px; }
+body.mobile .lh-opn { width: 38px; height: 26px; font-size: 16px; padding: 0 2px; } /* 16px：iPhone で、押したときに画面が拡大されないように */
 
 /* 詳細設定（右のパネル）は、開いたときだけ */
 body.mobile .mobile-more { display: block; grid-area: more; padding: 4px 12px 16px; }

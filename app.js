@@ -2348,8 +2348,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 21:40:40'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210j'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 22:21:35'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -3094,6 +3094,12 @@
     if (!src) return;
     commit();
     toast(`${src.name}：複製しました（すぐ後ろに追加）`, anchor);
+    const c = cloneClip(src);
+    clips.splice(clips.indexOf(src) + 1, 0, c);
+    refreshAll();
+  }
+  // 同じ動画ファイルを、もう 1 つのクリップとして開く（編集内容も写す）。複製と、クリップを切るときに使う
+  function cloneClip(src, onLoad) {
     const c = createClip(src.file, src.seq);
     c.track = src.track;
     Object.assign(c, {
@@ -3103,14 +3109,124 @@
       frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key },
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
+    if (src.handle) c.handle = src.handle;
     c.video.addEventListener('loadedmetadata', () => {
       c.duration = c.video.duration; c.width = c.video.videoWidth; c.height = c.video.videoHeight; c.ready = true;
+      if (onLoad) onLoad(c);
       refreshAll();
     }, { once: true });
     if (audioCtx) attachAudio(c);
     updateClipGain(c);
-    clips.splice(clips.indexOf(src) + 1, 0, c);
-    refreshAll();
+    return c;
+  }
+
+  // ====================================================================
+  // クリップを切る（分割）
+  // ====================================================================
+  /*
+   * コンポジションの現在位置で、クリップを 2 つに分ける。
+   *   切れ目は、現在位置のフレームの頭（前のクリップ＝ひとつ前のフレームまで、後ろのクリップ＝いま映っているフレームから）。
+   *   後ろのクリップは、同じ動画ファイルをもう 1 つ開いたもの（複製と同じ）。
+   * 切っても、タイムラインの長さと、映る絵は変えない：
+   *   ・元の動画の側の切れ目は、フレームの区切りに置く（イン点・アウト点と同じ決まり）
+   *   ・伸縮している区間で、分けた長さがフレーム数に合わないときは、伸縮率をわずかに直して合わせる
+   *   ・静止（フリーズ）の途中・前後は、同じ絵のまま分ける形がないので、切らない
+   * splitPlan は、切れるかどうかと切り方を返すだけ（何も変えない）。
+   */
+  function splitPlan(tr, T) {
+    buildPieces();
+    const fps = settings.fps, k = Math.round(T * fps);
+    const at = (f) => tr.pieces.find((p) => f >= p.f0 && f < p.f0 + p.frames);
+    const q = at(k);
+    if (!q) return { err: 'none' };
+    const c = q.clip;
+    if (c.gap || c.still) return { err: 'still', clip: c };
+    const first = tr.pieces.find((p) => p.clip === c);
+    if (k <= first.f0) return { err: 'edge', clip: c };
+    const prev = at(k - 1);
+    if (prev.type !== 'play') return { err: 'hold', clip: c };
+    const plan = { clip: c, k, tLocal: (k - first.f0) / fps, holdStart: 0 };
+    if (q === prev) {
+      // 再生している区間の途中：いま映っているフレームの頭で切る
+      const b = srcBounds(c);
+      let j = srcFrameAt(c, srcTimeInPiece(q, k / fps));
+      if (b[j] <= q.srcStart + EPS) j++; // 引き伸ばしていて、まだ区間の最初のフレームが映っているとき：前のクリップに 1 フレームは残す
+      const s = b[j];
+      if (!(s > q.srcStart + EPS && s < q.srcEnd - EPS)) return { err: 'thin', clip: c };
+      const kL = k - q.f0, kR = q.frames - kL;
+      const fit = (len, n) => (playFrames(c, len / q.nominal) === n ? q.nominal : clamp(len / (n / fps), MIN_SPEED, MAX_SPEED));
+      Object.assign(plan, { s, seg: q.seg, speedL: fit(s - q.srcStart, kL), speedR: fit(q.srcEnd - s, kR) });
+    } else if (q.type === 'play') {
+      Object.assign(plan, { s: q.srcStart, speedR: q.nominal }); // キーの位置（区間の境目）
+    } else if (q.key) {
+      Object.assign(plan, { s: q.key.t, speedR: q.key.speed, holdStart: q.key.hold }); // キーの静止の直前：静止は、後ろのクリップの頭の静止になる
+    } else return { err: 'hold', clip: c };
+    return plan;
+  }
+  const SPLIT_ERR = {
+    none: '現在位置（白い線）に、このトラックのクリップがありません',
+    edge: 'クリップの先頭です。切りたい位置へ移動してから押してください',
+    hold: '静止（フリーズ）しているところでは切れません。動いているところで切ってください',
+    thin: 'ここでは切れません（元の動画の 1 フレームを、引き伸ばしているところです）',
+    still: '静止画・空白は切れません（長さは、右端をドラッグして変えられます）',
+    other: '現在位置（白い線）を、このクリップの上へ移動してから押してください',
+  };
+  // only：このクリップだけを対象にする（タイムライン・クリップ一覧のボタンから）。省くと、編集中のトラックで、現在位置にあるクリップ
+  function cmdSplit(only, anchor) {
+    if (blockedWhileRec()) return null;
+    stop();
+    buildPieces();
+    const fps = settings.fps;
+    const tr = only ? trackOf(only) : activeTrack();
+    let T = state.progT;
+    if (state.mode === 'source') {
+      // ソース表示：いま映っているフレームの頭を、コンポジションの位置に直す
+      const c = only || selectedClip();
+      if (!c || !c.ready) { toast('切るクリップがありません', anchor); return null; }
+      const s = srcBounds(c)[srcFrameAt(c, vTime(c.video))];
+      const p = tr.pieces.find((x) => x.clip === c && x.type === 'play' && s >= x.srcStart - EPS && s < x.srcEnd - EPS);
+      if (!p) { toast('イン点〜アウト点の間で、切りたい位置へ移動してから押してください', anchor); return null; }
+      T = (p.f0 + Math.ceil(((s - p.srcStart) / p.speed) * fps - 1e-6)) / fps;
+    }
+    const plan = splitPlan(tr, T);
+    if (!plan.err && only && plan.clip !== only) plan.err = 'other';
+    if (plan.err) { toast(SPLIT_ERR[plan.err], anchor); return null; }
+    const c = plan.clip, s = plan.s, tL = plan.tLocal;
+    commit();
+    if (tr.id !== activeTid) setActiveTrack(tr.id, false);
+    const keys = c.keys.slice();
+    const tfBefore = c.tfKeys.length ? tfAt(c, tL) : null;
+    const r = cloneClip(c, () => { if (state.mode === 'program') seekProgram(state.progT); });
+    // 読み込みを待たずに、タイムラインへ入れる（長さ・大きさは、同じファイルなので分かっている）
+    Object.assign(r, { duration: c.duration, width: c.width, height: c.height, ready: true });
+    // 後ろのクリップ：切れ目から、元のアウト点まで
+    Object.assign(r, {
+      in: s, out: c.out, holdStart: plan.holdStart, holdEnd: c.holdEnd, startSpeed: plan.speedR,
+      keys: keys.filter((x) => x.t > s + EPS).map((x) => ({ ...x, id: uid() })),
+    });
+    // 前のクリップ：元のイン点から、切れ目まで
+    if (plan.seg) setSegSpeed(c, plan.seg, plan.speedL);
+    c.keys = keys.filter((x) => x.t < s - EPS);
+    c.out = s; c.holdEnd = 0;
+    // スライド（位置・スケール・回転）のキー：切れ目の値を、両方のクリップに持たせる（切れ目をまたぐ動きを保つ）
+    if (tfBefore) {
+      const eps = 0.5 / fps, all = c.tfKeys;
+      const cut = (t) => ({ id: uid(), t, ...tfBefore, ease: false });
+      c.tfKeys = all.filter((x) => x.t < tL - eps);
+      if (all.some((x) => x.t >= tL - eps)) c.tfKeys.push(cut(tL));
+      r.tfKeys = all.filter((x) => x.t > tL + eps).map((x) => ({ ...x, id: uid(), t: x.t - tL }));
+      const on = all.find((x) => Math.abs(x.t - tL) <= eps);
+      r.tfKeys.unshift(on ? { ...on, id: uid(), t: 0 } : cut(0));
+    }
+    const list = tr.clips;
+    list.splice(list.indexOf(c) + 1, 0, r);
+    state.selectedId = r.id; state.selectedKeyId = null; state.selectedSeg = 0;
+    // 伸縮している区間で、切れ目がフレームの数に合わなかったとき：合わせるために伸縮率を直したことを知らせる
+    const fixed = plan.seg && (Math.abs(plan.speedL - plan.seg.speed) > 1e-9 || Math.abs(plan.speedR - plan.seg.speed) > 1e-9);
+    toast(`${c.name}：${plan.k + 1} フレーム目の頭で切りました（Ctrl+Z で戻せます）` + (fixed ? `\n切れ目に合わせて、伸縮率を ${fmtStretch(plan.speedL)}・${fmtStretch(plan.speedR)} に直しました` : ''), anchor, fixed ? 4000 : 1800);
+    if (state.mode === 'source') { activeVideo = r.video; pauseAllExcept(r.video); requestSeek(r.video, s); refreshAll(); }
+    else { refreshAll(); seekProgram(plan.k / fps); }
+    return r;
   }
 
   // ====================================================================
@@ -3246,6 +3362,7 @@
       item('⇅', '上下反転', c.flipV ? 'オン' : 'オフ', () => { toggleFlip(c, 'flipV'); renderClipMenu(); }, { on: c.flipV }),
       el('div', { class: 'cm-sep' }),
       item('⧉', '複製（コピー）', '', () => { closeClipMenu(); duplicateClip(id); }),
+      item('✂', '現在位置で切る', '', () => { closeClipMenu(); cmdSplit(clipById.get(id)); }),
       item('✕', '削除', '', () => { closeClipMenu(); removeClip(id); }, { danger: true }),
     );
   }
@@ -4159,6 +4276,7 @@
         B('左へ', '←', (b) => moveClip(c.id, ci - 1, b), { disabled: ci <= 0 }),
         B('右へ', '→', (b) => moveClip(c.id, ci + 2, b), { disabled: ci >= last }),
         B('複製', '⧉', (b) => duplicateClip(c.id, b)),
+        B('現在位置（白い線）で切る：このクリップを 2 つに分けます (b)', '✂', (b) => cmdSplit(c, b), { cls: 'pc-split' }),
         B('削除', '✕', (b) => removeClip(c.id, b)),
         B(c.flipH ? '左右反転を戻す' : '左右反転', '⇋', (b) => toggleFlip(c, 'flipH', b), { cls: c.flipH ? 'on' : '' }),
         B(c.flipV ? '上下反転を戻す' : '上下反転', '⇅', (b) => toggleFlip(c, 'flipV', b), { cls: c.flipV ? 'on' : '' }),
@@ -4250,16 +4368,23 @@
         b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
         return b;
       };
-      const op = el('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round(tr.opacity * 100), title: '不透明度' });
-      const opLabel = el('span', { class: 'lh-op' }, `${Math.round(tr.opacity * 100)}%`);
+      // 不透明度：数値（%）で入れる。打っている間もプレビューに反映し、元に戻す 1 回ぶんにまとめる
+      const op = el('input', { type: 'number', class: 'lh-opn', min: 0, max: 100, step: 1, inputmode: 'numeric', value: Math.round(tr.opacity * 100), title: `トラック ${id} の不透明度（0〜100 %。↑↓ キーでも変えられます）`, 'aria-label': `トラック ${id} の不透明度（%）` });
       let opCommitted = false;
       op.addEventListener('input', () => {
         if (liveRec()) { op.value = Math.round(tr.opacity * 100); return; }
+        if (op.value === '' || !isFinite(+op.value)) return; // 打っている途中（空）は、まだ変えない
+        const n = clamp(Math.round(+op.value), 0, 100);
+        if (Math.round(tr.opacity * 100) === n) return;
         if (!opCommitted) { commit(); opCommitted = true; }
-        tr.opacity = +op.value / 100;
-        opLabel.textContent = `${op.value}%`;
+        tr.opacity = n / 100;
       });
-      op.addEventListener('change', () => { opCommitted = false; });
+      // 入力を終えたら（Enter・ほかの場所を押す）、範囲に収めた値を書き直す
+      op.addEventListener('change', () => { opCommitted = false; op.value = Math.round(tr.opacity * 100); });
+      op.addEventListener('blur', () => { opCommitted = false; op.value = Math.round(tr.opacity * 100); });
+      op.addEventListener('focus', () => op.select());
+      op.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') op.blur(); });
+      op.addEventListener('click', (e) => e.stopPropagation());
       const hasMask = tr.mask.pts.length >= 3;
       const maskDrawing = !hasMask && maskTool.on && id === activeTid; // まだ範囲がなく、このトラックのマスクを描いているところ
       box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off') },
@@ -4274,8 +4399,8 @@
             commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
           }),
           btn('lh-up', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
-          btn('lh-down', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0)),
-        el('div', { class: 'lh-row' }, el('span', { class: 'lh-label' }, '不透明度'), op, opLabel),
+          btn('lh-down', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0),
+          el('label', { class: 'lh-op', title: '不透明度' }, op, el('span', { class: 'lh-pct', 'aria-hidden': 'true' }, '%'))),
       ));
     });
   }
@@ -6311,6 +6436,7 @@
   onTap($('#setInBtn'), cmdSetIn);
   onTap($('#setOutBtn'), cmdSetOut);
   onTap($('#addKeyBtn'), cmdKey);
+  onTap($('#splitBtn'), () => cmdSplit());
   $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)';
 
   // ガイド設定
@@ -7020,7 +7146,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -7037,7 +7163,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
     if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'Escape'].includes(k)) {
-      if (['i', 'o', 'k', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
+      if (['i', 'o', 'k', 'b', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
     if (k !== 'ArrowLeft' && k !== 'ArrowRight') setStepHold(0);
@@ -7064,6 +7190,7 @@
       case 'i': e.preventDefault(); cmdSetIn(); break;
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdKey(); break;
+      case 'b': e.preventDefault(); if (!e.repeat) cmdSplit(); break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
@@ -7117,7 +7244,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

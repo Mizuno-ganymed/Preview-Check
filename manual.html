@@ -166,7 +166,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210i の画面で説明しています</span>
+    <span class="ver">版 1210j の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -440,8 +440,26 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>長さを変える</b>：クリップの右端を左右にドラッグします（伸ばすとスロー、縮めると早送り）。</li>
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
-    <li>クリップにマウスを乗せると、クリップ一覧と同じ操作ボタンが出ます。</li>
+    <li>クリップにマウスを乗せると、クリップ一覧と同じ操作ボタンと、<span class="ui">✂</span>（切る）が出ます。</li>
   </ul>
+
+  <h3 id="split">クリップを切る（2 つに分ける）</h3>
+  <p>クリップを、途中で 2 つに分けられます。分けたあとは、それぞれを別々に動かす・消す・伸び縮みさせる・ほかのタイムラインへ移す、といったことができます。</p>
+  <ol>
+    <li><p>切りたいフレームへ、再生位置（白い線）を動かします。</p></li>
+    <li><p>再生ボタンの段の右にある <span class="ui">✂ 切る</span>（または <kbd>b</kbd>）を押します。編集中のタイムライン（左の欄で黄色くなっている A / B / C）の、白い線が載っているクリップが切れます。</p></li>
+  </ol>
+  <ul>
+    <li><b>切れ目の位置</b>：いま映っているフレームの頭です。前のクリップは 1 つ前のフレームまで、後ろのクリップは、いま映っているフレームからになります。</li>
+    <li><b>特定のクリップを切る</b>：コンポジションタイムラインで、そのクリップにマウスを乗せて <span class="ui">✂</span> を押します（ほかのタイムラインのクリップでもかまいません）。クリップ一覧でクリップを右クリック（スマホ・タブレットでは長押し）して出るメニューの <span class="ui">現在位置で切る</span> でも同じです。</li>
+    <li><b>切っても、見た目は変わりません</b>：タイムラインの長さも、各フレームに映る絵も、そのままです。頭の静止は前のクリップに、お尻の静止は後ろのクリップに残ります。スライドの動きも、切れ目をまたいで続きます。</li>
+    <li><b>元に戻す</b>：<kbd>Ctrl</kbd>+<kbd>z</kbd> で、1 つのクリップに戻ります。</li>
+    <li><b>ソース表示でも切れます</b>：選んでいるクリップが、いま映っているフレームの頭で切れます。</li>
+  </ul>
+  <div class="note">
+    <p><b>切れないところ</b>：クリップの先頭、静止（斜線の部分）の途中とその前後、静止画（参考画）と空白は切れません。押すと、理由が出ます。</p>
+    <p><b>伸び縮みさせたクリップ</b>：切れ目が元の動画のフレームの途中に当たるときは、切れ目とタイムラインの長さを保つために、前後のクリップの伸縮率がわずかに変わります（変わったときは、数値をお知らせに出します）。このとき、切れ目以外のフレームで、映る絵が元の動画の 1 フレームぶん前後することがあります。</p>
+  </div>
 
   <div class="note">
     <p><b>フレームの数えかた</b>：長さや静止は、完成動画のフレーム数（整数）で扱います。完成動画のフレームレート（24 / 30 / 60 fps）は、<span class="ui">⚙ 環境設定</span> の <span class="ui">コンポジション設定</span> タブで選びます。素材と同じフレームレートにしておくと、1 フレームずつそろいます（違うと、同じ絵が 2 回出たり、飛んだりすることがあります）。</p>
@@ -463,7 +481,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h3>タイムラインごとの設定</h3>
   <div class="split">
     <figure>
-      <img src="manual-img/lanehead.webp" width="235" height="202" alt="コンポジションタイムラインの左の欄。C・B・A それぞれに、名前、目、音符、マスク、上下の三角のボタンと不透明度のつまみがある">
+      <img src="manual-img/lanehead.webp" width="235" height="202" alt="コンポジションタイムラインの左の欄。C・B・A それぞれに、名前、目、音符、マスク、上下の三角のボタンと、不透明度の数字の欄が、横 1 列に並んでいる">
       <figcaption>コンポジションタイムラインの左の欄</figcaption>
     </figure>
     <div class="split-text">
@@ -473,7 +491,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <tr><td>♪</td><td>このタイムラインの音声 on / off。</td></tr>
         <tr><td>マスク</td><td>手描きのマスクを使う／使わない（下で説明します）。まだ描いていないときは、押すとマスクを描く道具がオンになり、もう一度押すとオフに戻ります。</td></tr>
         <tr><td>▲ ▼</td><td>重ね順を上へ／下へ。上に並んでいるものほど、手前に重なります。</td></tr>
-        <tr><td>不透明度</td><td>0〜100%。50% にすると、下の絵が半分透けて見えます。</td></tr>
+        <tr><td>数字（%）</td><td>不透明度です。0〜100 の数字を入れます（50 にすると、下の絵が半分透けて見えます）。欄を押して数字を打つと、打っている間にも絵に反映されます。<kbd>↑</kbd> <kbd>↓</kbd> で 1 ずつ変えられます。<kbd>Enter</kbd> か、ほかの場所を押すと、入力を終えます。</td></tr>
       </table></div>
     </div>
   </div>
@@ -768,8 +786,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><span class="ui">ソース / コンポ</span>（コンポジション）の切り替え</li>
         <li><span class="ui">In</span>・<span class="ui">Out</span>（いまのフレームをイン点・アウト点に）</li>
         <li><span class="ui">記憶</span>・<span class="ui">記憶を表示</span></li>
-        <li>タイムライン A / B / C の切り替え、表示・非表示（目のボタン）と不透明度</li>
-        <li>クリップの並べ替え（← →）と削除。クリップを長押しすると、音声・反転・複製・削除のメニューが出ます</li>
+        <li>タイムライン A / B / C の切り替え、表示・非表示（目のボタン）と不透明度（数字で入れます）</li>
+        <li>クリップの並べ替え（← →）と削除。クリップを長押しすると、音声・反転・複製・現在位置で切る・削除のメニューが出ます</li>
         <li>コンポジションタイムラインのクリップを長押し（0.5 秒）して、そのまま指を動かすと、順番と、タイムライン A / B / C を変えられます（長押しせずになぞると、再生位置が動きます）</li>
         <li><span class="ui">録画</span>・<span class="ui">レンダリング</span>（<span class="ui">ソース / コンポ</span> と同じ段に、いつも出ます。ソース表示のときに押しても、コンポジション（つないだ全体）を録画・レンダリングします。録画は、自動でコンポジション表示に切り替わります。録画中の進み具合と <span class="ui">中止</span> は、上のバーに出ます）</li>
       </ul>
@@ -802,6 +820,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>いまの位置をイン点／アウト点に</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選んでいるクリップを縮める／伸ばす（伸縮率）</td></tr>
     <tr><td><kbd>k</kbd></td><td>いまの位置に、スライドのキーを打つ</td></tr>
+    <tr><td><kbd>b</kbd></td><td>いまの位置で、クリップを 2 つに切る</td></tr>
     <tr><td><kbd>t</kbd></td><td>スライドのオン／オフ</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd></td><td>やり直し（<kbd>Ctrl</kbd>+<kbd>y</kbd> でも）</td></tr>
@@ -886,7 +905,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210i）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210j）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
