@@ -44,7 +44,7 @@ h1{font-size:20px;line-height:1.1;margin:0;font-weight:700}
 .hint{margin:0;color:var(--mute);font-size:12.5px}
 aside{background:var(--panel);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;max-height:calc(100vh - 70px);position:sticky;top:8px}
 .tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
-.tabs button{flex:1;border:0;background:none;font:inherit;font-size:14px;color:var(--mute);min-height:44px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button{flex:1 1 auto;border:0;background:none;font:inherit;font-size:13.5px;white-space:nowrap;padding:0 4px;color:var(--mute);min-height:44px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--red)}
 .pane{padding:12px 14px;overflow:auto;flex:1;min-height:0}
 .pane[hidden]{display:none}
@@ -77,6 +77,7 @@ textarea{font:inherit;font-size:15px;width:100%;border:1px solid var(--line);bor
 .note{margin:6px 0;color:var(--mute);font-size:13px}
 .warn{margin:6px 0;padding:8px 10px;border:1px solid var(--red);border-radius:5px;font-size:13px}
 .status{font-size:13px;color:var(--mute);margin:8px 0 0;white-space:pre-line}
+.status[data-kind=err]{color:var(--red)}
 .status.err{color:var(--red)}
 .prog{height:6px;background:var(--soft);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
 .prog>div{height:100%;width:0;background:var(--red);transition:width .2s}
@@ -87,6 +88,23 @@ input[type=file]{display:none}
 /* 一覧 */
 .list-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:none}
 .find{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;flex:none}
+/* AI（Claude）で校正・翻訳 */
+.ai-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:none}
+.ai-bar .note{margin:0}
+.ai-bar .note.err{color:var(--red)}
+.ai-panel{flex:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px 8px;background:var(--panel);max-height:46vh;overflow:auto}
+.ai-panel textarea{font-size:14px}
+.ai-review{flex:none;border:1px solid var(--red);border-radius:6px;padding:6px 8px;background:var(--panel);max-height:30vh;display:flex;flex-direction:column;gap:6px}
+.ai-review-head{display:flex;align-items:center;gap:6px;font-size:13.5px;flex:none}
+.ai-review ol{list-style:none;margin:0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:4px;min-height:0}
+.ai-review li{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:start;border-top:1px solid var(--line);padding-top:4px;font-size:13.5px;line-height:1.4}
+.ai-review li .cue-no{grid-row:span 2;padding-top:2px}
+.ai-review .was{color:var(--mute);text-decoration:line-through;white-space:pre-wrap;grid-column:2}
+.ai-review .now{white-space:pre-wrap;grid-column:2}
+.ai-review .why{color:var(--mute);font-size:12px}
+.ai-review li .btn{grid-column:3;grid-row:1 / span 2;align-self:center}
+.ai-review li.off .now{color:var(--mute);text-decoration:line-through}
+.ai-review li.off .was{color:var(--ink);text-decoration:none}
 .cues{list-style:none;margin:0;padding:0 2px 0 0;overflow:auto;flex:1;min-height:120px;display:flex;flex-direction:column;gap:6px}
 .cue{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel)}
 .cue.now{border-color:var(--ink)}
@@ -169,7 +187,8 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
       <button role="tab" data-tab="make" aria-selected="true">1 作成</button>
       <button role="tab" data-tab="edit" aria-selected="false">2 編集 <span id="cueCount"></span></button>
       <button role="tab" data-tab="style" aria-selected="false">3 見た目</button>
-      <button role="tab" data-tab="export" aria-selected="false">4 書き出し</button>
+      <button role="tab" data-tab="tts" aria-selected="false">4 読み上げ</button>
+      <button role="tab" data-tab="export" aria-selected="false">5 書き出し</button>
     </div>
 
     <!-- 1 作成 -->
@@ -194,6 +213,8 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
         <div class="field"><span>API の URL</span><input type="url" id="httpUrl" placeholder="https://api.openai.com/v1/audio/transcriptions"></div>
         <div class="field"><span>API キー（このブラウザにだけ保存）</span><input type="password" id="httpKey" autocomplete="off"></div>
         <div class="field"><span>モデル名</span><input type="text" id="httpModel" placeholder="whisper-1"></div>
+        <label class="chk"><input type="checkbox" id="httpSkip"> 無音の所を飛ばして送る（料金も減ります）</label>
+        <p class="note">声のない所（2 秒以上）は送らずに詰めて送り、返ってきた時刻を元の動画の時刻に戻します。無音の所で AI が作ってしまう文（作り話）や、同じ文のくり返しも取り除きます。</p>
         <p class="warn">音声（16kHz モノラル WAV、10 分ごと）を、この API に送ります。社外秘の素材では使わないでください。</p>
         <label class="chk"><input type="checkbox" id="httpConsent"> 音声を外部に送ることを了解しました</label>
       </div>
@@ -240,6 +261,42 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
         <button class="btn small" id="addCue" title="いまの位置に字幕を追加（N）" disabled>＋ 追加</button>
       </div>
       <div id="listMode" style="display:contents">
+      <div class="ai-bar">
+        <button class="btn small" id="aiFix" title="誤字・変換ミス・聞き間違いなどを、AI（Claude）に直してもらいます" disabled>✨ AI で校正</button>
+        <button class="btn small" id="aiTr" title="字幕を、AI（Claude）にほかの言語へ訳してもらいます" disabled>🌐 AI で翻訳</button>
+        <button class="ic" id="aiSetBtn" title="AI（Claude）の設定" aria-expanded="false" aria-controls="aiPanel">⚙</button>
+        <button class="btn small" id="aiCancel" hidden>中止</button>
+        <span class="note" id="aiStatus" role="status"></span>
+      </div>
+      <div class="prog" id="aiProg" hidden style="margin-top:0;flex:none"><div></div></div>
+      <div class="ai-panel" id="aiPanel" hidden>
+        <div class="field"><span>Claude の API キー（このブラウザにだけ保存）</span><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…"></div>
+        <div class="row two"><label for="aiModel">モデル</label>
+          <select id="aiModel">
+            <option value="claude-opus-5-5">Claude Opus 5.5（いちばん賢い）</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5（速さと賢さの中間）</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5（速い・安い）</option>
+          </select></div>
+        <div class="row two"><label for="aiFixMode">校正のしかた</label>
+          <select id="aiFixMode">
+            <option value="typo">誤字・変換ミスだけ直す</option>
+            <option value="smooth">言い回しも読みやすく整える</option>
+          </select></div>
+        <div class="row two"><label for="aiLang">翻訳先</label><select id="aiLang"></select></div>
+        <div class="row two"><label for="aiTrMode">翻訳の入れ方</label>
+          <select id="aiTrMode">
+            <option value="replace">訳で置き換える</option>
+            <option value="below">元の文の下に訳を足す（2 段）</option>
+          </select></div>
+        <div class="field"><span>ヒント（人名・商品名・用語・動画の内容など。なくても構いません）</span><textarea id="aiHint" rows="2" placeholder="例：料理の動画。話しているのは田中さん。商品名は「もちもち粉」"></textarea></div>
+        <p class="warn">字幕の文とヒントを Anthropic（Claude）に送ります（映像・音声は送りません）。社外秘の素材では使わないでください。</p>
+        <label class="chk"><input type="checkbox" id="aiConsent"> 字幕の文を外部に送ることを了解しました</label>
+        <p class="note">API キーは Claude の開発者向けサイト（platform.claude.com）で作れます。使った分だけ料金がかかります。AI が断ったときは、自動で別のモデルに頼み直します（Haiku を除く）。</p>
+      </div>
+      <div class="ai-review" id="aiReview" hidden>
+        <div class="ai-review-head"><b id="aiRevTitle"></b><span class="spacer"></span><button class="btn small" id="aiUndoAll" title="この AI の変更を、すべて元の文に戻します">すべて戻す</button><button class="ic" id="aiRevClose" title="閉じる">✕</button></div>
+        <ol id="aiRevList"></ol>
+      </div>
         <div class="find">
           <input type="search" id="findText" placeholder="検索" aria-label="検索する言葉">
           <input type="text" id="replText" placeholder="置き換え" aria-label="置き換える言葉">
@@ -308,7 +365,55 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
       <p class="note">大きさ・距離は画面の高さに対する割合なので、書き出す動画でも同じ見た目になります。字幕ごとに「上に出す」も選べます（一覧で字幕を選ぶ）。</p>
     </div>
 
-    <!-- 4 書き出し -->
+    <!-- 4 読み上げ -->
+    <div class="pane" data-pane="tts" hidden>
+      <h2>字幕を AI の声で読み上げる</h2>
+      <div class="row two"><label for="ttsEngine">方法</label>
+        <select id="ttsEngine">
+          <option value="voicevox">VOICEVOX（このパソコンのアプリ・無料）</option>
+          <option value="http">外部の API（OpenAI 互換）</option>
+        </select></div>
+      <div id="vvOpts">
+        <div class="field"><span>VOICEVOX の URL</span><input type="url" id="vvUrl" placeholder="http://127.0.0.1:50021"></div>
+        <div class="btns"><button class="btn small" id="vvConnect">接続して声の一覧を読む</button></div>
+        <div class="row two"><label for="vvSpeaker">声</label><select id="vvSpeaker"><option value="">（先に接続してください）</option></select></div>
+        <div class="row"><label for="vvPitch">声の高さ</label><input type="range" id="vvPitch" min="-0.15" max="0.15" step="0.01"><output id="vvPitchOut"></output></div>
+        <div class="row"><label for="vvInton">抑揚</label><input type="range" id="vvInton" min="0" max="2" step="0.05"><output id="vvIntonOut"></output></div>
+        <p class="note" id="vvNote">VOICEVOX（無料の読み上げソフト）を、このパソコンで起動しておきます。字幕の文はこのパソコンの中だけで処理し、外には送りません。</p>
+      </div>
+      <div id="ttsHttpOpts" hidden>
+        <div class="field"><span>API の URL</span><input type="url" id="ttsUrl" placeholder="https://api.openai.com/v1/audio/speech"></div>
+        <div class="field"><span>API キー（このブラウザにだけ保存）</span><input type="password" id="ttsKey" autocomplete="off"></div>
+        <div class="row two"><label for="ttsModel">モデル名</label><input type="text" id="ttsModel" placeholder="gpt-4o-mini-tts"></div>
+        <div class="row two"><label for="ttsVoice">声の名前</label><input type="text" id="ttsVoice" placeholder="alloy" list="ttsVoices"></div>
+        <datalist id="ttsVoices"><option value="alloy"><option value="ash"><option value="coral"><option value="echo"><option value="fable"><option value="nova"><option value="onyx"><option value="sage"><option value="shimmer"></datalist>
+        <p class="note">OpenAI の場合、「速さ」は tts-1 / tts-1-hd で効きます（gpt-4o-mini-tts では効かないことがあります）。</p>
+        <p class="warn">字幕の文を、この API に送ります。社外秘の素材では使わないでください。</p>
+        <label class="chk"><input type="checkbox" id="ttsConsent"> 字幕の文を外部に送ることを了解しました</label>
+      </div>
+      <div class="row"><label for="ttsSpeed">読む速さ</label><input type="range" id="ttsSpeed" min="0.5" max="2" step="0.05"><output id="ttsSpeedOut"></output></div>
+      <label class="chk"><input type="checkbox" id="ttsFit"> 字幕の時間に収まらないときは速く読む（最大 1.6 倍）</label>
+      <div class="btns" style="margin-top:10px">
+        <button class="btn main full" id="ttsRun" disabled>🔊 読み上げの声を作る</button>
+        <button class="btn full" id="ttsCancel" hidden>中止</button>
+      </div>
+      <div class="prog" id="ttsProg" hidden><div></div></div>
+      <p class="status" id="ttsStatus"></p>
+      <div class="btns">
+        <button class="btn" id="ttsTry" disabled title="一覧やタイムラインで選んだ字幕の声を作り、その字幕を再生します">▶ 選んだ字幕を試聴</button>
+        <button class="btn" id="ttsClear" disabled title="作った読み上げの声を、すべて消します（字幕は消えません）">読み上げを消す</button>
+      </div>
+      <h2>聞き方</h2>
+      <label class="chk"><input type="checkbox" id="ttsPreview"> 再生するときに読み上げも流す</label>
+      <div class="row"><label for="ttsGain">声の大きさ</label><input type="range" id="ttsGain" min="0" max="200" step="5"><output id="ttsGainOut"></output></div>
+      <div class="row"><label for="ttsDuck">読み上げ中の元の音</label><input type="range" id="ttsDuck" min="0" max="100" step="5"><output id="ttsDuckOut"></output></div>
+      <p class="note">タイムラインの字幕の帯の下に、声の長さを線で出します（赤は字幕の時間からはみ出している所）。字幕の文や声を変えたら、もう一度「読み上げの声を作る」を押してください（変わった所だけ作り直します）。</p>
+      <h2>保存</h2>
+      <div class="btns"><button class="btn full" id="ttsWav" disabled>⬇ 読み上げの音声だけを保存（WAV）</button></div>
+      <p class="note">字幕入りの動画に声を入れるときは、「5 書き出し」の「読み上げの声を入れる」にチェックを入れます。</p>
+    </div>
+
+    <!-- 5 書き出し -->
     <div class="pane" data-pane="export" hidden>
       <h2>字幕入りの動画（焼き付け）</h2>
       <div class="row two"><label for="exBitrate">画質</label>
@@ -318,6 +423,8 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
           <option value="16000000">最高（16 Mbps）</option>
         </select></div>
       <div class="row two"><label for="exFps">フレームの速さ</label><select id="exFps"></select></div>
+      <label class="chk"><input type="checkbox" id="exTts"> 読み上げの声を入れる</label>
+      <p class="note" id="exTtsNote"></p>
       <p class="note">押すと保存先を聞いてから書き出しを始め、終わったらそのまま保存します。</p>
       <div class="btns" style="margin-top:8px">
         <button class="btn main full" id="exVideo" disabled>⬇ 字幕入りの動画を書き出して保存（MP4）</button>
@@ -415,6 +522,7 @@ function changed(list) {
   if (list) renderList();
   else markBad();
   $('cueCount').textContent = S.cues.length ? `（${S.cues.length}）` : '';
+  ttsSummary();
   drawTl();
   drawSubs();
   scheduleSave();
@@ -601,6 +709,7 @@ async function openFile(file, from) {
   if (S.busy) { toast('処理中です。終わってから開いてください'); return; }
   video.pause();
   dropScrub();
+  ttsReset();
   seekTarget = seekIssued = null;
   if (S.url) URL.revokeObjectURL(S.url);
   S.file = file;
@@ -893,6 +1002,7 @@ function drawTime() {
 function tick() {
   raf = 0;
   if (stopAt != null && video.currentTime >= stopAt) { video.pause(); video.currentTime = stopAt; stopAt = null; }
+  ttsDuckTick();
   onTime();
   if (!video.paused) raf = requestAnimationFrame(tick);
 }
@@ -939,7 +1049,11 @@ function seek(t, keepView) {
 function stepFrames(n) { if (!S.file) return; video.pause(); const f = Math.round(curT() * S.fps) + n; seek(f / S.fps + 0.0005); }
 function playCue(c) { if (!c) return; seekTarget = seekIssued = null; video.currentTime = c.start + 0.0005; revealTime(c.start); stopAt = c.end; play(); }
 video.addEventListener('play', () => { $('playBtn').textContent = '❚❚ 停止'; if (!raf) raf = requestAnimationFrame(tick); });
-video.addEventListener('pause', () => { $('playBtn').textContent = '▶ 再生'; onTime(); });
+video.addEventListener('pause', () => { $('playBtn').textContent = '▶ 再生'; ttsStop(); onTime(); });
+video.addEventListener('playing', () => ttsSchedule());
+for (const ev of ['waiting', 'seeking', 'emptied']) video.addEventListener(ev, () => ttsStop());
+video.addEventListener('ratechange', () => { if (!video.paused) ttsSchedule(); });
+video.addEventListener('seeked', () => { if (!video.paused) ttsSchedule(); });
 video.addEventListener('seeked', () => {
   // 届いた絵を 1 回画面に出してから、シーク中に来た新しい位置へ進む（チェックエディタと同じ）
   requestAnimationFrame(() => {
@@ -1044,6 +1158,13 @@ function drawTl() {
     g.lineWidth = sel ? 2 : 1;
     g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     g.lineWidth = 1;
+    // 読み上げの声の長さ（赤：字幕の時間からはみ出している所）
+    const sp = ttsEntry(c);
+    if (sp) {
+      const dw = sp.dur * pps, cw = (c.end - c.start) * pps;
+      g.fillStyle = ink; g.globalAlpha = 0.55; g.fillRect(x + 1, y + h - 4, Math.min(dw, cw) - 2, 3); g.globalAlpha = 1;
+      if (dw > cw) { g.fillStyle = red; g.fillRect(x + cw, y + h - 4, dw - cw, 3); }
+    }
     if (w > 14) {
       g.save(); g.beginPath(); g.rect(x + 3, y, w - 6, h); g.clip();
       g.fillStyle = ink; g.textBaseline = 'middle';
@@ -1601,14 +1722,14 @@ $('revertText').addEventListener('click', () => { $('srtText').value = toSrt(); 
 // 音声認識
 // ====================================================================
 const ASR_KEY = 'checkEditor.subtitle.asr';
-const asrConf = load(ASR_KEY, { engine: 'local', model: 'whisper-small', lang: 'ja', maxChars: 28, punct: 'keep', url: '', key: '', httpModel: '', consent: false });
+const asrConf = load(ASR_KEY, { engine: 'local', model: 'whisper-small', lang: 'ja', maxChars: 28, punct: 'keep', url: '', key: '', httpModel: '', consent: false, skip: true });
 $('engine').value = asrConf.engine; $('model').value = asrConf.model; $('lang').value = asrConf.lang;
 $('maxChars').value = asrConf.maxChars; $('punct').value = asrConf.punct;
-$('httpUrl').value = asrConf.url; $('httpKey').value = asrConf.key; $('httpModel').value = asrConf.httpModel; $('httpConsent').checked = !!asrConf.consent;
+$('httpUrl').value = asrConf.url; $('httpKey').value = asrConf.key; $('httpModel').value = asrConf.httpModel; $('httpConsent').checked = !!asrConf.consent; $('httpSkip').checked = asrConf.skip !== false;
 const maxCharsText = () => { $('maxCharsOut').textContent = +$('maxChars').value ? $('maxChars').value + ' 字' : '区切らない'; };
 maxCharsText();
 function saveAsr() {
-  Object.assign(asrConf, { engine: $('engine').value, model: $('model').value, lang: $('lang').value, maxChars: +$('maxChars').value, punct: $('punct').value, url: $('httpUrl').value.trim(), key: $('httpKey').value.trim(), httpModel: $('httpModel').value.trim(), consent: $('httpConsent').checked });
+  Object.assign(asrConf, { engine: $('engine').value, model: $('model').value, lang: $('lang').value, maxChars: +$('maxChars').value, punct: $('punct').value, url: $('httpUrl').value.trim(), key: $('httpKey').value.trim(), httpModel: $('httpModel').value.trim(), consent: $('httpConsent').checked, skip: $('httpSkip').checked });
   save(ASR_KEY, asrConf);
   $('localOpts').hidden = asrConf.engine !== 'local';
   $('httpOpts').hidden = asrConf.engine !== 'http';
@@ -1681,10 +1802,13 @@ async function runAsr() {
     S.cues = []; S.selId = 0;
     changed(true);
     let device = ''; // 作っている間は「1 作成」のまま（進み具合が見えるように）。できた字幕はタイムラインと一覧に順に出る
-    if (asrConf.engine === 'http') await runHttp(audio);
+    let httpInfo = null;
+    if (asrConf.engine === 'http') httpInfo = await runHttp(audio);
     else device = await runLocal(audio);
     const sec = ((performance.now() - started) / 1000).toFixed(0);
     $('asrStatus').textContent = `${S.cues.length} 件の字幕を作りました（${sec} 秒${device ? '・' + (device === 'webgpu' ? 'GPU' : 'CPU') : ''}）。「2 編集」で直せます。`;
+    if (httpInfo && httpInfo.sent < httpInfo.total - 1) $('asrStatus').textContent += `\n無音を飛ばして、${fmtSec(httpInfo.total, false)} のうち ${fmtSec(httpInfo.sent, false)} だけを送りました。`;
+    if (httpInfo && httpInfo.dropped) $('asrStatus').textContent += `\n無音の所の文・同じ文のくり返し ${httpInfo.dropped} 件を取り除きました。`;
     toast(`字幕を ${S.cues.length} 件作りました`);
   } catch (e) {
     if (e && e.name === 'AbortError') { $('asrStatus').textContent = `中止しました（それまでの ${S.cues.length} 件は残っています）`; }
@@ -1738,25 +1862,97 @@ function wav16(a) {
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, clamp(a[i], -1, 1) * 32767, true);
   return new Blob([buf], { type: 'audio/wav' });
 }
+// ---------- 無音を飛ばす（外部の API 用。ワーカー（subtitle-worker.js）の声の見分け方と同じ） ----------
+//   0.1 秒ごとの音の大きさ（RMS）を出し、静かな所の大きさをもとに「声あり」の境目を決める
+function voiceMap(a, SR) {
+  const hop = SR / 10, n = Math.ceil(a.length / hop);
+  const rms = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let e = 0;
+    const s0 = i * hop, s1 = Math.min(a.length, s0 + hop);
+    for (let j = s0; j < s1; j++) e += a[j] * a[j];
+    rms[i] = Math.sqrt(e / Math.max(1, s1 - s0));
+  }
+  const sorted = Float32Array.from(rms).sort();
+  const floor = sorted[Math.floor(sorted.length * 0.1)] || 0;
+  const th = Math.max(0.006, floor * 3);
+  const on = new Uint8Array(n);
+  for (let i = 0; i < n; i++) on[i] = rms[i] > th ? 1 : 0;
+  return { on, hop: 0.1 };
+}
+function voicedRatio(vm, t0, t1) {
+  const i0 = Math.max(0, Math.floor(t0 / vm.hop)), i1 = Math.min(vm.on.length, Math.ceil(t1 / vm.hop));
+  if (i1 <= i0) return 0;
+  let c = 0;
+  for (let i = i0; i < i1; i++) c += vm.on[i];
+  return c / (i1 - i0);
+}
+// 声のある区間（前後に 0.4 秒の余白。2 秒より短い無音はつなげる）
+function voiceRegions(vm, total) {
+  const PAD = 0.4, JOIN = 2.0, out = [];
+  for (let i = 0; i < vm.on.length; i++) {
+    if (!vm.on[i]) continue;
+    const a = Math.max(0, i * vm.hop - PAD), b = Math.min(total, (i + 1) * vm.hop + PAD);
+    const last = out[out.length - 1];
+    if (last && a - last[1] < JOIN) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+// 声のある区間だけを、0.5 秒の無音をはさんでつなぐ。map(t)：つないだ音声の時刻 → 元の動画の時刻
+function compactAudio(audio, SR, regions) {
+  const GAP = 0.5;
+  let len = 0;
+  for (const [a, b] of regions) len += Math.round((b - a) * SR) + Math.round(GAP * SR);
+  const out = new Float32Array(len);
+  const parts = []; // { c0, c1, o0 }（つないだ音声の秒・元の秒）
+  let p = 0;
+  for (const [a, b] of regions) {
+    const s0 = Math.round(a * SR), n = Math.round((b - a) * SR);
+    out.set(audio.subarray(s0, s0 + n), p);
+    parts.push({ c0: p / SR, c1: (p + n) / SR, o0: a });
+    p += n + Math.round(GAP * SR);
+  }
+  const map = (t) => {
+    let best = parts[0];
+    for (const q of parts) { if (q.c0 <= t + 1e-6) best = q; else break; }
+    // 区間のあいだ（はさんだ無音）に来た時刻は、その区間の終わりに寄せる
+    return best.o0 + Math.min(Math.max(0, t - best.c0), best.c1 - best.c0);
+  };
+  return { audio: out, map };
+}
+// 同じ言葉の繰り返し（AI の暴走）を短くする
+const tidyAsrText = (t) => t.replace(/\s+/g, ' ').trim().replace(/(.{1,12}?)\1{3,}/gu, '$1');
+
 async function runHttp(audio) {
   const SR = 16000, CH = 600 * SR; // 10 分ごと（区切りは、その前後 5 秒でいちばん静かな所）
   const ctl = new AbortController();
   asrRun = { id: 0, fail: () => {}, cancel: () => ctl.abort(), onMsg: () => {} };
-  let s0 = 0;
-  while (s0 < audio.length) {
-    let s1 = Math.min(audio.length, s0 + CH);
-    if (s1 < audio.length) {
+  const total = audio.length / SR;
+  // 無音を飛ばす：声のある所だけをつないで送る
+  const vm = voiceMap(audio, SR);
+  let send = audio, map = (t) => t, note = '';
+  if (asrConf.skip !== false) {
+    const regions = voiceRegions(vm, total);
+    if (!regions.length) throw new Error('声が見つかりませんでした（音が小さすぎるか、無音の動画です）。「無音の所を飛ばして送る」を外すと、そのまま送ります');
+    const c = compactAudio(audio, SR, regions);
+    if (c.audio.length < audio.length * 0.97) { send = c.audio; map = c.map; note = `（無音を飛ばして ${fmtSec(total, false)} → ${fmtSec(send.length / SR, false)} に詰めて送ります）`; }
+  }
+  let s0 = 0, lastText = '', dropped = 0;
+  while (s0 < send.length) {
+    let s1 = Math.min(send.length, s0 + CH);
+    if (s1 < send.length) {
       let best = s1, bestE = Infinity;
-      for (let p = s1 - 5 * SR; p < s1 + 5 * SR && p + 1600 < audio.length; p += 800) {
-        let e = 0; for (let i = p; i < p + 1600; i++) e += audio[i] * audio[i];
+      for (let p = s1 - 5 * SR; p < s1 + 5 * SR && p + 1600 < send.length; p += 800) {
+        let e = 0; for (let i = p; i < p + 1600; i++) e += send[i] * send[i];
         if (e < bestE) { bestE = e; best = p + 800; }
       }
       s1 = best;
     }
-    $('asrStatus').textContent = `API に送っています… ${fmtSec(s0 / SR, false)} / ${fmtSec(audio.length / SR, false)}`;
-    setProg('asrProg', s0 / audio.length);
+    $('asrStatus').textContent = `API に送っています… ${fmtSec(s0 / SR, false)} / ${fmtSec(send.length / SR, false)}${note}`;
+    setProg('asrProg', s0 / send.length);
     const fd = new FormData();
-    fd.append('file', wav16(audio.subarray(s0, s1)), 'audio.wav');
+    fd.append('file', wav16(send.subarray(s0, s1)), 'audio.wav');
     fd.append('model', asrConf.httpModel || 'whisper-1');
     fd.append('response_format', 'verbose_json');
     fd.append('timestamp_granularities[]', 'segment');
@@ -1776,12 +1972,30 @@ async function runHttp(audio) {
     }
     const j = await res.json();
     const off = s0 / SR;
-    const segs = (j.segments || []).map((s) => ({ start: off + (+s.start || 0), end: off + (+s.end || 0), text: String(s.text || '') }));
+    let segs = (j.segments || []).map((x) => ({ start: off + (+x.start || 0), end: off + (+x.end || 0), text: String(x.text || '') }));
     if (!segs.length && j.text) segs.push({ start: off, end: s1 / SR, text: j.text });
+    // 元の動画の時刻に戻す
+    segs = segs.map((x) => {
+      const a = map(x.start);
+      return { start: a, end: Math.max(a + 0.3, map(Math.max(x.start, x.end - 0.01))), text: x.text };
+    });
+    if (asrConf.skip !== false) {
+      const keep = [];
+      for (const x of segs) {
+        const text = tidyAsrText(x.text);
+        if (!text) continue;
+        if (voicedRatio(vm, x.start, x.end) < 0.08) { dropped++; continue; } // ほぼ無音（作り話の可能性が高い）
+        if (text === lastText && x.end - x.start < 3) { dropped++; continue; } // 同じ文のくり返し
+        lastText = text;
+        keep.push({ ...x, text });
+      }
+      segs = keep;
+    }
     addRecognized(segs);
     s0 = s1;
   }
   setProg('asrProg', 1);
+  return { sent: send.length / SR, total, dropped };
 }
 $('runAsr').addEventListener('click', runAsr);
 $('cancelAsr').addEventListener('click', () => { if (asrRun) asrRun.cancel(); $('asrStatus').textContent = '中止しています…'; });
@@ -1858,6 +2072,7 @@ const SAVE_TYPES = {
   srt: { description: 'SRT 字幕', accept: { 'application/x-subrip': ['.srt'] }, startIn: 'documents' },
   vtt: { description: 'WebVTT 字幕', accept: { 'text/vtt': ['.vtt'] }, startIn: 'documents' },
   txt: { description: 'テキスト', accept: { 'text/plain': ['.txt'] }, startIn: 'documents' },
+  wav: { description: 'WAV 音声', accept: { 'audio/wav': ['.wav'] }, startIn: 'music' },
 };
 async function chooseTarget(name, ext) {
   if (ext === 'mp4' && host && host.ClipJoiner.chooseSaveTarget) {
@@ -1925,14 +2140,21 @@ async function exportVideo() {
   const piece = { type: 'play', clip, srcStart: 0, srcEnd: dur, outStart: 0, outDur: dur, speed: 1 };
   const st = { ...style };
   const cues = S.cues.map((c) => ({ ...c }));
+  // 読み上げ：書き出しの仕組み（webcodecs-export.js）に「音を重ねる入口」（mixAudio）があるときだけ入れる
+  const speech = $('exTts').checked ? ttsFresh() : [];
+  const canMix = !!(X.features && X.features.mixAudio);
+  const ttsNotes = speech.length && !canMix ? ['読み上げの声は入っていません：書き出しの仕組みが、まだ声を重ねることに対応していません（MotionCheck Video 側の更新待ち）。「4 読み上げ」から WAV で保存して、編集ソフトで重ねることはできます。'] : [];
   try {
     const res = await X.render({
+      mixAudio: speech.length && canMix ? (ch, sr) => ttsMixInto(ch, sr, speech) : undefined,
       tracks: [{ pieces: [piece], total: dur, opacity: 1, mask: null }],
       pieces: [piece], leadPieces: [piece], totalDur: dur, width: W, height: H, fps, fit: 'contain',
       bitrate: +$('exBitrate').value, withAudio: true, clipAudible: () => true, overlay: {},
       drawOver: (g, t) => paintSubs(g, 0, 0, W, H, cues.filter((c) => t >= c.start && t < c.end && c.text.trim()), st),
     }, ({ ratio, text }) => { setProg('exProg', ratio); $('exStatus').textContent = text; }, exCtl.signal);
     const file = new File([res.blob], target.name, { type: 'video/mp4' });
+    if (speech.length && canMix && res.audioCodec) res.notes.push(`読み上げの声（${speech.length} 件）を重ねました`);
+    res.notes.push(...ttsNotes);
     const info = `${res.frames} フレーム（${fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}` + (res.notes.length ? '\n' + res.notes.join('\n') : '');
     $('exStatus').textContent = info + '\n保存しています…';
     let saved = false, err = '';
@@ -1992,10 +2214,664 @@ $('exCancel').addEventListener('click', () => { if (exCtl) exCtl.abort(); });
 // ====================================================================
 // 画面まわり
 // ====================================================================
+// ====================================================================
+// 読み上げ（字幕を AI の声で読む）
+//   VOICEVOX（このパソコンで動くアプリ。HTTP で呼ぶ）または OpenAI 互換の音声合成 API で、字幕ごとに声を作る。
+//   声は字幕の始まりの位置に置く。再生と一緒に流し（読み上げ中は元の音を小さく）、WAV で保存したり、
+//   書き出す動画の音声に重ねたりできる（webcodecs-export.js の mixAudio を使う）。
+//   作った声は、このブラウザ（IndexedDB）にも残し、同じ文・同じ声なら作り直さない。
+// ====================================================================
+const TTS_KEY = 'checkEditor.subtitle.tts';
+const ttsConf = load(TTS_KEY, {
+  engine: 'voicevox', vvUrl: 'http://127.0.0.1:50021', speaker: '', speakerName: '', pitch: 0, inton: 1,
+  url: '', key: '', model: 'gpt-4o-mini-tts', voice: 'alloy', consent: false,
+  speed: 1, fit: true, preview: true, gain: 100, duck: 40, inVideo: true,
+});
+const tts = new Map(); // 字幕の id → { key, room, k, buf: AudioBuffer, dur }
+let ttsRun = null;     // 作っている途中 { ctl }
+const ttsText = (c) => c.text.replace(/\s*\n\s*/g, ' ').trim();
+// 声の設定（これが変わったら作り直す。読む速さは字幕ごとの調整と合わせて別に持つ）
+const ttsVoiceKey = () => ttsConf.engine === 'voicevox'
+  ? `vv:${ttsConf.vvUrl}:${ttsConf.speaker}:${ttsConf.pitch}:${ttsConf.inton}`
+  : `http:${ttsConf.url}:${ttsConf.model}:${ttsConf.voice}`;
+const ttsKeyOf = (c) => `${ttsVoiceKey()}|${ttsConf.speed}|${ttsText(c)}`;
+// いまの字幕・設定と合っている声（なければ null）
+function ttsEntry(c) {
+  const e = tts.get(c.id);
+  return e && e.key === ttsKeyOf(c) ? e : null;
+}
+const ttsFresh = () => S.cues.map((c) => ({ c, e: ttsEntry(c) })).filter((x) => x.e);
+let ttsCtxObj = null;
+function ttsCtx() {
+  if (!ttsCtxObj) { try { ttsCtxObj = new AudioContext({ sampleRate: 48000 }); } catch { ttsCtxObj = new AudioContext(); } }
+  if (ttsCtxObj.state === 'suspended') ttsCtxObj.resume().catch(() => {});
+  return ttsCtxObj;
+}
+
+// ---------- 設定の画面 ----------
+function ttsUi() {
+  $('ttsEngine').value = ttsConf.engine;
+  $('vvUrl').value = ttsConf.vvUrl; $('vvPitch').value = ttsConf.pitch; $('vvInton').value = ttsConf.inton;
+  $('ttsUrl').value = ttsConf.url; $('ttsKey').value = ttsConf.key; $('ttsModel').value = ttsConf.model; $('ttsVoice').value = ttsConf.voice; $('ttsConsent').checked = !!ttsConf.consent;
+  $('ttsSpeed').value = ttsConf.speed; $('ttsFit').checked = !!ttsConf.fit; $('ttsPreview').checked = !!ttsConf.preview;
+  $('ttsGain').value = ttsConf.gain; $('ttsDuck').value = ttsConf.duck; $('exTts').checked = !!ttsConf.inVideo;
+  if (ttsConf.speaker && !$('vvSpeaker').querySelector(`option[value="${ttsConf.speaker}"]`)) {
+    $('vvSpeaker').innerHTML = '';
+    $('vvSpeaker').append(new Option(ttsConf.speakerName || `声 ${ttsConf.speaker}`, ttsConf.speaker));
+  }
+  $('vvSpeaker').value = ttsConf.speaker;
+  ttsOutputs();
+}
+function ttsOutputs() {
+  $('vvOpts').hidden = ttsConf.engine !== 'voicevox';
+  $('ttsHttpOpts').hidden = ttsConf.engine !== 'http';
+  $('vvPitchOut').textContent = (ttsConf.pitch > 0 ? '+' : '') + ttsConf.pitch.toFixed(2);
+  $('vvIntonOut').textContent = ttsConf.inton.toFixed(2);
+  $('ttsSpeedOut').textContent = ttsConf.speed.toFixed(2) + ' 倍';
+  $('ttsGainOut').textContent = ttsConf.gain + '%';
+  $('ttsDuckOut').textContent = ttsConf.duck + '%';
+  // VOICEVOX のクレジット
+  const cr = ttsConf.speakerName ? `VOICEVOX:${ttsConf.speakerName.replace(/（.*$/, '')}` : '';
+  $('vvNote').textContent = 'VOICEVOX（無料の読み上げソフト）を、このパソコンで起動しておきます。字幕の文はこのパソコンの中だけで処理し、外には送りません。' +
+    (cr ? `\n動画を公開するときは「${cr}」のようにクレジットを入れてください（キャラクターごとの利用規約も確認してください）。` : '');
+}
+function saveTts() {
+  Object.assign(ttsConf, {
+    engine: $('ttsEngine').value, vvUrl: $('vvUrl').value.trim() || 'http://127.0.0.1:50021',
+    pitch: +$('vvPitch').value, inton: +$('vvInton').value,
+    url: $('ttsUrl').value.trim(), key: $('ttsKey').value.trim(), model: $('ttsModel').value.trim() || 'gpt-4o-mini-tts', voice: $('ttsVoice').value.trim() || 'alloy', consent: $('ttsConsent').checked,
+    speed: +$('ttsSpeed').value, fit: $('ttsFit').checked, preview: $('ttsPreview').checked,
+    gain: +$('ttsGain').value, duck: +$('ttsDuck').value, inVideo: $('exTts').checked,
+  });
+  const o = $('vvSpeaker').selectedOptions[0];
+  if (o && o.value) { ttsConf.speaker = o.value; ttsConf.speakerName = o.textContent; }
+  save(TTS_KEY, ttsConf);
+  ttsOutputs();
+  ttsSummary();
+  drawTl();
+  if (!video.paused) ttsSchedule();
+}
+for (const id of ['ttsEngine', 'vvUrl', 'vvSpeaker', 'vvPitch', 'vvInton', 'ttsUrl', 'ttsKey', 'ttsModel', 'ttsVoice', 'ttsConsent', 'ttsSpeed', 'ttsFit', 'ttsPreview', 'ttsGain', 'ttsDuck', 'exTts']) {
+  $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', saveTts);
+}
+ttsUi();
+
+// いくつ作ってあるか
+function ttsSummary() {
+  const n = S.cues.filter((c) => ttsText(c)).length;
+  const fresh = ttsFresh();
+  const over = fresh.filter(({ c, e }) => e.dur > c.end - c.start + 0.05);
+  const stale = S.cues.filter((c) => tts.has(c.id) && !ttsEntry(c) && ttsText(c)).length;
+  let t = '';
+  if (ttsRun) t = '';
+  else if (!fresh.length && !stale) t = n ? '' : '字幕がありません';
+  else {
+    t = `読み上げの声：${fresh.length} / ${n} 件`;
+    if (stale) t += `（${stale} 件は字幕の文か声の設定が変わったので、作り直しが必要です）`;
+    else if (fresh.length < n) t += `（残り ${n - fresh.length} 件は「読み上げの声を作る」で作ります）`;
+    if (over.length) t += `\n字幕の時間からはみ出している声：${over.length} 件（${over.slice(0, 6).map(({ c }) => S.cues.indexOf(c) + 1 + ' 番').join('、')}${over.length > 6 ? ' ほか' : ''}）。字幕の時間を延ばすか、文を短くしてください。`;
+  }
+  if (!ttsRun && $('ttsStatus').dataset.kind !== 'err') $('ttsStatus').textContent = t;
+  $('exTtsNote').textContent = !fresh.length ? 'まだ読み上げの声を作っていません（「4 読み上げ」で作ります）。'
+    : `${fresh.length} 件の声を、字幕の位置に重ねます。読み上げ中は元の音を ${ttsConf.duck}% にします。`;
+}
+
+// ---------- 声の一覧（VOICEVOX） ----------
+const vvBase = () => (ttsConf.vvUrl || 'http://127.0.0.1:50021').replace(/\/+$/, '');
+function vvHelp() {
+  const o = location.origin && location.origin !== 'null' ? location.origin : '';
+  return 'VOICEVOX につながりませんでした。\n① VOICEVOX を起動しているか確かめてください（起動に 1 分ほどかかることがあります）。\n② URL が合っているか確かめてください（ふつうは http://127.0.0.1:50021）。' +
+    (o && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(o)
+      ? `\n③ このページ（${o}）から使うには、VOICEVOX でこのページからの接続を許可します。ブラウザで ${vvBase()}/setting を開き、「Allow Origin」に ${o} を入れて保存し、VOICEVOX を起動し直してください。\n④ ブラウザに「ローカル ネットワーク上のデバイスへのアクセス」の確認が出たら、「許可」を押してください。`
+      : '');
+}
+// Chrome の「ローカル ネットワークへのアクセス」：公開サイト（https）から、このパソコン（127.0.0.1）や
+// 社内の別のパソコンの VOICEVOX を呼ぶときに、行き先の種類を伝える（初回は、ブラウザが許可を確認する）
+function vvAddressSpace(url) {
+  try {
+    const h = new URL(url).hostname;
+    if (h === 'localhost' || /^127\./.test(h) || h === '[::1]') return 'loopback';
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || h.endsWith('.local')) return 'local';
+  } catch { /* */ }
+  return undefined;
+}
+async function vvFetch(url, opts = {}) {
+  let r;
+  const space = vvAddressSpace(url);
+  try { r = await fetch(url, space ? { ...opts, targetAddressSpace: space } : opts); }
+  catch (e) { if (e && e.name === 'AbortError') throw e; throw new Error(vvHelp()); }
+  if (!r.ok) {
+    let d = '';
+    try { d = (await r.text()).slice(0, 200); } catch { /* */ }
+    throw new Error(`VOICEVOX がエラーを返しました（${r.status}）${d ? '：' + d : ''}`);
+  }
+  return r;
+}
+async function vvConnect(quiet) {
+  const st = $('ttsStatus');
+  if (!quiet) { st.dataset.kind = ''; st.textContent = 'VOICEVOX に接続しています…'; }
+  try {
+    const raw = await (await vvFetch(vvBase() + '/speakers')).text();
+    let data = null;
+    try { data = JSON.parse(raw); } catch { /* 下で中身を出す */ }
+    const list = Array.isArray(data) ? data : (data && Array.isArray(data.speakers) ? data.speakers : []);
+    // 話す声（type が talk、または type のない古い版）。歌う声しかないときは、全部を出す
+    const styles = [];
+    for (const sp of list) for (const sty of (sp && sp.styles) || []) if (sty && sty.id != null) styles.push({ sp, sty });
+    const talk = styles.filter(({ sty }) => !sty.type || sty.type === 'talk');
+    const use = talk.length ? talk : styles;
+    const sel = $('vvSpeaker');
+    sel.innerHTML = '';
+    for (const { sp, sty } of use) sel.append(new Option(`${sp.name}（${sty.name}）`, String(sty.id)));
+    if (!sel.options.length) {
+      let ver = '';
+      try { ver = (await (await vvFetch(vvBase() + '/version')).text()).replace(/"/g, '').trim(); } catch { /* 古い版・別のソフト */ }
+      sel.append(new Option('（声が見つかりません）', ''));
+      throw new Error(`${vvBase()} につながりましたが、声の一覧が空でした（届いた中身：${raw.slice(0, 160) || '空'}${ver ? '／エンジンの版 ' + ver : ''}）。\n` +
+        '① VOICEVOX の画面が開き終わり、キャラクターが表示されてから、もう一度「接続して声の一覧を読む」を押してください（起動の直後は、声を読み込んでいる途中のことがあります）。\n' +
+        '② VOICEVOX 以外のソフト（AivisSpeech・COEIROINK など）が同じ番号（50021）を使っていないか、確かめてください。\n' +
+        '③ VOICEVOX の「設定」→「エンジンの管理」などで、音声ライブラリ（声のデータ）が入っているか確かめてください。');
+    }
+    if (ttsConf.speaker && sel.querySelector(`option[value="${ttsConf.speaker}"]`)) sel.value = ttsConf.speaker;
+    else sel.selectedIndex = 0;
+    saveTts();
+    st.dataset.kind = '';
+    if (!quiet) st.textContent = `VOICEVOX につながりました（声 ${sel.options.length} 種類）`;
+    return true;
+  } catch (e) {
+    if (!quiet) { st.dataset.kind = 'err'; st.textContent = (e && e.message) || String(e); }
+    return false;
+  }
+}
+$('vvConnect').addEventListener('click', () => vvConnect(false));
+
+// ---------- 声を作る ----------
+async function synthVoicevox(text, speed, signal) {
+  const sp = encodeURIComponent(ttsConf.speaker);
+  const q = await (await vvFetch(`${vvBase()}/audio_query?text=${encodeURIComponent(text)}&speaker=${sp}`, { method: 'POST', signal })).json();
+  Object.assign(q, { speedScale: speed, pitchScale: ttsConf.pitch, intonationScale: ttsConf.inton, prePhonemeLength: 0.05, postPhonemeLength: 0.1, outputSamplingRate: 48000, outputStereo: false });
+  const r = await vvFetch(`${vvBase()}/synthesis?speaker=${sp}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(q), signal });
+  return r.arrayBuffer();
+}
+async function synthHttp(text, speed, signal) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (ttsConf.key) headers.Authorization = 'Bearer ' + ttsConf.key;
+  let r;
+  try {
+    r = await fetch(ttsConf.url, { method: 'POST', headers, signal, body: JSON.stringify({ model: ttsConf.model, voice: ttsConf.voice, input: text, response_format: 'wav', speed: Math.round(clamp(speed, 0.25, 4) * 100) / 100 }) });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    throw new Error('API につながりませんでした（URL・ネットワーク・CORS の許可を確かめてください）：' + ((e && e.message) || e));
+  }
+  if (!r.ok) {
+    let d = '';
+    try { d = (await r.text()).slice(0, 300); } catch { /* */ }
+    throw new Error(`API がエラーを返しました（${r.status}）${d ? '：' + d : ''}`);
+  }
+  return r.arrayBuffer();
+}
+// このブラウザに残す（同じ文・同じ声・同じ速さなら作り直さない）
+const ttsDb = (() => {
+  let p = null;
+  const open = () => p || (p = new Promise((res) => {
+    try {
+      const rq = indexedDB.open('checkEditor-subtitle-tts', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('audio');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+    } catch { res(null); }
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    if (!db) return null;
+    return new Promise((res) => {
+      try {
+        const t = db.transaction('audio', mode);
+        const rq = fn(t.objectStore('audio'));
+        t.oncomplete = () => res(rq && rq.result);
+        t.onerror = t.onabort = () => res(null);
+      } catch { res(null); }
+    });
+  };
+  return {
+    get: (k) => tx('readonly', (st) => st.get(k)),
+    put: (k, v) => tx('readwrite', (st) => st.put(v, k)),
+  };
+})();
+async function ttsAudio(c, speed, signal) {
+  const k = `${ttsVoiceKey()}|${speed.toFixed(3)}|${ttsText(c)}`;
+  let ab = await ttsDb.get(k);
+  if (!ab) {
+    ab = ttsConf.engine === 'voicevox' ? await synthVoicevox(ttsText(c), speed, signal) : await synthHttp(ttsText(c), speed, signal);
+    ttsDb.put(k, ab.slice(0));
+  }
+  try { return await ttsCtx().decodeAudioData(ab.slice(0)); }
+  catch { throw new Error('作った声を読めませんでした（WAV 以外の形式が返ってきた可能性があります）'); }
+}
+function ttsCheck() {
+  if (ttsConf.engine === 'voicevox') {
+    if (!ttsConf.speaker) return '声を選んでください（先に「接続して声の一覧を読む」を押します）';
+  } else {
+    if (!ttsConf.url) return 'API の URL を入れてください';
+    if (!ttsConf.consent) return '字幕の文を外部に送ることへの了解にチェックを入れてください';
+  }
+  return '';
+}
+async function makeTts(only) {
+  if (!S.file || S.busy) return false;
+  if (ttsConf.engine === 'voicevox' && !ttsConf.speaker) await vvConnect(false);
+  const bad = ttsCheck();
+  if (bad) { toast(bad); $('ttsStatus').dataset.kind = 'err'; $('ttsStatus').textContent = bad; return false; }
+  const list = (only || S.cues).filter((c) => ttsText(c));
+  if (!list.length) { toast('読み上げる字幕がありません'); return false; }
+  video.pause();
+  const ctl = new AbortController();
+  ttsRun = { ctl };
+  S.busy = 'tts'; updateButtons();
+  $('ttsRun').hidden = true; $('ttsCancel').hidden = false; $('ttsProg').hidden = !!only;
+  const st = $('ttsStatus');
+  st.dataset.kind = '';
+  setProg('ttsProg', 0);
+  let made = 0, err = null;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      if (ctl.signal.aborted) throw Object.assign(new Error('中止しました'), { name: 'AbortError' });
+      const c = list[i];
+      st.textContent = `声を作っています… ${i + 1} / ${list.length}`;
+      setProg('ttsProg', i / list.length);
+      const key = ttsKeyOf(c), room = Math.max(0.05, c.end - c.start);
+      const have = tts.get(c.id);
+      // 同じ文・同じ声で、字幕の時間に対する調整も変わらないものはそのまま
+      if (have && have.key === key && (!ttsConf.fit || Math.abs(have.room - room) < 0.02 || (have.k === 1 && have.dur <= room + 0.05))) continue;
+      let k = 1, buf = await ttsAudio(c, ttsConf.speed, ctl.signal);
+      // 字幕の時間に収まらない：速く読み直す（最大 1.6 倍）
+      if (ttsConf.fit && buf.duration > room + 0.05) {
+        k = Math.min(1.6, (buf.duration / room) * 1.03);
+        const b2 = await ttsAudio(c, Math.round(ttsConf.speed * k * 1000) / 1000, ctl.signal);
+        if (b2.duration < buf.duration) buf = b2; else k = 1;
+      }
+      tts.set(c.id, { key, room, k, buf, dur: buf.duration });
+      made++;
+      drawTl();
+    }
+    setProg('ttsProg', 1);
+  } catch (e) { err = e; }
+  ttsRun = null;
+  S.busy = null;
+  $('ttsRun').hidden = false; $('ttsCancel').hidden = true; $('ttsProg').hidden = true;
+  updateButtons(); drawTl();
+  if (err && err.name === 'AbortError') { st.dataset.kind = ''; ttsSummary(); st.textContent = '中止しました（それまでに作った声は残っています）\n' + st.textContent; return false; }
+  if (err) { console.error(err); st.dataset.kind = 'err'; st.textContent = '読み上げの声を作れませんでした：' + ((err && err.message) || err); return false; }
+  st.dataset.kind = '';
+  ttsSummary();
+  if (!only) toast(made ? `読み上げの声を ${made} 件作りました` : '読み上げの声は、すべて作ってあります');
+  return true;
+}
+$('ttsRun').addEventListener('click', () => makeTts(null));
+$('ttsCancel').addEventListener('click', () => { if (ttsRun) ttsRun.ctl.abort(); });
+$('ttsTry').addEventListener('click', async () => {
+  const c = cueById(S.selId);
+  if (!c) return;
+  if (!ttsText(c)) { toast('この字幕には文がありません'); return; }
+  if (!ttsEntry(c) && !(await makeTts([c]))) return;
+  if (!ttsConf.preview) { ttsConf.preview = true; $('ttsPreview').checked = true; save(TTS_KEY, ttsConf); }
+  const e = ttsEntry(c);
+  seekTarget = seekIssued = null;
+  video.currentTime = c.start + 0.0005;
+  revealTime(c.start);
+  stopAt = Math.max(c.end, c.start + (e ? e.dur : 0)); // 声が字幕より長いときも最後まで
+  play();
+});
+$('ttsClear').addEventListener('click', () => {
+  if (!tts.size) return;
+  ttsStop();
+  tts.clear();
+  $('ttsStatus').dataset.kind = '';
+  updateButtons(); ttsSummary(); drawTl();
+  toast('読み上げの声を消しました');
+});
+
+// ---------- 再生と一緒に流す ----------
+let ttsNodes = [], ttsRanges = [];
+function ttsStop() {
+  for (const n of ttsNodes) { try { n.stop(); } catch { /* 止め済み */ } }
+  ttsNodes = []; ttsRanges = [];
+  if (video.volume !== 1) video.volume = 1;
+}
+function ttsSchedule() {
+  ttsStop();
+  if (!ttsConf.preview || video.paused || !S.file) return;
+  const list = ttsFresh();
+  if (!list.length) return;
+  const ctx = ttsCtx();
+  const t0 = video.currentTime, rate = video.playbackRate || 1, now = ctx.currentTime + 0.02;
+  const g = ctx.createGain();
+  g.gain.value = ttsConf.gain / 100;
+  g.connect(ctx.destination);
+  for (const { c, e } of list) {
+    if (c.start + e.dur <= t0) continue;
+    const n = ctx.createBufferSource();
+    n.buffer = e.buf;
+    n.playbackRate.value = rate;
+    n.connect(g);
+    n.start(now + Math.max(0, c.start - t0) / rate, Math.max(0, t0 - c.start));
+    ttsNodes.push(n);
+    ttsRanges.push([c.start, c.start + e.dur]);
+  }
+}
+// 読み上げ中は元の音を小さく
+function ttsDuckTick() {
+  if (!ttsRanges.length) return;
+  const t = video.currentTime;
+  const on = ttsRanges.some(([a, b]) => t >= a && t < b);
+  const v = on ? ttsConf.duck / 100 : 1;
+  if (Math.abs(video.volume - v) > 0.005) video.volume = v;
+}
+
+// ---------- 声を 1 本の音声にまとめる（保存・書き出し用） ----------
+async function ttsRender(sr, len, list) {
+  const oc = new OfflineAudioContext(2, Math.max(1, len), sr);
+  const g = oc.createGain();
+  g.gain.value = ttsConf.gain / 100;
+  g.connect(oc.destination);
+  for (const { c, e } of list) {
+    if (c.start * sr >= len) continue;
+    const n = oc.createBufferSource();
+    n.buffer = e.buf;
+    n.connect(g);
+    n.start(c.start);
+  }
+  const out = await oc.startRendering();
+  return [out.getChannelData(0), out.getChannelData(1)];
+}
+// 書き出しの音声（channels）に、声を重ねる。声のある所は元の音を小さく（つなぎ目は 30ms でなめらかに）
+async function ttsMixInto(ch, sr, list) {
+  const len = ch[0].length;
+  const [L, R] = await ttsRender(sr, len, list);
+  const duck = ttsConf.duck / 100;
+  if (duck < 1) {
+    const env = new Float32Array(len).fill(1);
+    const ramp = Math.round(sr * 0.03);
+    for (const { c, e } of list) {
+      const a = Math.round(c.start * sr), b = Math.min(len, Math.round((c.start + e.dur) * sr));
+      for (let i = Math.max(0, a - ramp); i < Math.min(len, b + ramp); i++) {
+        const f = i < a ? (a - i) / ramp : i >= b ? (i - b + 1) / ramp : 0; // 0：声の中、1：声から離れた所
+        env[i] = Math.min(env[i], duck + (1 - duck) * Math.min(1, f));
+      }
+    }
+    for (let i = 0; i < len; i++) { ch[0][i] *= env[i]; ch[1][i] *= env[i]; }
+  }
+  for (let i = 0; i < len; i++) { ch[0][i] += L[i]; ch[1][i] += R[i]; }
+}
+function wavBlob([L, R], sr) {
+  const n = L.length, buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, sr, true);
+  v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 4, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    v.setInt16(o, clamp(L[i], -1, 1) * 32767, true); v.setInt16(o + 2, clamp(R[i], -1, 1) * 32767, true); o += 4;
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+$('ttsWav').addEventListener('click', async () => {
+  const list = ttsFresh();
+  if (!list.length) return;
+  const tg = await chooseTarget(baseName() + '_読み上げ.wav', 'wav');
+  if (!tg) return;
+  try {
+    const sr = 48000;
+    const blob = wavBlob(await ttsRender(sr, Math.ceil((S.duration || 1) * sr), list), sr);
+    if ((await saveTo(tg, blob)) !== false) toast(savedText(tg));
+  } catch (e) { console.error(e); toast('保存できませんでした：' + saveErrText(tg, e)); }
+});
+// 動画を開き直したら、前の動画の声は使わない
+function ttsReset() { ttsStop(); tts.clear(); $('ttsStatus').dataset.kind = ''; }
+
+// ====================================================================
+// AI（Claude）で校正・翻訳：字幕の文だけを Anthropic の API に送る
+// ====================================================================
+const AI_KEY = 'checkEditor.subtitle.ai';
+const AI_SDK = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.17.0/+esm';
+const AI_CHUNK = 60, AI_PARALLEL = 3; // 1 回に送る字幕の数・同時に送る数
+const AI_LANGS = [
+  ['en', '英語', 'English'], ['ja', '日本語', 'Japanese'], ['zh-Hans', '中国語（簡体字）', 'Simplified Chinese'],
+  ['zh-Hant', '中国語（繁体字）', 'Traditional Chinese'], ['ko', '韓国語', 'Korean'], ['es', 'スペイン語', 'Spanish'],
+  ['fr', 'フランス語', 'French'], ['de', 'ドイツ語', 'German'], ['it', 'イタリア語', 'Italian'], ['pt', 'ポルトガル語', 'Portuguese'],
+  ['vi', 'ベトナム語', 'Vietnamese'], ['th', 'タイ語', 'Thai'], ['id', 'インドネシア語', 'Indonesian'],
+];
+const aiConf = load(AI_KEY, { key: '', model: 'claude-opus-5-5', fixMode: 'typo', lang: 'en', trMode: 'replace', hint: '', consent: false });
+for (const [v, ja] of AI_LANGS) $('aiLang').add(new Option(ja, v));
+for (const [id, k] of [['aiKey', 'key'], ['aiModel', 'model'], ['aiFixMode', 'fixMode'], ['aiLang', 'lang'], ['aiTrMode', 'trMode'], ['aiHint', 'hint'], ['aiConsent', 'consent']]) {
+  const el = $(id);
+  if (el.type === 'checkbox') el.checked = !!aiConf[k]; else el.value = aiConf[k];
+  if (el.tagName === 'SELECT' && el.selectedIndex < 0) { el.selectedIndex = 0; aiConf[k] = el.value; }
+  el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
+    aiConf[k] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : el.value.trim();
+    save(AI_KEY, aiConf);
+  });
+}
+function aiPanel(open) {
+  $('aiPanel').hidden = !open;
+  $('aiSetBtn').setAttribute('aria-expanded', open);
+}
+$('aiSetBtn').addEventListener('click', () => aiPanel($('aiPanel').hidden));
+function aiSay(msg, kind = '') { $('aiStatus').textContent = msg; $('aiStatus').dataset.kind = kind; $('aiStatus').classList.toggle('err', kind === 'err'); }
+
+let aiSdk = null, aiAbort = null, aiStopped = false;
+const aiNoFallback = new Set(); // server-side fallbacks を断られたモデル（それからは付けない）
+async function aiClient() {
+  if (!aiSdk) aiSdk = import(AI_SDK).catch((e) => { aiSdk = null; throw Object.assign(new Error('Claude の部品（SDK）を読み込めませんでした。ネットワークを確かめてください。'), { cause: e, ai: true }); });
+  const mod = await aiSdk;
+  return new mod.default({ apiKey: aiConf.key, dangerouslyAllowBrowser: true, maxRetries: 3, timeout: 10 * 60 * 1000 });
+}
+// 1 回の問い合わせ。返事は JSON（schema のとおり）
+async function aiAsk(client, system, user, schema, signal) {
+  const useFallback = aiConf.model !== 'claude-haiku-5-5' && !aiNoFallback.has(aiConf.model); // Haiku には server-side の代わりがない
+  const req = {
+    model: aiConf.model,
+    max_tokens: 32000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    system,
+    messages: [{ role: 'user', content: user }],
+  };
+  if (useFallback) Object.assign(req, { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+  let msg;
+  try {
+    msg = await client.beta.messages.stream(req, { signal }).finalMessage();
+  } catch (e) {
+    if (useFallback && e && e.status === 400 && /fallback/i.test(e.message || '')) { aiNoFallback.add(aiConf.model); return aiAsk(client, system, user, schema, signal); }
+    throw e;
+  }
+  if (msg.stop_reason === 'refusal') throw Object.assign(new Error('AI がこの字幕の扱いを断りました。'), { ai: true });
+  if (msg.stop_reason === 'max_tokens') throw Object.assign(new Error('AI の返事が長すぎて途中で切れました。'), { ai: true });
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  try { return JSON.parse(text); } catch { throw Object.assign(new Error('AI の返事を読み取れませんでした。'), { ai: true }); }
+}
+function aiErrText(e) {
+  if (!e) return '失敗しました';
+  if (e.ai) return e.message;
+  const st = e.status;
+  if (st === 401) return 'API キーが違うようです（401）。⚙ で確かめてください。';
+  if (st === 403) return 'この API キーでは使えません（403）。';
+  if (st === 404) return 'このモデルが見つかりません（404）。⚙ でモデルを変えてみてください。';
+  if (st === 429) return '使える量の上限にかかりました（429）。少し待ってから、もう一度試してください。';
+  if (st === 402) return '料金の支払い設定を確かめてください（402）。';
+  if (st === 529 || st === 503) return 'Claude が混み合っています。少し待ってから、もう一度試してください。';
+  if (st) return `失敗しました（${st}）：${String(e.message || '').slice(0, 160)}`;
+  if (/connection|fetch|network/i.test(e.message || '') || e.name === 'TypeError') return 'Claude につながりませんでした。ネットワークを確かめてください。';
+  return '失敗しました：' + String(e.message || e).slice(0, 160);
+}
+
+const AI_FIX_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['changes'],
+  properties: { changes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'text', 'reason'],
+    properties: { n: { type: 'integer' }, text: { type: 'string' }, reason: { type: 'string' } } } } },
+};
+const AI_TR_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['items'],
+  properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'text'],
+    properties: { n: { type: 'integer' }, text: { type: 'string' } } } } },
+};
+function aiSystem(kind) {
+  if (kind === 'fix') {
+    return [
+      'You proofread the subtitles (captions) of a video. They were mostly made by automatic speech recognition, so expect wrong kanji from homophones, mis-heard words, missing or extra characters, and misspelled names and terms.',
+      'Rules:',
+      '- Return only the subtitles you change; leave correct ones out. Return an empty list if nothing needs fixing.',
+      '- Keep the meaning, the language and the speaker\'s tone. Never summarize, add or drop content, and never merge or split subtitles.',
+      '- Keep each subtitle about the same length, and keep its line breaks unless one is clearly wrong.',
+      '- Keep the punctuation style the subtitles already use (for example, whether sentences end with 「。」 or use spaces instead of 「、」).',
+      '- Use the neighboring subtitles and the user\'s notes for context. Spell names and terms as the notes do.',
+      aiConf.fixMode === 'smooth'
+        ? '- Fix errors, and also make awkward or wordy phrases easier to read as subtitles (for example, drop fillers such as 「えー」「あの」), without changing the meaning.'
+        : '- Fix errors only: typos, conversion errors, mis-hearings, wrong names or terms, clearly wrong punctuation. Do not rephrase text that is already correct.',
+      '- "reason": a very short explanation in Japanese, 20 characters or fewer (for example 「変換ミス」「聞き間違い」「固有名詞」).',
+      '- "n" is the subtitle number you were given.',
+    ].join('\n');
+  }
+  const lang = (AI_LANGS.find((l) => l[0] === aiConf.lang) || AI_LANGS[0])[2];
+  return [
+    `You translate the subtitles (captions) of a video into ${lang}.`,
+    'Rules:',
+    '- Translate every subtitle you are given, one to one, with the same "n". Never merge, split or skip subtitles.',
+    '- A sentence often runs across several subtitles. Use the surrounding subtitles so each part reads naturally in order.',
+    '- Write natural, concise subtitle text that is easy to read quickly, matching the speaker\'s tone. Use a line break only when a subtitle is long.',
+    '- Use the user\'s notes for names, terms and context.',
+    `- If a subtitle is already in ${lang}, or has no words (music marks, sound tags), return it unchanged.`,
+    '- Output only the translated text: no notes, no quotes, no romanization.',
+  ].join('\n');
+}
+function aiUser(kind, part, before) {
+  const row = (it) => ({ n: it.n, t: fmtSec(it.c.start, false), text: it.orig });
+  const hint = (aiConf.hint || '').trim();
+  return [
+    `Notes from the user about this video:\n<notes>\n${hint || '(none)'}\n</notes>`,
+    before.length ? `Earlier subtitles, for context only (do not return these):\n${JSON.stringify(before.map(row))}` : '',
+    `Subtitles to ${kind === 'fix' ? 'proofread' : 'translate'} (n = number, t = start time):\n${JSON.stringify(part.map(row))}`,
+  ].filter(Boolean).join('\n\n');
+}
+
+async function aiRun(kind) {
+  if (S.busy || !S.cues.length) return;
+  if (!aiConf.key || !aiConf.consent) {
+    aiPanel(true);
+    aiSay(!aiConf.key ? '⚙ の中に Claude の API キーを入れてください' : '「字幕の文を外部に送ることを了解しました」に印を付けてください', 'err');
+    (aiConf.key ? $('aiConsent') : $('aiKey')).focus();
+    return;
+  }
+  aiPanel(false);
+  $('aiReview').hidden = true;
+  const items = S.cues.map((c, i) => ({ c, n: i + 1, orig: c.text })).filter((it) => it.orig.trim());
+  if (!items.length) { aiSay('文の入った字幕がありません', 'err'); return; }
+  const parts = [];
+  for (let i = 0; i < items.length; i += AI_CHUNK) parts.push(items.slice(i, i + AI_CHUNK));
+  const label = kind === 'fix' ? '校正' : '翻訳';
+  S.busy = 'ai'; updateButtons();
+  aiAbort = new AbortController(); aiStopped = false;
+  $('aiCancel').hidden = false;
+  $('aiProg').hidden = false; $('aiProg').firstElementChild.style.width = '3%';
+  aiSay(`AI で${label}しています…（${items.length} 件）`);
+  const got = new Map(); // n → { text, reason }
+  let done = 0, error = null, client = null;
+  try {
+    client = await aiClient();
+    let next = 0;
+    const worker = async () => {
+      while (next < parts.length && !error && !aiAbort.signal.aborted) {
+        const k = next++, part = parts[k];
+        const before = k ? parts[k - 1].slice(-3) : [];
+        const res = await aiAsk(client, aiSystem(kind), aiUser(kind, part, before), kind === 'fix' ? AI_FIX_SCHEMA : AI_TR_SCHEMA, aiAbort.signal);
+        const ns = new Set(part.map((it) => it.n));
+        for (const r of (kind === 'fix' ? res.changes : res.items) || []) {
+          if (r && ns.has(r.n) && typeof r.text === 'string') got.set(r.n, { text: r.text, reason: r.reason || '' });
+        }
+        done++;
+        $('aiProg').firstElementChild.style.width = Math.round(100 * done / parts.length) + '%';
+        if (parts.length > 1) aiSay(`AI で${label}しています…（${done} / ${parts.length}）`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(AI_PARALLEL, parts.length) }, () => worker().catch((e) => { if (!error) error = e; aiAbort.abort(); })));
+  } catch (e) { error = e; }
+  const stopped = aiStopped;
+  S.busy = null; aiAbort = null;
+  $('aiCancel').hidden = true; $('aiProg').hidden = true;
+  // 返ってきた分を反映（送ったあとで手で直した字幕・消した字幕はそのまま）
+  const changes = [];
+  let skipped = 0, missing = 0;
+  for (const it of items) {
+    const r = got.get(it.n);
+    if (!r) { if (kind === 'tr' && !stopped && !error) missing++; continue; }
+    let after = r.text.replace(/\r\n?/g, '\n').trim();
+    if (!after) continue;
+    if (kind === 'tr' && aiConf.trMode === 'below') after = it.orig.trim() + '\n' + after;
+    if (after === it.orig.trim()) continue;
+    if (!S.cues.includes(it.c) || it.c.text !== it.orig) { skipped++; continue; }
+    changes.push({ c: it.c, before: it.orig, after, reason: kind === 'fix' ? r.reason : '' });
+  }
+  if (changes.length) {
+    commit();
+    for (const ch of changes) ch.c.text = ch.after;
+    changed(true);
+  }
+  updateButtons();
+  const notes = [];
+  if (skipped) notes.push(`送ったあとで変えた ${skipped} 件はそのまま`);
+  if (missing) notes.push(`${missing} 件は訳が返らずそのまま`);
+  const tail = notes.length ? `（${notes.join('・')}）` : '';
+  if (error && !stopped) aiSay(aiErrText(error) + (changes.length ? ` それまでの ${changes.length} 件は反映しました。` : ''), 'err');
+  else if (stopped) aiSay(`中止しました。${changes.length ? `それまでの ${changes.length} 件を反映しました。` : ''}`);
+  else if (!changes.length) aiSay(kind === 'fix' ? `直す所は見つかりませんでした${tail}` : `変わった字幕はありませんでした${tail}`);
+  else aiSay(`${changes.length} 件を${kind === 'fix' ? '直しました' : '訳しました'}${tail}。下の一覧で確かめられます（↶ でまとめて戻せます）`);
+  if (changes.length) aiReview(kind, changes);
+}
+function aiReview(kind, changes) {
+  $('aiRevTitle').textContent = `${kind === 'fix' ? 'AI の校正' : 'AI の翻訳'}：${changes.length} 件`;
+  const ol = $('aiRevList');
+  ol.innerHTML = '';
+  for (const ch of changes) {
+    const li = document.createElement('li');
+    li.innerHTML = '<button class="cue-no" title="この字幕へ移動"></button><div class="was"></div><button class="btn small" title="この字幕だけ元の文に戻す">戻す</button><div class="now"></div>';
+    li.querySelector('.was').textContent = ch.before;
+    li.querySelector('.now').textContent = ch.after;
+    if (ch.reason) { const w = document.createElement('span'); w.className = 'why'; w.textContent = '　' + ch.reason; li.querySelector('.now').append(w); }
+    const no = () => S.cues.indexOf(ch.c) + 1;
+    li.querySelector('.cue-no').textContent = no() || '–';
+    li.querySelector('.cue-no').addEventListener('click', () => { if (no()) { select(ch.c.id, true); requestSeek(ch.c.start); } });
+    li.querySelector('.btn').addEventListener('click', (e) => {
+      const off = li.classList.contains('off');
+      const want = off ? ch.before : ch.after; // いまこの文なら、切り替えられる
+      if (!S.cues.includes(ch.c) || ch.c.text !== want) { toast('この字幕はあとで変わったので、切り替えられません'); return; }
+      commit();
+      ch.c.text = off ? ch.after : ch.before;
+      li.classList.toggle('off', !off);
+      e.target.textContent = off ? '戻す' : 'AI の文に';
+      changed(true);
+    });
+    ch.li = li;
+    ol.append(li);
+  }
+  $('aiUndoAll').onclick = () => {
+    const can = changes.filter((ch) => !ch.li.classList.contains('off') && S.cues.includes(ch.c) && ch.c.text === ch.after);
+    if (!can.length) { toast('戻せる字幕はありません'); return; }
+    commit();
+    for (const ch of can) { ch.c.text = ch.before; ch.li.classList.add('off'); ch.li.querySelector('.btn').textContent = 'AI の文に'; }
+    changed(true);
+    toast(`${can.length} 件を元の文に戻しました`);
+  };
+  $('aiReview').hidden = false;
+}
+$('aiRevClose').addEventListener('click', () => { $('aiReview').hidden = true; });
+$('aiFix').addEventListener('click', () => aiRun('fix'));
+$('aiTr').addEventListener('click', () => aiRun('tr'));
+$('aiCancel').addEventListener('click', () => { if (aiAbort) { aiStopped = true; aiAbort.abort(); aiSay('中止しています…'); } });
+
 function setTab(name) {
   document.querySelectorAll('.tabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
   document.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== name; });
   if (name === 'edit') { for (const ta of cuesEl.querySelectorAll('textarea')) autoSize(ta); }
+  if (name === 'tts' && ttsConf.engine === 'voicevox' && $('vvSpeaker').options.length <= 1 && !S.busy) vvConnect(true); // 声の一覧を読んでおく（つながらなければ何も出さない）
 }
 document.querySelectorAll('.tabs [role=tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 function updateButtons() {
@@ -2004,6 +2880,11 @@ function updateButtons() {
   $('runAsr').disabled = !has || busy;
   $('exVideo').disabled = !has || busy;
   for (const id of ['exSrt', 'exVtt', 'exTxt']) $(id).disabled = !n;
+  $('ttsRun').disabled = !has || busy || !n;
+  $('ttsTry').disabled = !has || busy || !cueById(S.selId);
+  $('ttsClear').disabled = busy || !tts.size;
+  $('ttsWav').disabled = busy || !ttsFresh().length;
+  $('aiFix').disabled = $('aiTr').disabled = busy || !n;
   $('undoBtn').disabled = !undoStack.length; $('redoBtn').disabled = !redoStack.length;
   $('fileInput').disabled = $('fileInput2').disabled = busy;
 }
