@@ -4081,7 +4081,7 @@
       el('div', { class: 'cm-title' }, `${clips.indexOf(c) + 1}. ${c.name}`),
       c.hasAudio === false
         ? item('♪', '音声', 'なし', () => {}, { disabled: true })
-        : item('♪', '音声', c.muted ? 'off' : 'on', () => { toggleClipAudio(c); renderClipMenu(); }, { on: !c.muted }),
+        : item('♪', '音声', c.muted ? 'off' : c.reverse ? 'off（逆再生中）' : 'on', () => { toggleClipAudio(c); renderClipMenu(); }, { on: !c.muted && !c.reverse }),
       item('⇋', '左右反転', c.flipH ? 'オン' : 'オフ', () => { toggleFlip(c, 'flipH'); renderClipMenu(); }, { on: c.flipH }),
       item('⇅', '上下反転', c.flipV ? 'オン' : 'オフ', () => { toggleFlip(c, 'flipV'); renderClipMenu(); }, { on: c.flipV }),
       ...(c.still || c.gap ? [] : [item('逆', '逆再生', c.reverse ? 'オン' : 'オフ', () => { toggleReverse(c); renderClipMenu(); }, { on: c.reverse })]),
