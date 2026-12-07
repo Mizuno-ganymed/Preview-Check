@@ -368,6 +368,7 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 /* 目盛りの単位（フレーム／秒）は、隣のスイッチ（ソース／コンポジション）と同じ大きさ。その隣に、コンポジション設定を開く歯車 */
 .tl-head #rulerUnit button { padding: 4px 14px; font-size: inherit; }
 .btn.small.tl-prefs { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 8px; font-size: 16px; line-height: 1; }
+.btn.small.tl-split { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 10px; font-size: 13px; line-height: 1; white-space: nowrap; }
 .tl-head-rest { flex: 1; min-width: 0; display: grid; }
 .tl-head-var { grid-area: 1 / 1; min-width: 0; min-height: 28px; display: flex; align-items: center; align-content: flex-start; flex-wrap: wrap; gap: 4px 10px; }
 /* 見出しの文字（クリップ未選択・使用範囲など）は、隣のスイッチ（高さ --tl-sw）と上下の中央をそろえる。
@@ -379,13 +380,13 @@ body.mobile .tl-head { --tl-sw: 34px; }
 .tl-pane { grid-area: 1 / 1; min-width: 0; }
 .tl-pane.folded, body.view-program .tl-of-src, body:not(.view-program) .tl-of-prog { visibility: hidden; }
 /* ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出す。その下（B・A の段のぶん）は空ける。
-   コンポジションタイムラインの寸法（目盛り 16px、すき間 2px）に合わせる：伸縮率の帯＝目盛りの段、フィルムの帯は C の段の位置から（段より背が高い。サムネイルを見やすく） */
-body:not(.mobile) .tl-src .src-tl { height: 71px; }
+   コンポジションタイムラインの寸法（目盛り 16px、すき間 2px、段 36px）に合わせる：伸縮率の帯＝目盛りの段、フィルムの帯＝C の段 */
+body:not(.mobile) .tl-src .src-tl { height: 54px; }
 body:not(.mobile) .tl-src .speed-lane { height: 16px; }
 body:not(.mobile) .tl-src .speed-lane .sg { top: 0; bottom: 0; font-size: 10px; }
 body:not(.mobile) .tl-src .strip, body:not(.mobile) .tl-src .handle { top: 18px; }
 body:not(.mobile) .tl-src .key { top: 10px; }
-body:not(.mobile) .tl-src .key .line { height: 47px; }
+body:not(.mobile) .tl-src .key .line { height: 30px; }
 /* タイムラインの見た目（パソコン用の画面）：まわりより少し明るく、少し浮いて見えるように。
    上の縁を明るくして、まわりへ影を落とす。見出しの行は、太い帯にする */
 body:not(.mobile) .timelines {
@@ -484,6 +485,35 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .lh-opn:focus { outline: none; border-color: var(--lit-y-edge); background: #0b0c10; }
 .lane { position: relative; height: 36px; margin-bottom: 4px; border-radius: 6px; background: #0d0f13; }
 .lane.active { box-shadow: inset 0 0 0 1px #ffd42655; }
+/* テキストの段（いちばん上。文字があるとき・テキストの道具を使っているときだけ出す） */
+.prog-tl.with-text { height: 179px; }
+.tlane { position: relative; height: 36px; margin-bottom: 4px; border-radius: 6px; background: #0d0f13; overflow: hidden; }
+body:not(.mobile) .timelines .tlane { box-shadow: inset 0 1px 3px #000c, 0 1px 0 #ffffff12; }
+.tlane.off .tclip { opacity: .4; }
+.tclip { position: absolute; box-sizing: border-box; min-width: 5px; border: 1px solid #000; border-radius: 5px; background: #6a4a8f; cursor: grab; overflow: hidden; }
+.tclip:hover { background: #7b58a5; z-index: 2; }
+.tclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; background: #7b58a5; }
+.tclip .label { position: absolute; left: 6px; right: 9px; top: 50%; transform: translateY(-50%); font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.tclip .tgrip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+.tclip .tgrip:hover { background: #ffffff66; }
+.lane-head.text-head { border-left-color: #6a4a8f; }
+.lane-head.text-head.active { border-left-color: var(--lit-r-edge); }
+.lane-head.text-head.active .lh-name { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
+.lh-note { margin-left: 4px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage.text-tool { cursor: text; }
+/* テキストのメニュー（プロパティ） */
+.text-tools[hidden] { display: none; }
+#textBody { display: block; width: 100%; box-sizing: border-box; min-height: 68px; margin: 6px 0; padding: 6px 8px; resize: vertical; border: 1px solid var(--line); border-radius: 6px; background: #12141a; color: var(--text, #e6e9ef); font: inherit; font-size: 14px; line-height: 1.45; }
+#textBody:focus { outline: none; border-color: var(--lit-y-edge); }
+.text-num { width: 62px; box-sizing: border-box; padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: #12141a; color: var(--text, #e6e9ef); font: inherit; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.text-tools .unit { font-size: 12px; color: var(--muted); margin-left: -4px; }
+.text-tools .voice-row select { padding: 3px 4px; font-size: 12px; max-width: 124px; }
+#voiceBtn.rec { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
+.voice-status { margin: 4px 0 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.voice-status.rec { color: #ff8a80; }
+.voice-status.err { color: var(--danger); }
+.voice-bar { height: 4px; margin-top: 4px; border-radius: 2px; background: #333a48; overflow: hidden; }
+.voice-bar > i { display: block; height: 100%; width: 0; background: var(--accent); }
 .lane.off .pclip { opacity: .4; }
 .lane-empty { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 10px; font-size: 11px; color: #5c6373; pointer-events: none; }
 .track-tabs { display: flex; gap: 4px; padding: 0 10px 6px; }
@@ -496,7 +526,7 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 .btn.small.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 /* 重ねて表示のボタン（構図ガイド・クリップ尺・フレーム番号・サムネイル）は、オンのとき緑に点灯。道具（鉛筆・マスク・スライド）は、オンのとき赤に点灯 */
 #guidesToggle.on, #ovBadge.on, #ovFrame.on, #ovPip.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
-#pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
+#pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, #textToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
 .ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
 .prog-track { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; cursor: text; }
@@ -528,8 +558,8 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 .pclip:hover .pc-acts { display: flex; }
 .pclip.dragging .pc-acts { display: none; }
 .pc-acts button {
-  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 7px; padding: 0 5px; min-width: 30px;
-  cursor: pointer; font-size: 18px; line-height: 27px; box-shadow: 0 1px 4px #000a;
+  border: 1px solid #4a5164; background: #2a2f3a; border-radius: 6px; padding: 0 4px; min-width: 27px;
+  cursor: pointer; font-size: 15px; line-height: 22px; box-shadow: 0 1px 4px #000a; /* 段（36px）より低く：ボタンの上下に、クリップをつかむ所を残す */
 }
 .pc-acts button:hover { background: #3d4454; border-color: #6b7488; }
 .pc-acts button.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
@@ -605,9 +635,9 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 #ffResult .done { color: #5fd18a; overflow-wrap: anywhere; }
 
 /* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
-.live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording .track-tabs, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
+.live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording .track-tabs, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
-.live-recording #modeSource, .live-recording .tp-right,
+.live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
 .live-recording .site-link { pointer-events: none; } /* 録画中は、ほかのタブを開かない */
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
@@ -708,6 +738,8 @@ body.live-recording #recBtn { display: none; }
 #exportDoneText { color: #5fd18a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(46vw, 520px); }
 #exportDoneText.ng { color: var(--danger); }
 .lbl-short { display: none; }
+/* 上のバーを 1 段に収めるため、画面の幅が足りないときは、ボタンの名前を短くする（＋ 新規プロジェクト → ＋ 新規、クリップ尺の倍率表示 → 倍率表示、サムネイル表示 → サムネイル、？ ヘルプ → ？）。説明はツールチップに出る */
+@media (max-width: 1619px) { body:not(.mobile) .lbl-wide { display: none; } }
 /* 録画・レンダリングの結果：上のボタンの下に出す小さなパネル */
 .export-result { position: fixed; top: 50px; left: 14px; z-index: 60; width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 70px); overflow: auto; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
 .export-result[hidden] { display: none; }
@@ -911,7 +943,7 @@ body.mobile #setInBtn { order: 3; }
 body.mobile .mem-btns { order: 4; display: inline-flex; margin-top: 8px; }
 body.mobile #setOutBtn { order: 5; }
 body.mobile #setInBtn, body.mobile #setOutBtn { flex: 1 1 0; max-width: 96px; min-height: 40px; margin-top: 8px; padding: 6px 8px; font-size: 15px; font-weight: 600; }
-body.mobile #addKeyBtn, body.mobile #splitBtn, body.mobile .kbd-hint { display: none; }
+body.mobile #addKeyBtn, body.mobile .kbd-hint { display: none; }
 /* スマホ用の画面では、時間（いま / 全体の長さ）は出さない。フレーム数だけ（1 行。動画がないときも、行の高さは残す） */
 body.mobile .tc-time { display: none; }
 body.mobile .timecode { min-width: 16em; min-height: 1.25em; font-size: clamp(12.5px, 3.8vw, 15px); text-align: center; white-space: nowrap; } /* 幅も決めておく（桁が変わっても、隣のボタンが動かない） */
@@ -973,6 +1005,8 @@ body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
 body.mobile .timelines { padding: 10px 12px 12px; border-top: 0; border-bottom: 0; overflow-x: clip; }
 body.mobile .tl-mode button, body.mobile #rulerUnit button { min-height: 32px; padding: 4px .62em; font-size: clamp(11px, 3.6vw, 14px); white-space: nowrap; }
 body.mobile .btn.small.tl-prefs { height: 34px; min-width: 34px; padding: 0 6px; font-size: 18px; }
+body.mobile .btn.small.tl-split { height: 34px; min-width: 34px; padding: 0 6px; font-size: 17px; }
+body.mobile .tl-split-lbl { display: none; }
 body.mobile .tl-head { gap: 6px; }
 body.mobile .tl-head-var { gap: 4px 6px; }
 body.mobile .tl-pane.folded, body.mobile.view-program .tl-of-src, body.mobile:not(.view-program) .tl-of-prog { display: none; }

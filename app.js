@@ -561,6 +561,7 @@
     }
     if (tfTool.on) drawTfBox(dpr);
     if (maskTool.on) drawMaskOutline(dpr);
+    if (textTool.on) drawTextSel(dpr);
   }
   // 動きツールで動かすクリップ（再生位置のクリップ）と、その頭からの時間
   function tfToolTarget() {
@@ -777,6 +778,7 @@
       else O.compositeLayer(sctx, layerCanvas(), W, H, (g) => drawTrackLayer(g, c, f[0], f[1], f[2]), tr.opacity, tr.mask);
     }
     drawOverlays();
+    if (texts.length) drawTexts(sctx, W, H, textTime()); // テキストは、いちばん上（書き出しと同じ順）
     drawAnnotations();
   }
   function drawFrame(video) {
@@ -1105,6 +1107,522 @@
   }
 
   // ====================================================================
+  // テキスト（文字のレイヤー）と、音声入力
+  // ====================================================================
+  /*
+   *  コンポジションの上に、文字を重ねる。いちばん上のレイヤー（映像のトラックと「重ねて表示」より手前）で、
+   *  プレビュー・チェック動画の録画・通常レンダリングのすべてに入る（ffmpeg で直接書き出すときは入らない）。
+   *  texts[] : { id, text, t0（始まり・秒）, dur（長さ・秒）, x, y（文字のかたまりの中心。画面の幅・高さに対する 0〜1）,
+   *              size（文字の大きさ。画面の高さに対する %）, color, bg（黒い帯を敷く） }
+   *    t0・dur は、完成動画のフレームの境目に置く。並びの後ろのものほど、手前に描く。
+   *  音声入力は、字幕エディタと同じ音声認識（Whisper。subtitle-worker.js）を、このブラウザの中で動かす。声は外へ送らない。
+   */
+  let texts = [];
+  const textTool = { on: false, selId: null, visible: true, ver: 0, sig: '', fresh: null };
+  const textStyle = { size: 6, color: '#ffffff', bg: true }; // 次に置く文字の見た目（最後に使ったもの）
+  const TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif';
+  const TEXT_DEFAULT_SEC = 3; // クリップのない所に置いたときの長さ
+  const textById = (id) => texts.find((x) => x.id === id) || null;
+  const selectedText = () => textById(textTool.selId);
+  const textLaneOn = () => texts.length > 0 || textTool.on;
+  const textShownAt = (x, t) => t >= x.t0 - EPS && t < x.t0 + x.dur - EPS;
+  // いま映っているフレームの頭の時刻（再生中の位置はフレームの途中にあるので、書き出しと同じフレームに直す。最後の瞬間は、最後のフレーム）
+  function textTime() {
+    const fps = settings.fps, n = Math.max(1, Math.round(totalDur * fps));
+    return clamp(Math.floor(state.progT * fps + 1e-6), 0, n - 1) / fps;
+  }
+  const textMeasure = document.createElement('canvas').getContext('2d');
+  // 文字のかたまりの寸法（W × H の画面に描くとき）。bx, by, bw, bh は、帯（文字のまわりの余白を含む四角）
+  function textLayout(x, W, H) {
+    const px = Math.max(4, (x.size / 100) * H);
+    const lines = String(x.text || '').split('\n');
+    const g = textMeasure;
+    g.font = `700 ${px}px ${TEXT_FONT}`;
+    const lh = px * 1.3;
+    let w = px * 0.6;
+    for (const l of lines) w = Math.max(w, g.measureText(l).width);
+    const h = lh * lines.length;
+    const padX = px * 0.45, padY = px * 0.18;
+    const cx = x.x * W, cy = x.y * H;
+    return { px, lines, lh, w, h, cx, cy, bx: cx - w / 2 - padX, by: cy - h / 2 - padY, bw: w + padX * 2, bh: h + padY * 2 };
+  }
+  const colorIsDark = (hex) => {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    return m ? (parseInt(m[1], 16) * 299 + parseInt(m[2], 16) * 587 + parseInt(m[3], 16) * 114) / 1000 < 110 : false;
+  };
+  function drawTextItem(g, x, W, H) {
+    if (!x.text) return;
+    const L = textLayout(x, W, H);
+    g.save();
+    g.font = `700 ${L.px}px ${TEXT_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if (x.bg) {
+      g.fillStyle = 'rgba(0,0,0,0.62)';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(L.bx, L.by, L.bw, L.bh, L.px * 0.18); else g.rect(L.bx, L.by, L.bw, L.bh);
+      g.fill();
+    }
+    // 縁取り：帯がないときは太く（絵の上でも読めるように）。黒い文字には白い縁
+    g.lineJoin = 'round';
+    g.lineWidth = Math.max(1, L.px * (x.bg ? 0.07 : 0.16));
+    g.strokeStyle = colorIsDark(x.color) ? 'rgba(255,255,255,0.92)' : 'rgba(0,0,0,0.92)';
+    g.fillStyle = x.color;
+    L.lines.forEach((l, i) => {
+      const y = L.cy - L.h / 2 + L.lh * (i + 0.5);
+      g.strokeText(l, L.cx, y);
+      g.fillText(l, L.cx, y);
+    });
+    g.restore();
+  }
+  // t（フレームの頭の時刻）に出ている文字を、全部描く。プレビューと、通常レンダリング（job.drawOver）の両方から使う
+  function drawTexts(g, W, H, t) {
+    if (!textTool.visible) return;
+    for (const x of texts) if (textShownAt(x, t)) drawTextItem(g, x, W, H);
+  }
+  const textsInOutput = () => textTool.visible && texts.some((x) => x.text);
+  // 選んでいる文字の枠（プレビューに重ねるだけ。録画・書き出しには入らない）
+  function drawTextSel(dpr) {
+    const x = selectedText();
+    if (!x || state.mode !== 'program' || !textShownAt(x, textTime())) return;
+    const L = textLayout(x, overlay.width, overlay.height);
+    const m = 3 * dpr;
+    octx.save();
+    octx.lineWidth = 1.5 * dpr;
+    octx.setLineDash([6 * dpr, 4 * dpr]);
+    octx.strokeStyle = '#000a';
+    octx.strokeRect(L.bx - m + dpr, L.by - m + dpr, L.bw + m * 2, L.bh + m * 2);
+    octx.strokeStyle = '#ffd426';
+    octx.strokeRect(L.bx - m, L.by - m, L.bw + m * 2, L.bh + m * 2);
+    octx.restore();
+  }
+  // 画面の点（0〜1）にある文字（手前のものから）
+  function textAtPoint(p) {
+    const W = screen.width, H = screen.height, t = textTime(), m = H * 0.012;
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const x = texts[i];
+      if (!textShownAt(x, t)) continue;
+      const L = textLayout(x, W, H);
+      if (p[0] * W >= L.bx - m && p[0] * W <= L.bx + L.bw + m && p[1] * H >= L.by - m && p[1] * H <= L.by + L.bh + m) return x;
+    }
+    return null;
+  }
+  // 文字の入っていないものは、選ぶのをやめたときに片づける
+  function pruneTexts(keepId) {
+    const n = texts.length;
+    texts = texts.filter((x) => x.id === keepId || x.text.trim());
+    return texts.length !== n;
+  }
+  let textTlTimer = 0;
+  const textTlSoon = () => { if (!textTlTimer) textTlTimer = requestAnimationFrame(() => { textTlTimer = 0; renderProgramTimeline(); }); };
+  function textChanged() { textTool.ver++; textTlSoon(); }
+  function selectText(id, opts = {}) {
+    if (id !== textTool.selId) { voiceStop(true); pruneTexts(id); }
+    textTool.selId = id;
+    const x = selectedText();
+    if (x && opts.show !== false && state.mode === 'program' && !textShownAt(x, textTime())) seekProgram(x.t0);
+    textTool.ver++;
+    renderTextPanel(true);
+    renderProgramTimeline();
+    // 押した直後は、ブラウザがフォーカスを動かすので、そのあとで入力欄へ移る
+    if (opts.focus) setTimeout(() => { if (textTool.selId === id) { $('#textBody').focus(); $('#textBody').select(); } }, 0);
+  }
+  function setTextTool(on, quiet) {
+    if (on && blockedWhileRec()) return;
+    if (on && state.exporting) { toast('書き出し中は使えません'); return; }
+    if (on && anno.on) setPencil(false);
+    if (on && maskTool.on) setMaskTool(false, true);
+    if (on && tfTool.on) setTfTool(false, true);
+    textTool.on = on;
+    if (on && state.mode !== 'program') setMode('program');
+    if (!on) { voiceStop(true); if (pruneTexts(null)) textTool.selId = selectedText() ? textTool.selId : null; }
+    $('#textToolBtn').classList.toggle('on', on);
+    $('#textTools').hidden = !on;
+    placeToolMenus(on);
+    stage.classList.toggle('text-tool', on);
+    if (on) setTab('clip');
+    textTool.ver++;
+    renderTextPanel(true);
+    renderProgramTimeline();
+    drawOverlay();
+    if (!quiet) toast(on ? 'テキスト：プレビューを押した所に、文字を置けます（x で終了）' : 'テキストを終了しました');
+  }
+  // 文字を置く。pos：画面の点（0〜1）。省くと、画面の下寄りの中央
+  function addText(pos, init = {}) {
+    if (blockedWhileRec()) return null;
+    buildPieces();
+    if (!totalDur) { toast('先に、動画を追加してください'); return null; }
+    stop();
+    if (!textTool.on) setTextTool(true, true);
+    if (!textTool.on) return null;
+    pruneTexts(null);
+    commit();
+    const fps = settings.fps, N = Math.max(1, Math.round(totalDur * fps));
+    const f0 = clamp(Math.round(state.progT * fps), 0, N - 1);
+    // 長さの初期値：いま映っているクリップの終わりまで（参考画と同じ決まり）。クリップのない所では 3 秒
+    const def = refDefaultDuration(f0 / fps, null);
+    const len = clamp(Math.round((def && def.d ? def.d : TEXT_DEFAULT_SEC) * fps), 1, N - f0);
+    const x = {
+      id: uid(), text: '', t0: f0 / fps, dur: len / fps,
+      x: pos ? clamp(pos[0], 0.03, 0.97) : 0.5, y: pos ? clamp(pos[1], 0.03, 0.97) : 0.86,
+      size: textStyle.size, color: textStyle.color, bg: textStyle.bg, ...init,
+    };
+    texts.push(x);
+    textTool.fresh = x.id;
+    selectText(x.id, { focus: !init.text, show: false });
+    return x;
+  }
+  function removeText(id) {
+    const x = textById(id);
+    if (!x || blockedWhileRec()) return;
+    commit();
+    texts = texts.filter((y) => y !== x);
+    if (textTool.selId === id) { voiceStop(true); textTool.selId = null; }
+    textTool.ver++;
+    renderTextPanel(true);
+    renderProgramTimeline();
+    toast('テキストを削除しました（Ctrl+Z で戻せます）');
+  }
+  function duplicateText(id) {
+    const x = textById(id);
+    if (!x || blockedWhileRec()) return;
+    commit();
+    const y = { ...x, id: uid(), y: clamp(x.y + (x.size / 100) * 1.6 > 0.97 ? x.y - (x.size / 100) * 1.6 : x.y + (x.size / 100) * 1.6, 0.03, 0.97) };
+    texts.push(y);
+    selectText(y.id);
+  }
+  // プレビューを押したとき：文字の上なら選んで動かす。何もない所なら、そこに新しく置く
+  const textBlurInput = () => { if (document.activeElement === $('#textBody')) $('#textBody').blur(); };
+  function startTextPointer(e) {
+    const p0 = screenPoint(e);
+    const hit = textAtPoint(p0);
+    if (!hit) {
+      e.preventDefault();
+      if (p0[0] >= 0 && p0[0] <= 1 && p0[1] >= 0 && p0[1] <= 1) addText(p0);
+      return;
+    }
+    if (hit.id !== textTool.selId) selectText(hit.id, { show: false });
+    const ox = hit.x, oy = hit.y;
+    let moved = false;
+    drag(e, (ev) => {
+      const p = screenPoint(ev);
+      const dx = p[0] - p0[0], dy = p[1] - p0[1];
+      if (!moved) {
+        const r = screen.getBoundingClientRect();
+        if (Math.hypot(dx * r.width, dy * r.height) < 3) return;
+        commit();
+        moved = true;
+        textBlurInput(); // 動かしたあとの Ctrl+Z が、入力欄ではなく「動かす前に戻す」になるように
+      }
+      hit.x = clamp(ox + dx, 0, 1);
+      hit.y = clamp(oy + dy, 0, 1);
+      textTool.ver++;
+    });
+  }
+  // タイムラインの文字のブロック：ドラッグで時間を動かす（kind 'move'）、右端で長さを変える（'len'）。動かさずに離すと、選ぶだけ
+  function startTextBlockDrag(e, x, kind, block) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    if (blockedWhileRec()) return;
+    stop();
+    if (state.mode !== 'program') setMode('program');
+    const mobile = document.body.classList.contains('mobile');
+    const fps = settings.fps, W = progTl.clientWidth || 1;
+    const x0 = e.clientX, f0 = Math.round(x.t0 * fps), n0 = Math.round(x.dur * fps);
+    const N = Math.max(1, Math.round(totalDur * fps));
+    let moved = false;
+    drag(e, (ev) => {
+      const df = Math.round(((ev.clientX - x0) / W) * totalDur * fps);
+      if (!moved) { if (Math.abs(ev.clientX - x0) < 3 || mobile) return; commit(); moved = true; textBlurInput(); }
+      if (kind === 'move') x.t0 = clamp(f0 + df, 0, N - 1) / fps;
+      else x.dur = Math.max(1, n0 + df) / fps;
+      block.style.left = pct(x.t0, totalDur);
+      block.style.width = pct(x.dur, totalDur);
+      textTool.ver++;
+      const a = Math.round(x.t0 * fps) + 1, n = Math.round(x.dur * fps);
+      showTip(ev.clientX, ev.clientY, kind === 'move' ? `${a} フレーム目から（${n} フレーム）` : `${n} フレーム（${a}〜${a + n - 1} フレーム目）`);
+    }, () => {
+      if (mobile) return;
+      if (!textTool.on) setTextTool(true, true);
+      selectText(x.id, { show: !moved });
+    });
+  }
+  function renderTextLane() {
+    const lane = el('div', { class: 'tlane' + (textTool.visible ? '' : ' off') });
+    if (!texts.length) {
+      lane.append(el('div', { class: 'lane-empty' }, 'テキスト：まだありません（プレビューを押した所に置けます）'));
+      return lane;
+    }
+    // 時間が重なるものは、段を分けて見せる（最大 3 段）
+    const rowEnd = [], rowOf = new Map();
+    for (const x of texts.slice().sort((a, b) => a.t0 - b.t0)) {
+      let r = rowEnd.findIndex((end) => end <= x.t0 + EPS);
+      if (r < 0) { r = rowEnd.length; rowEnd.push(0); }
+      rowEnd[r] = x.t0 + x.dur;
+      rowOf.set(x, r);
+    }
+    const rows = clamp(rowEnd.length, 1, 3), fps = settings.fps;
+    for (const x of texts) {
+      const r = rowOf.get(x) % rows;
+      const a = Math.round(x.t0 * fps) + 1, n = Math.round(x.dur * fps);
+      const grip = el('div', { class: 'tgrip' });
+      const b = el('div', {
+        class: 'tclip' + (x.id === textTool.selId && textTool.on ? ' sel' : ''), 'data-id': x.id,
+        style: `left:${pct(x.t0, totalDur)};width:${pct(x.dur, totalDur)};top:${(r / rows) * 100}%;height:${100 / rows}%`,
+        title: `${x.text || '（文字なし）'}\n${a}〜${a + n - 1} フレーム目（${n} フレーム）。ドラッグで時間を移動、右端で長さを変更`,
+      }, el('span', { class: 'label' }, x.text.replace(/\n/g, ' ') || '（文字なし）'), grip);
+      b.addEventListener('pointerdown', (e) => startTextBlockDrag(e, x, 'move', b));
+      grip.addEventListener('pointerdown', (e) => startTextBlockDrag(e, x, 'len', b));
+      lane.append(b);
+    }
+    return lane;
+  }
+  function textLaneHead() {
+    const name = el('button', { class: 'lh-btn lh-name', title: 'テキスト（押すと、テキストの道具をオン／オフ）' }, 'Ｔ');
+    name.addEventListener('click', (e) => { e.stopPropagation(); setTextTool(!textTool.on); });
+    const eye = el('button', { class: 'lh-btn lh-eye' + (textTool.visible ? ' on' : ''), title: textTool.visible ? 'テキストを表示中（押すと非表示。非表示の間は、書き出しにも入りません）' : 'テキストを非表示（押すと表示）' }, textTool.visible ? '👁' : '–');
+    eye.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (blockedWhileRec()) return;
+      commit();
+      textTool.visible = !textTool.visible;
+      toast(`テキスト：${textTool.visible ? '表示' : '非表示'}`);
+      renderProgramTimeline();
+    });
+    return el('div', { class: 'lane-head text-head' + (textTool.on ? ' active' : '') + (textTool.visible ? '' : ' off') },
+      el('div', { class: 'lh-row' }, name, eye, el('span', { class: 'lh-note' }, `テキスト${texts.length ? ' ' + texts.length : ''}`)));
+  }
+  // プロパティの「テキスト」の欄を、選んでいる文字に合わせる。force：入力中の欄も書き直す
+  function renderTextPanel(force) {
+    const x = selectedText();
+    $('#textEdit').hidden = !x;
+    $('#textHint').hidden = !!x;
+    if (!x) return;
+    const fps = settings.fps;
+    const put = (elm, v) => { if (force || document.activeElement !== elm) { const s = String(v); if (elm.value !== s) elm.value = s; } };
+    put($('#textBody'), x.text);
+    put($('#textSize'), +x.size.toFixed(1));
+    put($('#textStart'), Math.round(x.t0 * fps) + 1);
+    put($('#textLen'), Math.round(x.dur * fps));
+    $('#textBg').checked = !!x.bg;
+    $$('#textColors .swatch').forEach((b) => b.classList.toggle('on', b.dataset.color === x.color));
+  }
+  (function wireTextPanel() {
+    const body = $('#textBody');
+    let typing = false; // 入力 1 回ぶん（欄に入ってから出るまで）を、元に戻す 1 回にまとめる
+    body.addEventListener('focus', () => { typing = false; });
+    body.addEventListener('input', () => {
+      const x = selectedText();
+      if (!x) return;
+      if (!typing) { if (textTool.fresh !== x.id) commit(); typing = true; textTool.fresh = null; }
+      x.text = body.value;
+      textChanged();
+    });
+    body.addEventListener('blur', () => { typing = false; });
+    const num = (elm, apply) => {
+      let committed = false;
+      elm.addEventListener('input', () => {
+        const x = selectedText();
+        if (!x || elm.value === '' || !isFinite(+elm.value)) return;
+        if (!committed) { commit(); committed = true; }
+        apply(x, +elm.value);
+        textChanged();
+      });
+      const end = () => { committed = false; renderTextPanel(true); };
+      elm.addEventListener('change', end);
+      elm.addEventListener('blur', end);
+      elm.addEventListener('keydown', (e) => { if (e.key === 'Enter') elm.blur(); });
+    };
+    num($('#textSize'), (x, v) => { x.size = clamp(v, 1, 40); textStyle.size = x.size; });
+    num($('#textStart'), (x, v) => { x.t0 = clamp(Math.round(v) - 1, 0, Math.max(0, Math.round(totalDur * settings.fps) - 1)) / settings.fps; });
+    num($('#textLen'), (x, v) => { x.dur = Math.max(1, Math.round(v)) / settings.fps; });
+    const edit = (fn) => { const x = selectedText(); if (!x || blockedWhileRec()) return; commit(); fn(x); textChanged(); renderTextPanel(true); };
+    $$('#textColors .swatch').forEach((b) => b.addEventListener('click', () => edit((x) => { x.color = b.dataset.color; textStyle.color = x.color; })));
+    $('#textBg').addEventListener('change', (e) => edit((x) => { x.bg = e.target.checked; textStyle.bg = x.bg; }));
+    // いまの位置から／いまの位置まで
+    $('#textFromHere').addEventListener('click', () => edit((x) => {
+      const fps = settings.fps, f = Math.round(textTime() * fps), end = Math.round((x.t0 + x.dur) * fps);
+      x.t0 = f / fps;
+      x.dur = Math.max(1, end > f ? end - f : Math.round(x.dur * fps)) / fps;
+    }));
+    $('#textToHere').addEventListener('click', () => edit((x) => {
+      const fps = settings.fps, f = Math.round(textTime() * fps), a = Math.round(x.t0 * fps);
+      if (f < a) { toast('いまの位置が、始まりより前です'); return; }
+      x.dur = (f - a + 1) / fps;
+    }));
+    $('#textAdd').addEventListener('click', () => addText(null));
+    $('#textDup').addEventListener('click', () => duplicateText(textTool.selId));
+    $('#textDel').addEventListener('click', () => removeText(textTool.selId));
+    $('#textToolBtn').addEventListener('click', () => setTextTool(!textTool.on));
+    stage.addEventListener('dblclick', (e) => { if (textTool.on && textAtPoint(screenPoint(e))) { $('#textBody').focus(); $('#textBody').select(); } });
+  })();
+
+  // ---- 音声入力（このブラウザの中で音声認識。声は外へ送らない） ----
+  const VOICE_KEY = 'checkEditor.textVoice';
+  const VOICE_MAX_SEC = 120;
+  const VOICE_MODELS = { 'whisper-base': '約 80MB', 'whisper-small': '約 250MB' };
+  const voice = {
+    state: 'idle', // idle（待ち）/ rec（録音中）/ busy（文字にしている）
+    stream: null, rec: null, chunks: [], worker: null, job: 0, textId: null, t0: 0, timer: 0, parts: [],
+    conf: (() => { try { return { model: 'whisper-small', lang: 'ja', ok: {}, ...JSON.parse(localStorage.getItem(VOICE_KEY) || '{}') }; } catch (_) { return { model: 'whisper-small', lang: 'ja', ok: {} }; } })(),
+    makeWorker: () => new Worker('subtitle-worker.js', { type: 'module' }), // テストでは差し替える
+  };
+  if (!VOICE_MODELS[voice.conf.model]) voice.conf.model = 'whisper-small';
+  const voiceSave = () => { try { localStorage.setItem(VOICE_KEY, JSON.stringify(voice.conf)); } catch (_) { /* 保存できなくても使える */ } };
+  function voiceUi(text, kind, ratio) {
+    const st = $('#voiceStatus'), b = $('#voiceBtn');
+    st.hidden = !text;
+    st.className = 'voice-status' + (kind ? ' ' + kind : '');
+    $('#voiceText').textContent = text || '';
+    $('#voiceBar').hidden = ratio == null;
+    if (ratio != null) $('#voiceBar').firstElementChild.style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
+    b.classList.toggle('rec', voice.state === 'rec');
+    b.textContent = voice.state === 'rec' ? '■ 止めて文字にする' : voice.state === 'busy' ? '✕ 中止' : '🎤 音声入力';
+    b.title = voice.state === 'rec' ? '録音を止めて、話した内容を文字にします' : voice.state === 'busy' ? '文字にするのをやめます' : 'マイクに向かって話した内容を、文字にして入れます。声は、このブラウザの中だけで処理します（どこにも送りません）';
+    $('#voiceModel').disabled = $('#voiceLang').disabled = voice.state !== 'idle';
+  }
+  function voiceRelease() {
+    clearInterval(voice.timer); voice.timer = 0;
+    if (voice.stream) { for (const t of voice.stream.getTracks()) t.stop(); voice.stream = null; }
+  }
+  // 録音・認識をやめる（quiet：何も知らせない）
+  function voiceStop(quiet) {
+    if (voice.state === 'idle') return;
+    const was = voice.state;
+    voice.state = 'idle';
+    if (was === 'rec' && voice.rec) { voice.rec.onstop = null; try { voice.rec.stop(); } catch (_) { /* もう止まっている */ } }
+    if (was === 'busy' && voice.worker) { voice.worker.postMessage({ type: 'cancel', id: voice.job }); }
+    voice.job++;
+    voiceRelease();
+    voiceUi(quiet ? '' : '音声入力をやめました');
+  }
+  function micErrorText(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'マイクを使う許可がありません。アドレス欄の左のマークから、このサイトのマイクを「許可」にしてください（この表示ではマイクを使えないこともあります）';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'マイクが見つかりません。マイクをつないでから、もう一度押してください';
+    if (n === 'NotReadableError') return 'マイクを使えませんでした（ほかのアプリが使っているかもしれません）';
+    return 'マイクを使えませんでした' + (e && e.message ? `（${e.message}）` : '');
+  }
+  async function voiceStart() {
+    const x = selectedText();
+    if (!x || voice.state !== 'idle' || blockedWhileRec()) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder || !window.Worker) { voiceUi('このブラウザ（またはこの表示）では、音声入力を使えません', 'err'); return; }
+    // はじめて使うモデル：ダウンロードがあることを先に知らせる
+    if (!voice.conf.ok[voice.conf.model]) {
+      const d = $('#voiceDialog');
+      $('#voiceDlgSize').textContent = VOICE_MODELS[voice.conf.model];
+      d.returnValue = 'cancel';
+      d.showModal();
+      await new Promise((res) => d.addEventListener('close', res, { once: true }));
+      if (d.returnValue !== 'ok') return;
+      voice.conf.ok[voice.conf.model] = true;
+      voiceSave();
+    }
+    stop();
+    const job = ++voice.job;
+    voice.state = 'busy';
+    voiceUi('マイクを準備しています…');
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { if (job === voice.job) { voice.state = 'idle'; voiceUi(micErrorText(e), 'err'); } return; }
+    if (job !== voice.job) { for (const t of stream.getTracks()) t.stop(); return; }
+    voice.stream = stream;
+    voice.textId = x.id;
+    voice.chunks = [];
+    try { voice.rec = new MediaRecorder(stream); }
+    catch (e) { voice.state = 'idle'; voiceRelease(); voiceUi('このブラウザでは録音できませんでした', 'err'); return; }
+    voice.rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) voice.chunks.push(ev.data); };
+    voice.rec.onstop = () => voiceRecognize(job);
+    voice.rec.start();
+    voice.state = 'rec';
+    voice.t0 = performance.now();
+    const tick = () => {
+      const s = Math.floor((performance.now() - voice.t0) / 1000);
+      voiceUi(`● 録音中 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}（話し終えたら、もう一度押します）`, 'rec');
+      if (s >= VOICE_MAX_SEC) voiceFinish();
+    };
+    tick();
+    voice.timer = setInterval(tick, 250);
+  }
+  function voiceFinish() {
+    if (voice.state !== 'rec') return;
+    voice.state = 'busy';
+    clearInterval(voice.timer); voice.timer = 0;
+    voiceUi('聞き取りの準備をしています…');
+    try { voice.rec.stop(); } catch (_) { voiceRecognize(voice.job); }
+  }
+  async function voiceRecognize(job) {
+    const blob = new Blob(voice.chunks, { type: (voice.rec && voice.rec.mimeType) || 'audio/webm' });
+    voiceRelease();
+    if (job !== voice.job) return;
+    const fail = (msg) => { if (job !== voice.job) return; voice.state = 'idle'; voiceUi(msg, 'err'); };
+    let audio;
+    try {
+      // 16kHz・モノラルに直す（音声認識が受け取る形）
+      const ab = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer());
+      const n = Math.max(1, Math.ceil(ab.duration * 16000));
+      const off = new OfflineAudioContext(1, n, 16000);
+      const src = off.createBufferSource();
+      src.buffer = ab;
+      src.connect(off.destination);
+      src.start();
+      audio = (await off.startRendering()).getChannelData(0).slice();
+    } catch (e) { fail('録音した音を読み込めませんでした。もう一度お試しください'); return; }
+    if (job !== voice.job) return;
+    if (audio.length < 16000 * 0.3) { fail('録音が短すぎます。押してから話し、話し終えてからもう一度押してください'); return; }
+    if (!voice.worker) {
+      try {
+        voice.worker = voice.makeWorker();
+        voice.worker.onmessage = (ev) => voiceMessage(ev.data || {});
+        voice.worker.onerror = () => { voice.worker = null; fail('音声認識を始められませんでした（この表示では使えないか、インターネットにつながっていません）'); };
+      } catch (e) { voice.worker = null; fail('音声認識を始められませんでした（この表示では使えません）'); return; }
+    }
+    voice.parts = [];
+    voiceUi('音声認識を準備しています…');
+    voice.worker.postMessage({ type: 'run', id: job, audio, model: voice.conf.model, language: voice.conf.lang }, [audio.buffer]);
+  }
+  function voiceMessage(m) {
+    if (m.id !== voice.job || voice.state !== 'busy') return;
+    if (m.type === 'status') voiceUi(m.text);
+    else if (m.type === 'download') voiceUi(`音声認識のモデルをダウンロード中… ${m.total ? Math.floor((m.loaded / m.total) * 100) + '%' : ''}（はじめの 1 回だけ）`, '', m.total ? m.loaded / m.total : 0);
+    else if (m.type === 'segments') { for (const s of m.segments || []) voice.parts.push(s.text); voiceUi('音声を聞き取っています…', '', m.total ? m.done / m.total : null); }
+    else if (m.type === 'error') { voice.state = 'idle'; voiceUi(/fetch|network|load/i.test(m.message || '') ? '音声認識のモデルを読み込めませんでした（インターネットにつながっているか、確かめてください）' : `音声認識に失敗しました（${m.message || '理由不明'}）`, 'err'); }
+    else if (m.type === 'done') {
+      voice.state = 'idle';
+      const said = voice.parts.join(voice.conf.lang === 'ja' ? '' : ' ').replace(/\s+/g, ' ').trim();
+      if (!said) { voiceUi('聞き取れませんでした。マイクに近づいて、もう一度お試しください', 'err'); return; }
+      voiceInsert(said);
+      voiceUi(`文字にしました：「${said.length > 24 ? said.slice(0, 24) + '…' : said}」`);
+    }
+  }
+  // 聞き取った文字を、録音を始めたときに選んでいたテキストへ入れる（欄を開いていれば、カーソルの位置に）
+  function voiceInsert(said) {
+    const x = textById(voice.textId);
+    if (!x) return;
+    commit();
+    const body = $('#textBody');
+    if (x.id === textTool.selId) {
+      // カーソルの位置（選んでいる範囲）に入れる。マイクのボタンを押して入力欄から離れても、位置は残っている
+      const a = body.selectionStart != null ? Math.min(body.selectionStart, body.value.length) : body.value.length;
+      const b = body.selectionEnd != null ? Math.max(a, Math.min(body.selectionEnd, body.value.length)) : a;
+      x.text = body.value.slice(0, a) + said + body.value.slice(b);
+      body.value = x.text;
+      body.focus();
+      body.setSelectionRange(a + said.length, a + said.length);
+    } else x.text += said;
+    textTool.fresh = null;
+    textChanged();
+  }
+  (function wireVoice() {
+    $('#voiceModel').value = voice.conf.model;
+    $('#voiceLang').value = voice.conf.lang;
+    $('#voiceModel').addEventListener('change', (e) => { voice.conf.model = e.target.value; voiceSave(); });
+    $('#voiceLang').addEventListener('change', (e) => { voice.conf.lang = e.target.value; voiceSave(); });
+    $('#voiceBtn').addEventListener('click', () => { if (voice.state === 'idle') voiceStart(); else if (voice.state === 'rec') voiceFinish(); else voiceStop(false); });
+    voiceUi('');
+  })();
+
+  // ====================================================================
   // 鉛筆ツール：書き込みは別のキャンバスに描き、表示する画面（＝録画される画面）に重ねる
   // ====================================================================
   // 書き込みは「操作の記録」として持つ（元に戻す / やり直しのため）。
@@ -1174,6 +1692,7 @@
   function setPencil(on) {
     if (on && tfTool.on) setTfTool(false, true);
     if (on && maskTool.on) setMaskTool(false, true);
+    if (on && textTool.on) setTextTool(false, true);
     anno.on = on;
     $('#pencilBtn').classList.toggle('on', on);
     $('#pencilTools').hidden = !on;
@@ -1860,6 +2379,7 @@
     stop();
     if (mode !== 'program' && tfTool.on) setTfTool(false, true); // 動きツールはコンポジション表示だけ
     if (mode !== 'program' && maskTool.on) setMaskTool(false, true);
+    if (mode !== 'program' && textTool.on) setTextTool(false, true);
     state.mode = mode;
     syncTlFold();
     if (mode === 'program') {
@@ -2348,8 +2868,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210j'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 22:21:35'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 22:51:58'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2477,6 +2997,10 @@
       const sig = tg ? `${tg.clip.id}|${tg.t.toFixed(4)}|${tfVersion}|${overlay.width}x${overlay.height}` : '';
       if (sig !== tfTool.sig) { tfTool.sig = sig; drawOverlay(); }
     }
+    if (textTool.on || textTool.sig) {
+      const sig = textTool.on ? `${textTool.selId}|${textTool.ver}|${state.mode === 'program' ? textTime().toFixed(4) : ''}|${overlay.width}x${overlay.height}` : '';
+      if (sig !== textTool.sig) { textTool.sig = sig; drawOverlay(); }
+    }
     renderTfPanel(false);
     updateStageStatus(now);
     if (state.exporting && state.exporting.running) updateExportProgress();
@@ -2492,6 +3016,7 @@
     return JSON.stringify({
       active: activeTid,
       stack: stackOrder.slice(),
+      texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible,
       tracks: tracks.map((tr) => ({ id: tr.id, order: tr.clips.map((c) => c.id), visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: tr.mask })),
       clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
@@ -2519,6 +3044,11 @@
     }
     stackOrder = s.stack.slice();
     activeTid = s.active;
+    texts = (s.texts || []).map((x) => ({ ...x }));
+    textTool.visible = s.textVisible !== false;
+    if (!selectedText()) { voiceStop(true); textTool.selId = null; }
+    textTool.ver++;
+    renderTextPanel(true);
     clips = activeTrack().clips;
     if (!selectedClip()) state.selectedId = clips[0] ? clips[0].id : null;
     tfVersion++;
@@ -3933,6 +4463,7 @@
     if (on && blockedWhileRec()) return;
     if (on && anno.on) setPencil(false);
     if (on && maskTool.on) setMaskTool(false, true);
+    if (on && textTool.on) setTextTool(false, true);
     tfTool.on = on;
     if (on && state.mode !== 'program') setMode('program');
     $('#tfToolBtn').classList.toggle('on', on);
@@ -4232,6 +4763,9 @@
       }
     }
     const curTf = tfToolTarget();
+    // テキストの段：いちばん上（文字があるとき・テキストの道具を使っているときだけ出す）
+    progTl.classList.toggle('with-text', textLaneOn());
+    if (textLaneOn()) progTrack.append(renderTextLane());
     for (const id of laneOrder()) {
       const tr = trackById(id);
       const lane = el('div', { class: 'lane' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off'), 'data-track': id });
@@ -4360,6 +4894,7 @@
   function renderLaneHeads() {
     const box = $('#laneHeads');
     box.innerHTML = '';
+    if (textLaneOn()) box.append(textLaneHead());
     laneOrder().forEach((id, row) => {
       const tr = trackById(id);
       const si = stackOrder.indexOf(id);
@@ -4471,7 +5006,7 @@
   progTl.addEventListener('pointerdown', (e) => {
     // スマホ用の画面では、クリップ名の帯も、ほかの所と同じ（なぞると再生位置、長押しでクリップの移動）
     const mobileUi = document.body.classList.contains('mobile');
-    if (e.target.closest(mobileUi ? '.grip, .pc-acts, .tfk' : '.grip, .pc-head, .pc-acts, .tfk')) return;
+    if (e.target.closest(mobileUi ? '.grip, .pc-acts, .tfk, .tclip' : '.grip, .pc-head, .pc-acts, .tfk, .tclip')) return;
     buildPieces();
     if (!totalDur) return;
     const lane = e.target.closest('.lane');
@@ -4667,6 +5202,7 @@
     if (e.button === 0 && keyPick.clip) { e.preventDefault(); pickKeyColor(e); return; }
     if (e.button === 0 && anno.on) { startStroke(e); return; }
     if (e.button === 0 && tfTool.on && !liveRec()) { startTfDrag(e); return; }
+    if (e.button === 0 && textTool.on && !liveRec()) { startTextPointer(e); return; }
     if (e.button === 0 && maskTool.on && !liveRec()) { startMaskDraw(e); return; }
     if (e.button !== 0 || (state.exporting && state.exporting.offline)) return;
     let base; // 押したときのフレーム番号（0 から）
@@ -5560,6 +6096,7 @@
       badgeText: badgeTextForPiece,
       frameText: (p, t) => frameLabel(p.clip, srcTimeInPiece(p, t)),
       tfAt: tfForDraw,
+      drawOver: textsInOutput() ? (g, t, w, h) => drawTexts(g, w, h, t) : undefined, // テキスト：いちばん上に重ねる
     };
   }
 
@@ -6115,6 +6652,7 @@
     $('#propPencil').hidden = !(inPanel && anno.on);
     $('#propMask').hidden = !(inPanel && maskTool.on);
     $('#propTf').hidden = !(inPanel && tfTool.on);
+    $('#propText').hidden = !textTool.on; // テキストのメニューは、いつもプロパティの中
     // 道具をオンにしたときは、プロパティを開いて、メニューが見えるところまで戻す
     if (show && inPanel) { setTab('clip'); const p = $('.inspector'); if (p) p.scrollTop = 0; }
   }
@@ -6133,7 +6671,7 @@
   placeTopTools();
   $$('[data-tool-end]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.toolEnd;
-    if (k === 'pencil') setPencil(false); else if (k === 'mask') setMaskTool(false); else if (k === 'pip') setOverlay('pip', false); else setTfTool(false);
+    if (k === 'pencil') setPencil(false); else if (k === 'mask') setMaskTool(false); else if (k === 'pip') setOverlay('pip', false); else if (k === 'text') setTextTool(false); else setTfTool(false);
   }));
   placeToolMenus();
 
@@ -6149,7 +6687,9 @@
   function resetProject() {
     stop();
     if (pipClip && pipClip.pipVideo) pipClip.pipVideo.pause();
-    if (allClips().length) commit();
+    if (allClips().length || texts.length) commit();
+    if (textTool.on) setTextTool(false, true);
+    texts = []; textTool.selId = null; textTool.visible = true; textTool.ver++;
     for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false, mask: newMask() });
     for (const tr of tracks) releaseTrack(tr);
     stackOrder = TRACK_IDS.slice();
@@ -7146,7 +7686,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -7163,7 +7703,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
     if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'Escape'].includes(k)) {
-      if (['i', 'o', 'k', 'b', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
+      if (['i', 'o', 'k', 'b', 'x', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
     if (k !== 'ArrowLeft' && k !== 'ArrowRight') setStepHold(0);
@@ -7195,6 +7735,7 @@
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
       case 't': e.preventDefault(); setTfTool(!tfTool.on); break;
+      case 'x': e.preventDefault(); if (!document.body.classList.contains('mobile')) setTextTool(!textTool.on); break;
       case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
@@ -7205,6 +7746,7 @@
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
       case 'Delete': case 'Backspace': {
+        if (textTool.on && selectedText()) { e.preventDefault(); removeText(textTool.selId); break; }
         const c = selectedClip();
         if (c && state.selectedKeyId != null) { e.preventDefault(); deleteKey(c, state.selectedKeyId); }
         break;
@@ -7244,7 +7786,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
