@@ -486,7 +486,7 @@ PNG の連番（アルファチャンネル付きも可）を、動画と同じ�
 - `models/` — レイアウトカメラの AI モデル（Depth Anything V2 Small、int8。2つに分割）とライセンス
 - `vendor/three/`・`vendor/ort/` — three.js と ONNX Runtime Web（レイアウトカメラ用）
 - `image-sequence.js` — PNG 連番を動画のように扱う（連番のまとめ方、必要なフレームだけのデコード、再生）
-- `webcodecs-export.js` — フレーム落ちしない書き出し（WebCodecs）と、プレビュー・書き出し共通の重ね合わせの描画
+- `webcodecs-export.js` — フレーム落ちしない書き出し（WebCodecs）と、プレビュー・書き出し共通の重ね合わせの描画。字幕エディタからも使います（使っている入口は、ファイルの先頭に書いてあります）。外から重ねる入口は 2 つ：`job.drawOver(g, t, W, H)`（各フレームの最後に絵を重ねる）と `job.mixAudio(channels, sampleRate, signal)`（音声の最後に音を重ねる。読み上げ・ナレーション・BGM・効果音など）。入口があるかは `ClipJoinerOffline.features` で確かめられます
 - `favicon.svg` — アイコン
 - `_headers` — 公開サイト（Cloudflare）のレスポンスヘッダー
 - `wrangler.jsonc`・`.assetsignore` — Cloudflare Workers での公開の設定（公開するファイルと、しないファイル）
