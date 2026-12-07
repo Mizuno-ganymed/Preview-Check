@@ -2203,14 +2203,27 @@ async function vvConnect(quiet) {
   const st = $('ttsStatus');
   if (!quiet) { st.dataset.kind = ''; st.textContent = 'VOICEVOX に接続しています…'; }
   try {
-    const list = await (await vvFetch(vvBase() + '/speakers')).json();
+    const raw = await (await vvFetch(vvBase() + '/speakers')).text();
+    let data = null;
+    try { data = JSON.parse(raw); } catch { /* 下で中身を出す */ }
+    const list = Array.isArray(data) ? data : (data && Array.isArray(data.speakers) ? data.speakers : []);
+    // 話す声（type が talk、または type のない古い版）。歌う声しかないときは、全部を出す
+    const styles = [];
+    for (const sp of list) for (const sty of (sp && sp.styles) || []) if (sty && sty.id != null) styles.push({ sp, sty });
+    const talk = styles.filter(({ sty }) => !sty.type || sty.type === 'talk');
+    const use = talk.length ? talk : styles;
     const sel = $('vvSpeaker');
     sel.innerHTML = '';
-    for (const sp of list) for (const sty of sp.styles || []) {
-      if (sty.type && sty.type !== 'talk') continue;
-      sel.append(new Option(`${sp.name}（${sty.name}）`, String(sty.id)));
+    for (const { sp, sty } of use) sel.append(new Option(`${sp.name}（${sty.name}）`, String(sty.id)));
+    if (!sel.options.length) {
+      let ver = '';
+      try { ver = (await (await vvFetch(vvBase() + '/version')).text()).replace(/"/g, '').trim(); } catch { /* 古い版・別のソフト */ }
+      sel.append(new Option('（声が見つかりません）', ''));
+      throw new Error(`${vvBase()} につながりましたが、声の一覧が空でした（届いた中身：${raw.slice(0, 160) || '空'}${ver ? '／エンジンの版 ' + ver : ''}）。\n` +
+        '① VOICEVOX の画面が開き終わり、キャラクターが表示されてから、もう一度「接続して声の一覧を読む」を押してください（起動の直後は、声を読み込んでいる途中のことがあります）。\n' +
+        '② VOICEVOX 以外のソフト（AivisSpeech・COEIROINK など）が同じ番号（50021）を使っていないか、確かめてください。\n' +
+        '③ VOICEVOX の「設定」→「エンジンの管理」などで、音声ライブラリ（声のデータ）が入っているか確かめてください。');
     }
-    if (!sel.options.length) throw new Error('VOICEVOX に声が見つかりませんでした');
     if (ttsConf.speaker && sel.querySelector(`option[value="${ttsConf.speaker}"]`)) sel.value = ttsConf.speaker;
     else sel.selectedIndex = 0;
     saveTts();
