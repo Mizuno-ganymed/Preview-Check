@@ -1506,6 +1506,8 @@
   async function voiceStart() {
     const x = selectedText();
     if (!x || voice.state !== 'idle' || blockedWhileRec()) return;
+    // claude.ai のページ（アーティファクト）には、音声認識の部品を置けない
+    if (hosted) { voiceUi('claude.ai の公開ページでは、音声入力は使えません（公開サイトで開くと使えます）', 'err'); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder || !window.Worker) { voiceUi('このブラウザ（またはこの表示）では、音声入力を使えません', 'err'); return; }
     // はじめて使うモデル：ダウンロードがあることを先に知らせる
     if (!voice.conf.ok[voice.conf.model]) {
