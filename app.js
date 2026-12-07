@@ -2103,8 +2103,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210f'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 16:39:54'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 17:55:36'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4109,6 +4109,9 @@
     if (onClip) setTab('clip'); // タイムラインのクリップを選んだら、プロパティにそのクリップの情報を出す
     const x0 = e.clientX, y0 = e.clientY;
     let mover = null, last = e;
+    // マウスでクリップの本体をドラッグ：動かし始めが上下なら、クリップの移動（順番・トラック）。左右なら、これまでどおり再生位置
+    //   向きは、動かし始め（6px）で 1 回だけ決める。再生位置をなぞっている途中で上下にぶれても、クリップは動かない
+    let dirClip = clipEl && e.button === 0 && e.pointerType === 'mouse' ? clipEl._clip : null;
     // 動かさずに押し続けたら（長押し）、クリップの移動に切り替える。先に動かしたら、これまでどおり再生位置を動かす
     let timer = holdClip ? setTimeout(() => {
       timer = 0;
@@ -4121,7 +4124,17 @@
     drag(e, (ev) => {
       last = ev;
       if (mover) { mover.move(ev); return; }
-      if (timer && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) { clearTimeout(timer); timer = 0; }
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (dirClip && Math.hypot(dx, dy) >= 6) {
+        const c = dirClip;
+        dirClip = null; // 向きを決めるのは 1 回だけ
+        if (Math.abs(dy) > Math.abs(dx) * 1.2 && !liveRec()) {
+          if (timer) { clearTimeout(timer); timer = 0; }
+          mover = clipMover(c, x0);
+          if (mover) { mover.move(ev); return; }
+        }
+      }
+      if (timer && Math.hypot(dx, dy) > 8) { clearTimeout(timer); timer = 0; }
       progSeekAt(ev.clientX);
     }, (ev) => {
       if (timer) clearTimeout(timer);
@@ -4135,7 +4148,8 @@
 
   /*
    * コンポジションタイムラインのクリップを動かす：順番（同じトラックの中）と、トラック（A・B・C の間）
-   *   パソコン（マウス）：クリップ名の帯を左ドラッグ（startClipReorder）
+   *   パソコン（マウス）：クリップ名の帯を左ドラッグ（startClipReorder）。
+   *     クリップの本体は、上下に動かし始めたときだけ、クリップの移動になる（左右は再生位置。上の progTl の pointerdown）
    *   スマホ・タブレット（指）：クリップを長押ししてから、そのまま動かす（上の progTl の pointerdown）
    *   落とす場所は、指・マウスのある段（トラック）の、目印の線の位置。クリップ一覧の順番も変わる
    * clipMover は、動かしている間の見た目（move）と、離したときの入れ替え（end）を受け持つ
