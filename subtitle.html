@@ -88,6 +88,23 @@ input[type=file]{display:none}
 /* 一覧 */
 .list-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:none}
 .find{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;flex:none}
+/* AI（Claude）で校正・翻訳 */
+.ai-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:none}
+.ai-bar .note{margin:0}
+.ai-bar .note.err{color:var(--red)}
+.ai-panel{flex:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px 8px;background:var(--panel);max-height:46vh;overflow:auto}
+.ai-panel textarea{font-size:14px}
+.ai-review{flex:none;border:1px solid var(--red);border-radius:6px;padding:6px 8px;background:var(--panel);max-height:30vh;display:flex;flex-direction:column;gap:6px}
+.ai-review-head{display:flex;align-items:center;gap:6px;font-size:13.5px;flex:none}
+.ai-review ol{list-style:none;margin:0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:4px;min-height:0}
+.ai-review li{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:start;border-top:1px solid var(--line);padding-top:4px;font-size:13.5px;line-height:1.4}
+.ai-review li .cue-no{grid-row:span 2;padding-top:2px}
+.ai-review .was{color:var(--mute);text-decoration:line-through;white-space:pre-wrap;grid-column:2}
+.ai-review .now{white-space:pre-wrap;grid-column:2}
+.ai-review .why{color:var(--mute);font-size:12px}
+.ai-review li .btn{grid-column:3;grid-row:1 / span 2;align-self:center}
+.ai-review li.off .now{color:var(--mute);text-decoration:line-through}
+.ai-review li.off .was{color:var(--ink);text-decoration:none}
 .cues{list-style:none;margin:0;padding:0 2px 0 0;overflow:auto;flex:1;min-height:120px;display:flex;flex-direction:column;gap:6px}
 .cue{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel)}
 .cue.now{border-color:var(--ink)}
@@ -244,6 +261,42 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
         <button class="btn small" id="addCue" title="いまの位置に字幕を追加（N）" disabled>＋ 追加</button>
       </div>
       <div id="listMode" style="display:contents">
+      <div class="ai-bar">
+        <button class="btn small" id="aiFix" title="誤字・変換ミス・聞き間違いなどを、AI（Claude）に直してもらいます" disabled>✨ AI で校正</button>
+        <button class="btn small" id="aiTr" title="字幕を、AI（Claude）にほかの言語へ訳してもらいます" disabled>🌐 AI で翻訳</button>
+        <button class="ic" id="aiSetBtn" title="AI（Claude）の設定" aria-expanded="false" aria-controls="aiPanel">⚙</button>
+        <button class="btn small" id="aiCancel" hidden>中止</button>
+        <span class="note" id="aiStatus" role="status"></span>
+      </div>
+      <div class="prog" id="aiProg" hidden style="margin-top:0;flex:none"><div></div></div>
+      <div class="ai-panel" id="aiPanel" hidden>
+        <div class="field"><span>Claude の API キー（このブラウザにだけ保存）</span><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…"></div>
+        <div class="row two"><label for="aiModel">モデル</label>
+          <select id="aiModel">
+            <option value="claude-opus-5-5">Claude Opus 5.5（いちばん賢い）</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5（速さと賢さの中間）</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5（速い・安い）</option>
+          </select></div>
+        <div class="row two"><label for="aiFixMode">校正のしかた</label>
+          <select id="aiFixMode">
+            <option value="typo">誤字・変換ミスだけ直す</option>
+            <option value="smooth">言い回しも読みやすく整える</option>
+          </select></div>
+        <div class="row two"><label for="aiLang">翻訳先</label><select id="aiLang"></select></div>
+        <div class="row two"><label for="aiTrMode">翻訳の入れ方</label>
+          <select id="aiTrMode">
+            <option value="replace">訳で置き換える</option>
+            <option value="below">元の文の下に訳を足す（2 段）</option>
+          </select></div>
+        <div class="field"><span>ヒント（人名・商品名・用語・動画の内容など。なくても構いません）</span><textarea id="aiHint" rows="2" placeholder="例：料理の動画。話しているのは田中さん。商品名は「もちもち粉」"></textarea></div>
+        <p class="warn">字幕の文とヒントを Anthropic（Claude）に送ります（映像・音声は送りません）。社外秘の素材では使わないでください。</p>
+        <label class="chk"><input type="checkbox" id="aiConsent"> 字幕の文を外部に送ることを了解しました</label>
+        <p class="note">API キーは Claude の開発者向けサイト（platform.claude.com）で作れます。使った分だけ料金がかかります。AI が断ったときは、自動で別のモデルに頼み直します（Haiku を除く）。</p>
+      </div>
+      <div class="ai-review" id="aiReview" hidden>
+        <div class="ai-review-head"><b id="aiRevTitle"></b><span class="spacer"></span><button class="btn small" id="aiUndoAll" title="この AI の変更を、すべて元の文に戻します">すべて戻す</button><button class="ic" id="aiRevClose" title="閉じる">✕</button></div>
+        <ol id="aiRevList"></ol>
+      </div>
         <div class="find">
           <input type="search" id="findText" placeholder="検索" aria-label="検索する言葉">
           <input type="text" id="replText" placeholder="置き換え" aria-label="置き換える言葉">
@@ -2576,6 +2629,244 @@ $('ttsWav').addEventListener('click', async () => {
 // 動画を開き直したら、前の動画の声は使わない
 function ttsReset() { ttsStop(); tts.clear(); $('ttsStatus').dataset.kind = ''; }
 
+// ====================================================================
+// AI（Claude）で校正・翻訳：字幕の文だけを Anthropic の API に送る
+// ====================================================================
+const AI_KEY = 'checkEditor.subtitle.ai';
+const AI_SDK = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.17.0/+esm';
+const AI_CHUNK = 60, AI_PARALLEL = 3; // 1 回に送る字幕の数・同時に送る数
+const AI_LANGS = [
+  ['en', '英語', 'English'], ['ja', '日本語', 'Japanese'], ['zh-Hans', '中国語（簡体字）', 'Simplified Chinese'],
+  ['zh-Hant', '中国語（繁体字）', 'Traditional Chinese'], ['ko', '韓国語', 'Korean'], ['es', 'スペイン語', 'Spanish'],
+  ['fr', 'フランス語', 'French'], ['de', 'ドイツ語', 'German'], ['it', 'イタリア語', 'Italian'], ['pt', 'ポルトガル語', 'Portuguese'],
+  ['vi', 'ベトナム語', 'Vietnamese'], ['th', 'タイ語', 'Thai'], ['id', 'インドネシア語', 'Indonesian'],
+];
+const aiConf = load(AI_KEY, { key: '', model: 'claude-opus-5-5', fixMode: 'typo', lang: 'en', trMode: 'replace', hint: '', consent: false });
+for (const [v, ja] of AI_LANGS) $('aiLang').add(new Option(ja, v));
+for (const [id, k] of [['aiKey', 'key'], ['aiModel', 'model'], ['aiFixMode', 'fixMode'], ['aiLang', 'lang'], ['aiTrMode', 'trMode'], ['aiHint', 'hint'], ['aiConsent', 'consent']]) {
+  const el = $(id);
+  if (el.type === 'checkbox') el.checked = !!aiConf[k]; else el.value = aiConf[k];
+  if (el.tagName === 'SELECT' && el.selectedIndex < 0) { el.selectedIndex = 0; aiConf[k] = el.value; }
+  el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
+    aiConf[k] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : el.value.trim();
+    save(AI_KEY, aiConf);
+  });
+}
+function aiPanel(open) {
+  $('aiPanel').hidden = !open;
+  $('aiSetBtn').setAttribute('aria-expanded', open);
+}
+$('aiSetBtn').addEventListener('click', () => aiPanel($('aiPanel').hidden));
+function aiSay(msg, kind = '') { $('aiStatus').textContent = msg; $('aiStatus').dataset.kind = kind; $('aiStatus').classList.toggle('err', kind === 'err'); }
+
+let aiSdk = null, aiAbort = null, aiStopped = false;
+const aiNoFallback = new Set(); // server-side fallbacks を断られたモデル（それからは付けない）
+async function aiClient() {
+  if (!aiSdk) aiSdk = import(AI_SDK).catch((e) => { aiSdk = null; throw Object.assign(new Error('Claude の部品（SDK）を読み込めませんでした。ネットワークを確かめてください。'), { cause: e, ai: true }); });
+  const mod = await aiSdk;
+  return new mod.default({ apiKey: aiConf.key, dangerouslyAllowBrowser: true, maxRetries: 3, timeout: 10 * 60 * 1000 });
+}
+// 1 回の問い合わせ。返事は JSON（schema のとおり）
+async function aiAsk(client, system, user, schema, signal) {
+  const useFallback = aiConf.model !== 'claude-haiku-5-5' && !aiNoFallback.has(aiConf.model); // Haiku には server-side の代わりがない
+  const req = {
+    model: aiConf.model,
+    max_tokens: 32000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    system,
+    messages: [{ role: 'user', content: user }],
+  };
+  if (useFallback) Object.assign(req, { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+  let msg;
+  try {
+    msg = await client.beta.messages.stream(req, { signal }).finalMessage();
+  } catch (e) {
+    if (useFallback && e && e.status === 400 && /fallback/i.test(e.message || '')) { aiNoFallback.add(aiConf.model); return aiAsk(client, system, user, schema, signal); }
+    throw e;
+  }
+  if (msg.stop_reason === 'refusal') throw Object.assign(new Error('AI がこの字幕の扱いを断りました。'), { ai: true });
+  if (msg.stop_reason === 'max_tokens') throw Object.assign(new Error('AI の返事が長すぎて途中で切れました。'), { ai: true });
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  try { return JSON.parse(text); } catch { throw Object.assign(new Error('AI の返事を読み取れませんでした。'), { ai: true }); }
+}
+function aiErrText(e) {
+  if (!e) return '失敗しました';
+  if (e.ai) return e.message;
+  const st = e.status;
+  if (st === 401) return 'API キーが違うようです（401）。⚙ で確かめてください。';
+  if (st === 403) return 'この API キーでは使えません（403）。';
+  if (st === 404) return 'このモデルが見つかりません（404）。⚙ でモデルを変えてみてください。';
+  if (st === 429) return '使える量の上限にかかりました（429）。少し待ってから、もう一度試してください。';
+  if (st === 402) return '料金の支払い設定を確かめてください（402）。';
+  if (st === 529 || st === 503) return 'Claude が混み合っています。少し待ってから、もう一度試してください。';
+  if (st) return `失敗しました（${st}）：${String(e.message || '').slice(0, 160)}`;
+  if (/connection|fetch|network/i.test(e.message || '') || e.name === 'TypeError') return 'Claude につながりませんでした。ネットワークを確かめてください。';
+  return '失敗しました：' + String(e.message || e).slice(0, 160);
+}
+
+const AI_FIX_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['changes'],
+  properties: { changes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'text', 'reason'],
+    properties: { n: { type: 'integer' }, text: { type: 'string' }, reason: { type: 'string' } } } } },
+};
+const AI_TR_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['items'],
+  properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'text'],
+    properties: { n: { type: 'integer' }, text: { type: 'string' } } } } },
+};
+function aiSystem(kind) {
+  if (kind === 'fix') {
+    return [
+      'You proofread the subtitles (captions) of a video. They were mostly made by automatic speech recognition, so expect wrong kanji from homophones, mis-heard words, missing or extra characters, and misspelled names and terms.',
+      'Rules:',
+      '- Return only the subtitles you change; leave correct ones out. Return an empty list if nothing needs fixing.',
+      '- Keep the meaning, the language and the speaker\'s tone. Never summarize, add or drop content, and never merge or split subtitles.',
+      '- Keep each subtitle about the same length, and keep its line breaks unless one is clearly wrong.',
+      '- Keep the punctuation style the subtitles already use (for example, whether sentences end with 「。」 or use spaces instead of 「、」).',
+      '- Use the neighboring subtitles and the user\'s notes for context. Spell names and terms as the notes do.',
+      aiConf.fixMode === 'smooth'
+        ? '- Fix errors, and also make awkward or wordy phrases easier to read as subtitles (for example, drop fillers such as 「えー」「あの」), without changing the meaning.'
+        : '- Fix errors only: typos, conversion errors, mis-hearings, wrong names or terms, clearly wrong punctuation. Do not rephrase text that is already correct.',
+      '- "reason": a very short explanation in Japanese, 20 characters or fewer (for example 「変換ミス」「聞き間違い」「固有名詞」).',
+      '- "n" is the subtitle number you were given.',
+    ].join('\n');
+  }
+  const lang = (AI_LANGS.find((l) => l[0] === aiConf.lang) || AI_LANGS[0])[2];
+  return [
+    `You translate the subtitles (captions) of a video into ${lang}.`,
+    'Rules:',
+    '- Translate every subtitle you are given, one to one, with the same "n". Never merge, split or skip subtitles.',
+    '- A sentence often runs across several subtitles. Use the surrounding subtitles so each part reads naturally in order.',
+    '- Write natural, concise subtitle text that is easy to read quickly, matching the speaker\'s tone. Use a line break only when a subtitle is long.',
+    '- Use the user\'s notes for names, terms and context.',
+    `- If a subtitle is already in ${lang}, or has no words (music marks, sound tags), return it unchanged.`,
+    '- Output only the translated text: no notes, no quotes, no romanization.',
+  ].join('\n');
+}
+function aiUser(kind, part, before) {
+  const row = (it) => ({ n: it.n, t: fmtSec(it.c.start, false), text: it.orig });
+  const hint = (aiConf.hint || '').trim();
+  return [
+    `Notes from the user about this video:\n<notes>\n${hint || '(none)'}\n</notes>`,
+    before.length ? `Earlier subtitles, for context only (do not return these):\n${JSON.stringify(before.map(row))}` : '',
+    `Subtitles to ${kind === 'fix' ? 'proofread' : 'translate'} (n = number, t = start time):\n${JSON.stringify(part.map(row))}`,
+  ].filter(Boolean).join('\n\n');
+}
+
+async function aiRun(kind) {
+  if (S.busy || !S.cues.length) return;
+  if (!aiConf.key || !aiConf.consent) {
+    aiPanel(true);
+    aiSay(!aiConf.key ? '⚙ の中に Claude の API キーを入れてください' : '「字幕の文を外部に送ることを了解しました」に印を付けてください', 'err');
+    (aiConf.key ? $('aiConsent') : $('aiKey')).focus();
+    return;
+  }
+  aiPanel(false);
+  $('aiReview').hidden = true;
+  const items = S.cues.map((c, i) => ({ c, n: i + 1, orig: c.text })).filter((it) => it.orig.trim());
+  if (!items.length) { aiSay('文の入った字幕がありません', 'err'); return; }
+  const parts = [];
+  for (let i = 0; i < items.length; i += AI_CHUNK) parts.push(items.slice(i, i + AI_CHUNK));
+  const label = kind === 'fix' ? '校正' : '翻訳';
+  S.busy = 'ai'; updateButtons();
+  aiAbort = new AbortController(); aiStopped = false;
+  $('aiCancel').hidden = false;
+  $('aiProg').hidden = false; $('aiProg').firstElementChild.style.width = '3%';
+  aiSay(`AI で${label}しています…（${items.length} 件）`);
+  const got = new Map(); // n → { text, reason }
+  let done = 0, error = null, client = null;
+  try {
+    client = await aiClient();
+    let next = 0;
+    const worker = async () => {
+      while (next < parts.length && !error && !aiAbort.signal.aborted) {
+        const k = next++, part = parts[k];
+        const before = k ? parts[k - 1].slice(-3) : [];
+        const res = await aiAsk(client, aiSystem(kind), aiUser(kind, part, before), kind === 'fix' ? AI_FIX_SCHEMA : AI_TR_SCHEMA, aiAbort.signal);
+        const ns = new Set(part.map((it) => it.n));
+        for (const r of (kind === 'fix' ? res.changes : res.items) || []) {
+          if (r && ns.has(r.n) && typeof r.text === 'string') got.set(r.n, { text: r.text, reason: r.reason || '' });
+        }
+        done++;
+        $('aiProg').firstElementChild.style.width = Math.round(100 * done / parts.length) + '%';
+        if (parts.length > 1) aiSay(`AI で${label}しています…（${done} / ${parts.length}）`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(AI_PARALLEL, parts.length) }, () => worker().catch((e) => { if (!error) error = e; aiAbort.abort(); })));
+  } catch (e) { error = e; }
+  const stopped = aiStopped;
+  S.busy = null; aiAbort = null;
+  $('aiCancel').hidden = true; $('aiProg').hidden = true;
+  // 返ってきた分を反映（送ったあとで手で直した字幕・消した字幕はそのまま）
+  const changes = [];
+  let skipped = 0, missing = 0;
+  for (const it of items) {
+    const r = got.get(it.n);
+    if (!r) { if (kind === 'tr' && !stopped && !error) missing++; continue; }
+    let after = r.text.replace(/\r\n?/g, '\n').trim();
+    if (!after) continue;
+    if (kind === 'tr' && aiConf.trMode === 'below') after = it.orig.trim() + '\n' + after;
+    if (after === it.orig.trim()) continue;
+    if (!S.cues.includes(it.c) || it.c.text !== it.orig) { skipped++; continue; }
+    changes.push({ c: it.c, before: it.orig, after, reason: kind === 'fix' ? r.reason : '' });
+  }
+  if (changes.length) {
+    commit();
+    for (const ch of changes) ch.c.text = ch.after;
+    changed(true);
+  }
+  updateButtons();
+  const notes = [];
+  if (skipped) notes.push(`送ったあとで変えた ${skipped} 件はそのまま`);
+  if (missing) notes.push(`${missing} 件は訳が返らずそのまま`);
+  const tail = notes.length ? `（${notes.join('・')}）` : '';
+  if (error && !stopped) aiSay(aiErrText(error) + (changes.length ? ` それまでの ${changes.length} 件は反映しました。` : ''), 'err');
+  else if (stopped) aiSay(`中止しました。${changes.length ? `それまでの ${changes.length} 件を反映しました。` : ''}`);
+  else if (!changes.length) aiSay(kind === 'fix' ? `直す所は見つかりませんでした${tail}` : `変わった字幕はありませんでした${tail}`);
+  else aiSay(`${changes.length} 件を${kind === 'fix' ? '直しました' : '訳しました'}${tail}。下の一覧で確かめられます（↶ でまとめて戻せます）`);
+  if (changes.length) aiReview(kind, changes);
+}
+function aiReview(kind, changes) {
+  $('aiRevTitle').textContent = `${kind === 'fix' ? 'AI の校正' : 'AI の翻訳'}：${changes.length} 件`;
+  const ol = $('aiRevList');
+  ol.innerHTML = '';
+  for (const ch of changes) {
+    const li = document.createElement('li');
+    li.innerHTML = '<button class="cue-no" title="この字幕へ移動"></button><div class="was"></div><button class="btn small" title="この字幕だけ元の文に戻す">戻す</button><div class="now"></div>';
+    li.querySelector('.was').textContent = ch.before;
+    li.querySelector('.now').textContent = ch.after;
+    if (ch.reason) { const w = document.createElement('span'); w.className = 'why'; w.textContent = '　' + ch.reason; li.querySelector('.now').append(w); }
+    const no = () => S.cues.indexOf(ch.c) + 1;
+    li.querySelector('.cue-no').textContent = no() || '–';
+    li.querySelector('.cue-no').addEventListener('click', () => { if (no()) { select(ch.c.id, true); requestSeek(ch.c.start); } });
+    li.querySelector('.btn').addEventListener('click', (e) => {
+      const off = li.classList.contains('off');
+      const want = off ? ch.before : ch.after; // いまこの文なら、切り替えられる
+      if (!S.cues.includes(ch.c) || ch.c.text !== want) { toast('この字幕はあとで変わったので、切り替えられません'); return; }
+      commit();
+      ch.c.text = off ? ch.after : ch.before;
+      li.classList.toggle('off', !off);
+      e.target.textContent = off ? '戻す' : 'AI の文に';
+      changed(true);
+    });
+    ch.li = li;
+    ol.append(li);
+  }
+  $('aiUndoAll').onclick = () => {
+    const can = changes.filter((ch) => !ch.li.classList.contains('off') && S.cues.includes(ch.c) && ch.c.text === ch.after);
+    if (!can.length) { toast('戻せる字幕はありません'); return; }
+    commit();
+    for (const ch of can) { ch.c.text = ch.before; ch.li.classList.add('off'); ch.li.querySelector('.btn').textContent = 'AI の文に'; }
+    changed(true);
+    toast(`${can.length} 件を元の文に戻しました`);
+  };
+  $('aiReview').hidden = false;
+}
+$('aiRevClose').addEventListener('click', () => { $('aiReview').hidden = true; });
+$('aiFix').addEventListener('click', () => aiRun('fix'));
+$('aiTr').addEventListener('click', () => aiRun('tr'));
+$('aiCancel').addEventListener('click', () => { if (aiAbort) { aiStopped = true; aiAbort.abort(); aiSay('中止しています…'); } });
+
 function setTab(name) {
   document.querySelectorAll('.tabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
   document.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== name; });
@@ -2593,6 +2884,7 @@ function updateButtons() {
   $('ttsTry').disabled = !has || busy || !cueById(S.selId);
   $('ttsClear').disabled = busy || !tts.size;
   $('ttsWav').disabled = busy || !ttsFresh().length;
+  $('aiFix').disabled = $('aiTr').disabled = busy || !n;
   $('undoBtn').disabled = !undoStack.length; $('redoBtn').disabled = !redoStack.length;
   $('fileInput').disabled = $('fileInput2').disabled = busy;
 }
