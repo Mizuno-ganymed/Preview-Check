@@ -1583,6 +1583,7 @@
   const dropTotal = { frames: 0, stalls: 0, fed: 0 }; // ページを開いてからの合計（録画の結果に使う）
   const dropLive = new Set(); // いま数えている動画
   let drawSeq = 0;            // 画面を描いた回数（loop が数える）
+  let dropLoopAt = 0;         // 前に loop が回った時
   function dropStart() {
     dropGen++;
     drop.frames = drop.stalls = drop.maxStall = drop.fed = drop.events = 0;
@@ -1590,6 +1591,7 @@
     drop.at = [];
     drop.mode = state.mode;
     drop.stallEnd = -1e9;
+    drop.stallEv = null;
     dropLive.clear();
   }
   function dropCut() { dropGen++; dropLive.clear(); }
@@ -1611,28 +1613,47 @@
     return p && p.type === 'play' && p.clip === v._clip ? p : false;
   }
   const dropLimit = (d, v) => Math.max(STALL_MS, (2500 * (d.end > d.start && d.start >= 0 ? d.end - d.start : d.dur || 0)) / Math.max(0.0625, v.playbackRate || 1));
+  // 絵が止まった理由（止まっている最中の、その動画の様子から見分ける）
+  //   hold：ほかのトラックより先に進んだので、止めて待たせた　seek：ほかのトラックに合わせ直すシーク
+  //   paused：動画が止められた　wait：動画の処理（読み込み・デコード）が間に合わず、動画が自分で待った
+  //   busy：画面の処理が詰まって、描けなかった　video：動画は動いているのに、絵が出てこなかった
+  const DROP_WHY = { hold: 'ほかのトラックに合わせるために待った', seek: 'ほかのトラックに合わせ直した', paused: '動画が止められた', wait: '動画の処理が間に合わなかった', busy: '画面の処理が詰まった', video: '絵が出てこなかった' };
+  let dropJank = { at: -1e9, ms: 0 }; // 画面の書き換え（loop）の間が大きく空いた、最後の時と長さ
+  function dropWhy(d, v, now) {
+    if (v._hold) return 'hold';
+    if (v.seeking || v._seekTarget != null) return 'seek';
+    if (v.paused) return 'paused';
+    if (v.readyState < 3 || (v._waitAt || 0) > d.wall) return 'wait';
+    if ((dropJank.at > d.wall && dropJank.ms > 80) || (dropLoopAt && now - dropLoopAt > 80)) return 'busy';
+    return 'video';
+  }
+  const dropTrackId = (v) => { const tr = state.mode === 'program' ? tracks.find((t) => t.video === v) : null; return tr ? tr.id : ''; };
   function dropStall(d, v, now, gap) {
     if (!d.late) {
       d.late = true;
-      // ほかのトラックと同じ時に止まったぶんは、まとめて 1 回
+      const who = { id: dropTrackId(v), why: dropWhy(d, v, now) };
+      // ほかのトラックと同じ時に止まったぶんは、まとめて 1 回（どのトラックかは、全部覚える）
       if (d.wall > drop.stallEnd + 50) {
         drop.stalls++; dropTotal.stalls++; drop.events++;
         const c = v._clip, src = drop.mode === 'source';
         const t = src ? Math.max(0, d.start) : state.progT;
         const f = src ? (c.frameTimes && c.frameTimes.length ? srcFrameAt(c, t) + 1 : 0) : Math.floor(t * settings.fps + 1e-6) + 1;
-        if (drop.at.length < 200) drop.at.push({ t, f, stall: true });
-      }
+        drop.stallEv = { t, f, stall: true, ms: Math.round(gap), who: [who] };
+        if (drop.at.length < 200) drop.at.push(drop.stallEv);
+      } else if (drop.stallEv && !drop.stallEv.who.some((w) => w.id === who.id)) drop.stallEv.who.push(who);
+      d.ev = drop.stallEv;
     }
     drop.stallEnd = Math.max(drop.stallEnd, now);
+    if (d.ev && gap > d.ev.ms) d.ev.ms = Math.round(gap);
     if (gap > drop.maxStall) drop.maxStall = gap;
   }
-  function dropLose(key, t, f, ev) {
+  function dropLose(key, t, f, ev, id) {
     if (drop.seen.has(key) || drop.seen.size >= 200000) return ev;
     drop.seen.add(key);
     drop.frames++; dropTotal.frames++;
     if (ev) ev.n++;
     else {
-      ev = { t, f, n: 1 };
+      ev = { t, f, n: 1, id };
       drop.events++;
       if (drop.at.length < 200) drop.at.push(ev);
     }
@@ -1678,21 +1699,22 @@
     if (start > d.end + 0.0005 && (known || v._minDt)) {
       // 知らせは飛んだが、動画は絵を出していて、その間に画面も描いた枚数（落ちたと数えない）
       const shown = Math.max(0, Math.min(pf - d.pf - 1, drawSeq - d.seq)) || 0;
+      const tid = dropTrackId(v);
       let ev = null;
       if (piece) {
         if (((start - d.end) / piece.speed) * fps >= 0.75) {
-          for (const k of dropBetween(d.n, d.end, n, start, (k) => srcTimeInPiece(piece, k / fps)).slice(shown)) ev = dropLose(k, k / fps, k + 1, ev);
+          for (const k of dropBetween(d.n, d.end, n, start, (k) => srcTimeInPiece(piece, k / fps)).slice(shown)) ev = dropLose(k, k / fps, k + 1, ev, tid);
         }
       } else {
         const sf = Math.min(60, known ? srcFps(c) || 60 : 1 / v._minDt);
         const m = Math.min(3000, Math.floor((start - d.end) * sf + 0.25));
         for (let j = shown; j < m; j++) {
           const t = d.end + j / sf;
-          ev = dropLose(Math.round(t * 1000), t, known ? srcFrameAt(c, t) + 1 : 0, ev);
+          ev = dropLose(Math.round(t * 1000), t, known ? srcFrameAt(c, t) + 1 : 0, ev, tid);
         }
       }
     }
-    Object.assign(d, { mt, start, end, n, wall: now, late: false, pf, seq: drawSeq });
+    Object.assign(d, { mt, start, end, n, wall: now, late: false, ev: null, pf, seq: drawSeq });
   }
   // 再生中に、次の区間（クリップの変わり目など）へ進んだ：続きとして数える
   function dropEnter(v, p) {
@@ -1730,8 +1752,14 @@
     L.push(drop.frames ? `コマ落ち：${drop.frames} コマ（${drop.mode === 'source' ? '元の動画' : '完成動画'}のフレームで数えています）` : 'コマ落ち：なし');
     L.push(drop.stalls ? `引っかかり：${drop.stalls} 回（絵が ${STALL_MS / 1000} 秒以上止まった回数。最長 ${(drop.maxStall / 1000).toFixed(2)} 秒）` : '引っかかり：なし');
     if (drop.at.length) {
-      const head = drop.at.slice(0, 6).map((a) => `${a.f ? a.f + ' フレーム目' : fmt(a.t)}（${a.stall ? '止まり' : a.n + ' コマ'}）`);
-      L.push(`位置：${head.join('、')}${drop.events > 6 ? ` ほか ${drop.events - 6} か所` : ''}`);
+      // 1 か所ずつ：どこで・どのトラックが・なぜ
+      const at = (a) => (a.f ? a.f + ' フレーム目' : fmt(a.t));
+      const one = (a) => (a.stall
+        ? `${at(a)}：止まり ${(a.ms / 1000).toFixed(2)} 秒（${a.who.map((w) => (w.id ? w.id + '：' : '') + DROP_WHY[w.why]).join('、')}）`
+        : `${at(a)}：コマ落ち ${a.n} コマ${a.id ? `（${a.id}）` : ''}`);
+      L.push('位置：');
+      for (const a of drop.at.slice(0, 6)) L.push('　' + one(a));
+      if (drop.events > 6) L.push(`　ほか ${drop.events - 6} か所`);
     }
     L.push(state.playing ? '再生中です（数は増えていきます）。' : `直前の再生の結果です。再生を始めるたびに数え直します。${tail}`);
     return L.join('\n');
@@ -1771,6 +1799,7 @@
       id = v.paused ? 0 : v.requestVideoFrameCallback(cb);
       if (md) dropFeed(v, now, md.mediaTime, md.presentedFrames);
     };
+    v.addEventListener('waiting', () => { v._waitAt = performance.now(); }); // 動画が、処理が間に合わずに自分で待った（引っかかりの理由に使う）
     v.addEventListener('play', () => { if (!id) id = v.requestVideoFrameCallback(cb); });
     v.addEventListener('pause', () => { if (id) { v.cancelVideoFrameCallback(id); id = 0; } });
   }
@@ -2319,8 +2348,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210h'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 19:54:51'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 21:40:40'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2405,6 +2434,8 @@
     applyAudioPolicy();
     drawSeq++;
     if (DROP_OK) {
+      if (dropLoopAt && now - dropLoopAt > 80) dropJank = { at: now, ms: now - dropLoopAt };
+      dropLoopAt = now;
       if (state.playing) dropWatch(now);
       renderDrop();
     }
@@ -7086,7 +7117,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
