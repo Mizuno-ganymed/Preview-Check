@@ -166,7 +166,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210k の画面で説明しています</span>
+    <span class="ver">版 1210l の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -206,6 +206,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>3 本のタイムライン（A・B・C）を重ねて、背景と線画、修正前と修正後などを見比べる</li>
     <li>画面に鉛筆で指示を書き込み、声を入れながら、操作ごと録画する（チェック動画の録画）</li>
     <li>編集した結果を、フレーム落ちのない MP4 に書き出す（通常レンダリング）</li>
+    <li>編集の途中の状態を、プロジェクトファイルに保存して、あとで続きから始める</li>
   </ul>
 
   <h3>動画はどこにも送りません</h3>
@@ -239,7 +240,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <figcaption>パソコン用の画面（動画を 2 本読み込み、コンポジション表示にしたところ）</figcaption>
   </figure>
   <dl class="legend">
-    <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。その右に、仕切り線をはさんで <span class="n">3</span> のボタンが続きます。書き出しの進み具合と結果は、このバーのすぐ下（画面の左上）に出ます。ウインドウの幅がせまいとき（およそ 1620 より下）は、1 段に収まるように、ボタンの名前が短くなります（<span class="ui">＋ 新規</span>、<span class="ui">？</span>、<span class="ui">倍率表示</span>、<span class="ui">サムネイル</span>）。</dd>
+    <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">開く</span>・<span class="ui">保存</span>（<a href="#project">プロジェクト</a>）、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。その右に、仕切り線をはさんで <span class="n">3</span> のボタンが続きます。書き出しの進み具合と結果は、このバーのすぐ下（画面の左上）に出ます。ウインドウの幅がせまいとき（およそ 1620 より下）は、1 段に収まるように、ボタンの名前が短くなります（<span class="ui">＋ 新規</span>、<span class="ui">？</span>、<span class="ui">倍率表示</span>、<span class="ui">サムネイル</span>）。</dd>
     <dt><span class="n">2</span></dt><dd><b>クリップ一覧</b>動画の追加、タイムライン A・B・C の切り替え、クリップの並べ替えをします。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
@@ -313,7 +314,38 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </div>
 
   <h3>新しく始める</h3>
-  <p>上のバーの <span class="ui">＋ 新規プロジェクト</span> を押すと、いまのクリップと編集内容を閉じて、新しく始めます。出力サイズや構図ガイドなどの設定は、そのまま残ります。まちがえて押したときは、<kbd>Ctrl</kbd>+<kbd>z</kbd> で戻せます（ページを閉じると戻せません）。</p>
+  <p>上のバーの <span class="ui">＋ 新規プロジェクト</span> を押すと、いまのクリップと編集内容を閉じて、新しく始めます。出力サイズや構図ガイドなどの設定は、そのまま残ります。まちがえて押したときは、<kbd>Ctrl</kbd>+<kbd>z</kbd> で戻せます（ページを閉じると戻せません）。あとで続きをするときは、先に <span class="ui">保存</span> でプロジェクトを保存しておきます。</p>
+
+  <h3 id="project">プロジェクトを保存する・開く</h3>
+  <p>編集の途中の状態を、<b>プロジェクトファイル</b>（<code>.mcvproj</code>）に保存して、あとで続きから始められます。</p>
+  <ul>
+    <li><b>保存</b>：上のバーの <span class="ui">保存</span>（<kbd>Ctrl</kbd>+<kbd>s</kbd>）。はじめは、保存する場所と名前を聞きます。2 回目からは、聞かずに同じファイルへ上書きします。</li>
+    <li><b>別の名前で保存</b>：<kbd>Shift</kbd> を押しながら <span class="ui">保存</span>（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>s</kbd>）。</li>
+    <li><b>開く</b>：上のバーの <span class="ui">開く</span>（<kbd>Ctrl</kbd>+<kbd>o</kbd>）で、プロジェクトファイルを選びます。プロジェクトファイルを画面にドロップしても開けます。</li>
+  </ul>
+  <p>保存したあとは、ブラウザのタブにプロジェクトの名前が出ます（ウインドウの幅が広いときは、上のバーにも出ます）。保存していない変更があるときは、名前と <span class="ui">保存</span> ボタンに <b>＊</b> が付き、そのままページを閉じようとすると、確かめる画面が出ます。</p>
+
+  <h4>動画そのものは、プロジェクトに入りません</h4>
+  <p>プロジェクトファイルに入るのは、編集の内容（どの動画の、どこからどこまでを、どう並べたか など）だけです。動画そのものは入れずに、<b>動画ファイルの場所</b>を覚えます。そのため、プロジェクトファイルは小さく、動画を二重に持つこともありません。</p>
+  <div class="tbl"><table>
+    <tr><th>開く環境</th><th>動画の読み込み</th></tr>
+    <tr><td>保存したのと同じパソコンの、同じブラウザ（Chrome / Edge）</td><td>動画を選び直さずに開けます。ブラウザを開き直したあとは、動画の一覧と <span class="ui">許可して読み込む</span> が出るので、押して、ブラウザの確認で許可してください（確認の画面で「毎回許可する」にあたるものを選ぶと、次からは聞かれなくなります）。</td></tr>
+    <tr><td>別のパソコン・Safari・Firefox・スマホ・タブレット</td><td>動画の一覧が出るので、<span class="ui">動画を選ぶ…</span> で、同じ動画を選び直します（ファイルの名前で合わせます。まとめて選べます）。</td></tr>
+  </table></div>
+  <ul>
+    <li>動画ファイルを<b>移動した・名前を変えた・削除した</b>ときは、一覧のその動画に ✕ が付きます。<span class="ui">動画を選ぶ…</span> か <span class="ui">フォルダから探す…</span>（選んだフォルダと、その下のフォルダから、同じ名前のファイルを探します）で選び直してください。開いたあとに保存し直すと、新しい場所を覚えます。</li>
+    <li>見つからない動画があるままでも開けます（<span class="ui">見つからないものは空白にして開く</span>）。その動画の所は<b>同じ長さの空白</b>になり、ほかのクリップの位置は変わりません。ただし、この状態で上書き保存すると、その動画の編集内容はなくなります。</li>
+    <li>場所を覚えられるのは、パソコンの Chrome / Edge で、<span class="ui">＋ 動画を追加</span>・<span class="ui">＋ 連番フォルダ</span>・ドラッグ＆ドロップで読み込んだものです。字幕エディタから戻した動画のように、ファイルになっていないものは覚えられないので、保存のときに名前を知らせます（いちどファイルに保存してから、読み込み直してください）。</li>
+    <li>PNG 連番は、フォルダの場所を覚えます（<span class="ui">＋ 連番フォルダ</span> か、フォルダごとドロップしたとき）。PNG を 1 枚ずつ選んで読み込んだ連番は、開くときに選び直します。</li>
+    <li>ほかのクリップを開いているときに開くと、いまの内容を閉じることを確かめてから、入れ替えます。</li>
+  </ul>
+
+  <h4>保存されるもの・されないもの</h4>
+  <div class="tbl"><table>
+    <tr><th>保存される</th><td>クリップの並びとタイムライン A・B・C、イン点・アウト点、切った所、伸縮率、静止、反転、音量と音声 off、スライド（キーも）、色抜き、マスク、タイムラインの表示・不透明度・重ね順、空白、参考画（画像ごと入ります）、テキスト、コンポジション設定の 解像度・フレームレート・はめ込み方・音声の削除、開いていた位置</td></tr>
+    <tr><th>保存されない</th><td>鉛筆の書き込み、構図ガイドと重ねて表示（倍率表示など）の設定、録画の設定と保存先、元に戻すの履歴</td></tr>
+  </table></div>
+  <p class="note">新しい版で保存したプロジェクトは、古い版では開けないことがあります（そのときは、ページを読み込み直して新しい版にしてください）。claude.ai の公開ページ（アーティファクト）では、保存はダウンロード、開くときは動画を選び直す形になります。</p>
 </section>
 
 <!-- ============================================================ -->
@@ -432,7 +464,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h3>コンポジションタイムラインで直接さわる</h3>
   <p>コンポジションタイムラインは、コンポジション表示のときに出ます（ソース表示のときは、タイムラインの見出しのスイッチで <span class="ui">全体</span> を押します）。</p>
   <figure>
-    <img src="manual-img/progtl.webp" width="1440" height="270" alt="コンポジションタイムライン。1 本目のクリップの終わりに静止、2 本目のクリップは 2 倍に伸ばしてある">
+    <img src="manual-img/progtl.webp" width="1440" height="219" alt="コンポジションタイムライン。1 本目のクリップの終わりに静止、2 本目のクリップは 2 倍に伸ばしてある">
     <figcaption>1 本目の終わりに「静止 12 フレーム」（斜線）、2 本目は「2倍」（青＝引き伸ばし）にしたところ</figcaption>
   </figure>
   <ul>
@@ -481,7 +513,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h3>タイムラインごとの設定</h3>
   <div class="split">
     <figure>
-      <img src="manual-img/lanehead.webp" width="235" height="202" alt="コンポジションタイムラインの左の欄。C・B・A それぞれに、名前、目、音符、マスク、上下の三角のボタンと、不透明度の数字の欄が、横 1 列に並んでいる">
+      <img src="manual-img/lanehead.webp" width="232" height="151" alt="コンポジションタイムラインの左の欄。C・B・A それぞれに、名前、目、音符、マスク、上下の三角のボタンと、不透明度の数字の欄が、横 1 列に並んでいる">
       <figcaption>コンポジションタイムラインの左の欄</figcaption>
     </figure>
     <div class="split-text">
@@ -525,7 +557,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">8</span>スライド（位置・スケール・回転）</h2>
   <p>クリップの映像を、動かす・拡大縮小する・回すことができます。キーを打てば、パンや T.U.／T.B. のような動きも付けられます。コンポジション表示で使います。</p>
   <figure>
-    <img src="manual-img/slide.webp" width="1190" height="586" alt="スライドをオンにした画面。動画ビューの中央に、矢印と輪でできたマニピュレータが出ている">
+    <img src="manual-img/slide.webp" width="1190" height="637" alt="スライドをオンにした画面。動画ビューの中央に、矢印と輪でできたマニピュレータが出ている">
     <figcaption>✥ スライドをオンにすると、動画ビューにマニピュレータ（操作用の印）が出ます。書き出した動画には入りません</figcaption>
   </figure>
   <h3>画面で直接動かす</h3>
@@ -573,7 +605,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3>鉛筆で書き込む</h3>
   <figure>
-    <img src="manual-img/pencil.webp" width="1190" height="586" alt="鉛筆をオンにして、動画ビューに赤い丸と矢印を書き込んだ画面。右のパネルに鉛筆のメニューが出ている">
+    <img src="manual-img/pencil.webp" width="1190" height="637" alt="鉛筆をオンにして、動画ビューに赤い丸と矢印を書き込んだ画面。右のパネルに鉛筆のメニューが出ている">
     <figcaption>鉛筆をオンにすると、右のパネルに道具・色・太さのメニューが出ます</figcaption>
   </figure>
   <ul>
@@ -589,7 +621,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3 id="text">文字を入れる（テキスト）</h3>
   <figure>
-    <img src="manual-img/text.webp" width="1190" height="586" alt="テキストをオンにして、動画ビューに文字を 2 つ置いた画面。右のパネルに、文字の入力欄、音声入力のボタン、大きさ・色・出す時間の欄が出ている。タイムラインのいちばん上に、テキストの段がある">
+    <img src="manual-img/text.webp" width="1440" height="857" alt="テキストをオンにして、動画ビューに文字を 2 つ置いた画面。右のパネルに、文字の入力欄、音声入力のボタン、大きさ・色・出す時間の欄が出ている。タイムラインのいちばん上に、テキストの段がある">
     <figcaption>テキストをオンにすると、右のパネルに入力欄が出て、タイムラインのいちばん上に「Ｔ」の段が出ます</figcaption>
   </figure>
   <p>画面の好きな場所に、文字を置けます。文字は、<b>いちばん上のレイヤー</b>（どのタイムラインの絵よりも手前）に載り、<b>チェック動画の録画にも、通常レンダリングにも入ります</b>。出しておく時間を決められるので、「このカットの間だけ出す指示」が書けます。</p>
@@ -634,7 +666,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3>構図ガイド</h3>
   <figure>
-    <img src="manual-img/guides.webp" width="1190" height="586" alt="三分割と黄金螺旋のガイドを動画ビューに重ねた画面。右のパネルは構図ガイドのタブ">
+    <img src="manual-img/guides.webp" width="1190" height="637" alt="三分割と黄金螺旋のガイドを動画ビューに重ねた画面。右のパネルは構図ガイドのタブ">
     <figcaption>三分割と黄金螺旋を出したところ</figcaption>
   </figure>
   <ul>
@@ -650,7 +682,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 <section id="export">
   <h2><span class="no">10</span>動画に書き出す</h2>
   <figure>
-    <img src="manual-img/topbar.webp" width="1198" height="43" alt="上のバー。環境設定、ヘルプの右に、チェック動画の録画と通常レンダリングのボタンがある。その右に、仕切り線をはさんで、重ねて表示のボタンが続く">
+    <img src="manual-img/topbar.webp" width="1083" height="43" alt="上のバー。環境設定、ヘルプの右に、チェック動画の録画と通常レンダリングのボタンがある。その右に、仕切り線をはさんで、重ねて表示のボタンが続く">
     <figcaption>書き出しのボタンは、上のバーにあります（<b>？ ヘルプ</b> の右）</figcaption>
   </figure>
   <p>書き出し方は 2 つあります。目的で使い分けます。</p>
@@ -818,7 +850,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <p>スマホ・タブレットで開くと、確認に使う操作に絞った画面になります。</p>
       <h4>画面の並び</h4>
       <ul>
-        <li><b>上のバー</b>：<span class="ui">＋ 新規</span>（新規プロジェクト）、歯車（<span class="ui">⚙</span> 環境設定）、<span class="ui">？</span>（この説明書）が並びます。</li>
+        <li><b>上のバー</b>：<span class="ui">＋ 新規</span>（新規プロジェクト）、歯車（<span class="ui">⚙</span> 環境設定）、<span class="ui">？</span>（この説明書）が並びます。プロジェクトの <span class="ui">開く</span>・<span class="ui">保存</span> は、<span class="ui">クリップ</span> タブの下のほうにあります（<a href="#project">プロジェクトを保存する・開く</a>。動画は、開くときに選び直します）。</li>
         <li><b>その下の段</b>：左に <span class="ui">＋ 動画を追加</span>、右に <span class="ui">ソース / コンポ</span>（コンポ＝コンポジション）。その間に <span class="ui">● 録画</span> と <span class="ui">▶ レンダリング</span> が並びます（ソース表示でもコンポジション表示でも出ます）。切り替えても、この段の高さとスイッチの位置は変わりません。</li>
         <li><b>再生ボタンの上</b>：「14 / 120 フレーム（24fps）」のようなフレーム番号が出ます（時間は出しません）。Android では、その下の行に<a href="#droplamp">コマ落ちの表示</a>が出ます（iPhone・iPad では出ません）。</li>
         <li><b>再生ボタンの下の段</b>：左から <span class="ui">In</span>・<span class="ui">記憶</span>・<span class="ui">記憶を表示</span>・<span class="ui">Out</span>。</li>
@@ -872,6 +904,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>Delete</kbd></td><td>選んでいるテキストを削除（テキストがオンのとき）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd></td><td>やり直し（<kbd>Ctrl</kbd>+<kbd>y</kbd> でも）</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>s</kbd></td><td>プロジェクトを保存（<kbd>Shift</kbd> も押すと、別の名前で保存）</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>o</kbd></td><td>プロジェクトを開く</td></tr>
   </table></div>
   <h3>鉛筆</h3>
   <div class="tbl"><table class="keys">
@@ -893,6 +927,9 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 <section id="trouble">
   <h2><span class="no">16</span>困ったとき</h2>
   <dl class="qa">
+    <dt>プロジェクトを開くと、動画を選び直すように言われる／毎回、許可を聞かれる</dt>
+    <dd>プロジェクトファイルには動画そのものは入っておらず、動画の場所を、保存したブラウザが覚えています（<a href="#project">プロジェクトを保存する・開く</a>）。別のパソコン・別のブラウザ・スマホで開いたとき、ブラウザの履歴やサイトのデータを消したとき、動画を移動・改名したときは、選び直しになります。同じブラウザで毎回許可を聞かれるのは、ブラウザの安全のための決まりです。確認の画面で「毎回許可する」にあたるものを選ぶと、聞かれなくなります。</dd>
+
     <dt>開いたら「このブラウザでは … が使えません」と出た</dt>
     <dd>そのブラウザでは、書かれている機能が使えません。すべての機能を使うには、パソコンの Chrome または Edge（最新版）で開いてください。</dd>
 
@@ -955,7 +992,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210k）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210l）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

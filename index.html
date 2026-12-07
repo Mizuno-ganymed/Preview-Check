@@ -32,6 +32,11 @@
     </span>
     <div class="project-actions">
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）"><span class="lbl-long">＋ 新規<span class="lbl-wide">プロジェクト</span></span><span class="lbl-short">＋ 新規</span></button>
+      <!-- プロジェクト（編集の内容）をファイルに保存・開く。動画そのものは入れない（app.js「プロジェクトの保存・読み込み」） -->
+      <button class="btn small" id="openProjectBtn" title="保存したプロジェクト（.mcvproj）を開く（Ctrl+O）。プロジェクトファイルを、画面にドロップしても開けます">開く</button>
+      <button class="btn small" id="saveProjectBtn" title="プロジェクト（編集の内容）を保存する（Ctrl+S）。別の名前で保存するときは、Shift を押しながら（Ctrl+Shift+S）。動画そのものは入りません（動画の場所を覚えます）"><span>保存<span id="saveDirty" hidden> ＊</span></span></button>
+      <span class="proj-name lbl-wide" id="projName" hidden></span>
+      <input type="file" id="projInput" hidden>
     </div>
     <!-- 環境設定は「新規プロジェクト」のすぐ隣（録画中も押せるよう、project-actions の外に置く） -->
     <button class="btn small" id="prefsBtn" aria-label="環境設定" title="画面の種類・重ねて表示・コンポジション設定・このツールについて"><span class="lbl-long">⚙ 環境設定</span><span class="lbl-short">⚙</span></button>
@@ -88,6 +93,12 @@
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
     </div>
+    <!-- スマホ・タブレット用：プロジェクトを開く・保存（上のバーに入りきらないので、ここに置く。パソコン用の画面では、上のバーのボタン） -->
+    <div class="mobile-proj" id="mobileProj">
+      <span class="mp-label">プロジェクト<span class="mp-name" id="projNameM"></span></span>
+      <button class="btn" id="openProjectBtnM" title="保存したプロジェクト（.mcvproj）を開く">開く</button>
+      <button class="btn" id="saveProjectBtnM" title="プロジェクト（編集の内容）を保存する。動画そのものは入りません">保存</button>
+    </div>
   </aside>
 
   <!-- 中央: プレビュー -->
@@ -107,9 +118,9 @@
       <div class="overlay-toggles" id="ovToggles">
         <!-- 構図ガイドの表示／非表示（表示している間は色が付く）。どのガイドを出すかは、画面右の「構図ガイド」タブ -->
         <button class="btn small guides-chk on" id="guidesToggle" aria-pressed="true" title="構図ガイドを表示／非表示 (g)。どのガイドを出すかは、画面右の「構図ガイド」タブで選びます">構図ガイド</button>
-        <button class="btn small on" id="ovBadge" role="switch" aria-checked="true" title="クリップ尺の倍率表示：いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します（最初は右上。位置は環境設定の「重ねて表示」で選べます）"><span class="lbl-wide">クリップ尺の</span>倍率表示</button>
+        <button class="btn small on" id="ovBadge" role="switch" aria-checked="true" title="クリップ尺の倍率表示：いまの区間のクリップ尺の倍率（尺0.5倍 など）を表示します（最初は右上。位置は環境設定の「重ねて表示」で選べます）"><span><span class="lbl-wide">クリップ尺の</span>倍率表示</span></button>
         <button class="btn small on" id="ovFrame" role="switch" aria-checked="true" title="フレーム番号：いま映っているクリップのファイル名と、フレーム番号（そのクリップの何フレーム目か / 全フレーム数）を表示します（最初は左下。位置は環境設定の「重ねて表示」で選べます）">フレーム番号</button>
-        <button class="btn small" id="ovPip" role="switch" aria-checked="false" title="サムネイル表示：画面の隅に小さく重ねます（コンポジション表示のとき。最初は左上）。オンにすると、画面右の「プロパティ」で、表示するものと大きさを選べます。位置は環境設定の「重ねて表示」で選べます">サムネイル<span class="lbl-wide">表示</span></button>
+        <button class="btn small" id="ovPip" role="switch" aria-checked="false" title="サムネイル表示：画面の隅に小さく重ねます（コンポジション表示のとき。最初は左上）。オンにすると、画面右の「プロパティ」で、表示するものと大きさを選べます。位置は環境設定の「重ねて表示」で選べます"><span>サムネイル<span class="lbl-wide">表示</span></span></button>
         <!-- サムネイル表示のメニュー：ふだんは右のプロパティパネルに出す（app.js の placeToolMenus が移す）。パネルが見えていないときは、ここ -->
         <div class="pencil-tools" id="pipTools">
           <div class="trow"><span class="lbl">表示するもの</span>
@@ -757,10 +768,27 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
     <button class="btn" value="cancel" autofocus>やめる</button>
   </form>
 </dialog>
+<dialog id="projDialog">
+  <h3 id="projDlgTitle">プロジェクトを開く</h3>
+  <p class="dlg-text" id="projDlgLead">いま開いているクリップと編集内容は、閉じます（保存していない変更は、なくなります）。</p>
+  <ul class="proj-media" id="projMedia"></ul>
+  <p class="dlg-text muted" id="projDlgNote"></p>
+  <div class="dlg-actions" id="projFind">
+    <button type="button" class="btn primary" id="projGrant">許可して読み込む</button>
+    <button type="button" class="btn" id="projPick">動画を選ぶ…</button>
+    <button type="button" class="btn" id="projPickDir">フォルダから探す…</button>
+  </div>
+  <div class="dlg-actions">
+    <button type="button" class="btn primary" id="projOpen">開く</button>
+    <button type="button" class="btn" id="projCancel">キャンセル</button>
+  </div>
+  <input type="file" id="projPickInput" multiple hidden>
+  <input type="file" id="projPickDirInput" webkitdirectory multiple hidden>
+</dialog>
 <dialog id="newProjDialog">
   <h3>新規プロジェクト</h3>
   <p class="dlg-text">いまのクリップと編集内容（トリム・キー・伸縮率・静止・反転・鉛筆の書き込み）を閉じて、新しいプロジェクトを始めます。出力サイズや構図ガイドなどの設定はそのまま残ります。</p>
-  <p class="dlg-text muted">間違えたときは、元に戻す（Ctrl+Z）でクリップと編集内容を戻せます（ページを閉じると戻せません）。</p>
+  <p class="dlg-text muted">間違えたときは、元に戻す（Ctrl+Z）でクリップと編集内容を戻せます（ページを閉じると戻せません）。あとで続きをするときは、先に上のバーの「保存」でプロジェクトを保存してください。</p>
   <form method="dialog" class="dlg-actions">
     <button class="btn primary" value="discard">新規作成</button>
     <button class="btn" value="cancel" autofocus>キャンセル</button>

@@ -2868,8 +2868,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 22:51:58'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210l'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 23:01:40'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -3056,6 +3056,7 @@
   }
   /** 変更の直前に呼ぶ */
   function commit() {
+    markProjectDirty();
     undoStack.push(snapshot());
     if (undoStack.length > 200) undoStack.shift();
     redoStack.length = 0;
@@ -3079,6 +3080,8 @@
   function addFiles(files) {
     if (blockedWhileRec()) return;
     const list = Array.from(files);
+    const proj = list.find(isProjectFile); // プロジェクトファイル（.mcvproj）をドロップ・選んだとき：開く
+    if (proj) { openProjectFile(proj, fileHandles.get(proj) || null); return; }
     const vids = list.filter((f) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|ogv|avi)$/i.test(f.name));
     const pngs = list.filter((f) => window.ImageSequence.isPng(f));
     if (!vids.length && !pngs.length) { toast('動画ファイルか PNG の連番が見つかりません'); return; }
@@ -3139,7 +3142,16 @@
       clips.push(c);
       if (first && !selectedClip()) state.selectedId = c.id;
       first = false;
-      if (audioCtx) attachAudio(c);
+      hookClip(c);
+    }
+    refreshAll();
+  }
+  // クリップの読み込みが済んだときの処理をつなぐ。
+  //   saved（プロジェクトに保存されていた編集内容）を渡すと、読み込めたときに、その内容を入れる（渡さなければ、動画の全体を使う）。
+  //   読み込めた・読み込めなかった が決まったら終わる Promise を返す
+  function hookClip(c, saved) {
+    if (audioCtx) attachAudio(c);
+    const done = new Promise((resolve) => {
       c.video.addEventListener('loadedmetadata', async () => {
         // 画面録画などの WebM は長さの情報がない（Infinity）ことがある。最後までシークさせて長さを確定させる
         if (!isFinite(c.video.duration)) await probeDuration(c.video);
@@ -3147,8 +3159,8 @@
         c.width = c.video.videoWidth;
         c.height = c.video.videoHeight;
         if (!isFinite(c.duration)) c.duration = 0;
-        c.in = 0;
-        c.out = c.duration;
+        if (saved) applyClipDoc(c, saved);
+        else { c.in = 0; c.out = c.duration; }
         c.ready = c.duration > 0;
         if (!c.ready) { c.failed = true; toast(`${c.name}: 読み込めませんでした`); }
         if (c.hasAudio == null) {
@@ -3157,8 +3169,10 @@
           else if (v.audioTracks && 'length' in v.audioTracks) c.hasAudio = v.audioTracks.length > 0;
         }
         const wantPlay = state.pendingPlay; // 読み込み前に押された再生（下の selectClip で消えないように先に覚える）
-        if (!selectedClip()) selectClip(c.id);
-        else if (c.id === state.selectedId) selectClip(c.id);
+        if (!saved || c.track === activeTid) { // プロジェクトを開いたとき：編集中でないトラックのクリップは、選ばない
+          if (!selectedClip()) selectClip(c.id);
+          else if (c.id === state.selectedId) selectClip(c.id);
+        }
         applyOutputSize();
         refreshAll();
         // コンポジション表示のまま追加したとき：タイムラインに入ったので、いまの位置の絵を出し直す
@@ -3170,16 +3184,18 @@
         if (c.ready && !wantPlay) primeVideo(c.video);
         if (wantPlay && c.ready && (state.mode === 'program' || c.id === state.selectedId)) { state.pendingPlay = false; play(); }
         else if (wantPlay && !(c.failed && c.id === state.selectedId)) state.pendingPlay = true;
+        resolve();
       }, { once: true });
       c.video.addEventListener('error', () => {
         c.failed = true;
         if (state.pendingPlay && (state.selectedId === c.id || !clips.some((x) => x.ready))) state.pendingPlay = false;
         toast(`${c.name}: このブラウザでは再生できない形式です`);
         refreshAll();
+        resolve();
       }, { once: true });
-      updateClipGain(c);
-    }
-    refreshAll();
+    });
+    updateClipGain(c);
+    return done;
   }
 
   // 長さが分からない動画の長さを確定させる（いったん最後へシークすると durationchange で長さが入る）
@@ -5621,8 +5637,9 @@
     msg.textContent = '';
     msg.classList.remove('ng');
     const okLabel = image ? 'ここに保存' : 'ここに保存して書き出す';
+    const what = image === 'project' ? 'プロジェクト' : '画像';
     ok.textContent = okLabel;
-    $('#saveDialogText').textContent = image ? '画像を保存する場所とファイル名です。' : '書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。';
+    $('#saveDialogText').textContent = image ? `${what}を保存する場所とファイル名です。` : '書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。';
     d.showModal();
     inp.focus();
     const st = inp.value.length - name.length;
@@ -6683,11 +6700,565 @@
   // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
   if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; $('#subtitleBtn').hidden = true; $('#subtitleNote').hidden = false; }
   $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
+  // ====================================================================
+  // プロジェクトの保存・読み込み
+  // ====================================================================
+  /*
+   * プロジェクトファイル（.mcvproj。中身は JSON）には「編集の内容」だけを入れる。動画そのものは入れない。
+   *   動画の場所：Chrome / Edge では、読み込んだときのファイルハンドル（FileSystemFileHandle。PNG 連番はフォルダ）を、
+   *     このブラウザの IndexedDB に、プロジェクトの id ごとに覚えておく。開くときは、読む許可をもらって読み直す。
+   *   覚えていないとき（別のパソコン・Safari・Firefox・スマホ、ファイルを動かした）は、動画を選び直してもらい、名前で合わせる。
+   *   参考画（静止画）は小さいので、プロジェクトファイルの中に入れる。空白は作り直す。
+   * 入れないもの：鉛筆の書き込み、構図ガイド・重ねて表示などの画面の設定、録画の設定（このブラウザの設定のまま）。
+   */
+  const PROJ_EXT = '.mcvproj';
+  const PROJ_FORMAT = 1;
+  const PROJ_TYPES = [{ description: 'MotionCheck Video プロジェクト', accept: { 'application/json': [PROJ_EXT] } }];
+  const VIDEO_EXTS = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.ogv', '.avi'];
+  const project = { id: null, name: '', handle: null, dirty: false };
+  const fileHandles = new WeakMap(); // File → FileSystemFileHandle
+  const fileDirs = new WeakMap();    // File → 入っているフォルダ（FileSystemDirectoryHandle）。PNG 連番の場所として覚える
+  // ファイルの場所（ハンドル）を受け取れるか：Chrome / Edge で、このページを直接開いているとき（スマホ用の画面では、端末のふつうの選択画面を使う）
+  const canPickHandles = () => !!window.showOpenFilePicker && window.self === window.top && !(desktop && desktop.fs) && !document.body.classList.contains('mobile');
+  const canPickProject = () => !!window.showSaveFilePicker && !!window.showOpenFilePicker && window.self === window.top && !(desktop && desktop.fs);
+  const isProjectFile = (f) => /\.mcvproj$/i.test(f.name);
+  const newProjId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const relDir = (f) => (f.webkitRelativePath || '').replace(/[^/]*$/, '');
+
+  // プロジェクトの名前：ブラウザのタブ（ページのタイトル）に出す。上のバーには、幅に余裕があるときだけ出す。
+  // 保存していない変更があるときは、名前と「保存」ボタンに ＊ を付ける
+  const BASE_TITLE = document.title;
+  const SAVE_TITLE = $('#saveProjectBtn').title;
+  function renderProjectName() {
+    const n = $('#projName'), dirty = !!project.name && project.dirty;
+    n.hidden = !project.name;
+    n.textContent = project.name ? project.name + (dirty ? ' ＊' : '') : '';
+    const tip = project.name ? `プロジェクト「${project.name}」${dirty ? '：保存していない変更があります' : '：保存済み'}` : '';
+    n.title = tip;
+    $('#saveDirty').hidden = !dirty;
+    $('#projNameM').textContent = n.textContent;
+    $('#saveProjectBtn').title = tip ? `${tip}\n${SAVE_TITLE}` : SAVE_TITLE;
+    document.title = project.name ? `${project.name}${dirty ? ' ＊' : ''} — ${BASE_TITLE}` : BASE_TITLE;
+  }
+  function markProjectDirty() {
+    if (project.dirty) return;
+    project.dirty = true;
+    if (project.name) renderProjectName();
+  }
+
+  // ---- 読み込むときに、ファイルの場所も受け取る（Chrome / Edge）
+  async function handlesToFiles(hs) {
+    const out = [];
+    for (const h of hs) {
+      const f = await h.getFile().catch(() => null);
+      if (f) { fileHandles.set(f, h); out.push(f); }
+    }
+    return out;
+  }
+  // フォルダの中のファイルを集める（下のフォルダも）。webkitRelativePath は、連番をフォルダごとに分けるのに使う。
+  // wanted（名前の Set）を渡すと、その名前のファイルだけを集める
+  async function walkDirHandle(dir, path, out = [], wanted = null, depth = 0) {
+    const here = path + dir.name + '/';
+    for await (const h of dir.values()) {
+      if (h.kind === 'file') {
+        if (wanted && !wanted.has(h.name)) continue;
+        const f = await h.getFile().catch(() => null);
+        if (!f) continue;
+        try { Object.defineProperty(f, 'webkitRelativePath', { value: here + f.name }); } catch { /* 読み取り専用 */ }
+        fileHandles.set(f, h);
+        fileDirs.set(f, dir);
+        out.push(f);
+      } else if (depth < 8) await walkDirHandle(h, here, out, wanted, depth + 1);
+    }
+    return out;
+  }
+  let pickBypass = false; // true の間は、ふつうのファイル選択をそのまま出す
+  const classicPick = (sel) => { pickBypass = true; try { $(sel).click(); } finally { pickBypass = false; } };
+  async function pickFilesWithHandles() {
+    let hs;
+    try {
+      hs = await window.showOpenFilePicker({
+        id: 'motioncheck-add', multiple: true, startIn: 'videos',
+        types: [{ description: '動画・PNG 連番', accept: { 'video/*': VIDEO_EXTS, 'image/png': ['.png'] } }],
+      });
+    } catch (e) {
+      if (!(e && e.name === 'AbortError')) classicPick('#fileInput'); // 使えない環境：ふつうの選択画面へ
+      return;
+    }
+    addFiles(await handlesToFiles(hs));
+  }
+  async function pickDirWithHandles() {
+    let dir;
+    try { dir = await window.showDirectoryPicker({ id: 'motioncheck-seq', mode: 'read', startIn: 'videos' }); }
+    catch (e) {
+      if (!(e && e.name === 'AbortError')) classicPick('#seqDirInput');
+      return;
+    }
+    addFiles(await walkDirHandle(dir, ''));
+  }
+
+  // ---- 保存
+  const readDataUrl = (file) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(file);
+  });
+  function dataUrlFile(url, name) {
+    const i = typeof url === 'string' && url.startsWith('data:') ? url.indexOf(',') : -1;
+    if (i < 0) return null;
+    const head = url.slice(5, i);
+    try {
+      const bin = /;base64$/i.test(head) ? atob(url.slice(i + 1)) : decodeURIComponent(url.slice(i + 1));
+      const a = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k);
+      return new File([a], name, { type: head.replace(/;.*$/, '') || 'image/png' });
+    } catch { return null; }
+  }
+  // いまの編集内容を、プロジェクトファイルの中身にする。
+  //   handles: 覚えておくファイルの場所（media の id → ハンドル）／ lost: 場所を覚えられなかったものの名前
+  async function projectDoc() {
+    buildPieces();
+    const media = [], handles = {}, lost = [], midOf = new Map();
+    const mediaOf = async (c) => {
+      if (midOf.has(c.file)) return midOf.get(c.file);
+      const mid = 'm' + (media.length + 1) + Math.random().toString(36).slice(2, 7);
+      midOf.set(c.file, mid);
+      if (c.still) media.push({ id: mid, kind: 'image', name: c.name, data: await readDataUrl(c.file) });
+      else if (c.seq) {
+        const files = c.seq.files;
+        media.push({ id: mid, kind: 'seq', name: c.seq.name, fps: c.seq.fps, files: files.map((f) => f.name), size: c.seq.size });
+        const dir = fileDirs.get(files[0]);
+        if (dir && files.every((f) => fileDirs.get(f) === dir)) handles[mid] = dir; else lost.push(c.seq.name);
+      } else {
+        media.push({ id: mid, kind: 'video', name: c.file.name, size: c.file.size, modified: c.file.lastModified || 0 });
+        const h = fileHandles.get(c.file);
+        if (h) handles[mid] = h; else lost.push(c.file.name);
+      }
+      return mid;
+    };
+    const clipDoc = async (c) => {
+      const d = {
+        dur: clipOutDuration(c), in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
+        keys: c.keys.map(({ id, ...k }) => k), muted: !!c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV,
+        tf: { ...c.tf }, tfKeys: c.tfKeys.map(({ id, ...k }) => k), key: { ...c.key },
+      };
+      if (c.gap) d.gap = true;
+      else {
+        d.media = await mediaOf(c);
+        d.duration = c.duration;
+        if (c.still) d.still = true;
+        if (c.memo) d.memo = c.memo;
+      }
+      return d;
+    };
+    const doc = {
+      app: 'MotionCheck Video', format: PROJ_FORMAT, build: BUILD, saved: new Date().toISOString(), id: project.id,
+      settings: { res: settings.res, customW: settings.customW, customH: settings.customH, fit: settings.fit, fps: settings.fps, noAudio: !!settings.noAudio },
+      active: activeTid, stack: stackOrder.slice(), progT: state.progT,
+      tracks: [], media,
+      texts: texts.map(({ id, ...x }) => x), textVisible: textTool.visible,
+    };
+    for (const tr of tracks) {
+      const cl = [];
+      for (const c of tr.clips) if (c.ready) cl.push(await clipDoc(c));
+      doc.tracks.push({ id: tr.id, visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: JSON.parse(JSON.stringify(tr.mask)), clips: cl });
+    }
+    return { doc, handles, lost };
+  }
+  function projectDefaultName() {
+    const c = allClips().find((x) => !x.gap && !x.still);
+    const base = c ? c.name.replace(/\.[^.]+$/, '').replace(/[#_\-. ]+$/, '').replace(/[\\/:*?"<>|]/g, '_') : '';
+    return base || 'project';
+  }
+  /** プロジェクトを保存する。saveAs = true で、別の名前で保存（保存先を聞き直す） */
+  async function saveProject(saveAs) {
+    if (blockedWhileRec()) return false;
+    if (!allClips().some((c) => c.ready) && !texts.length) { toast('保存するものがありません（動画を読み込んでから保存してください）', null, 3000); return false; }
+    let handle = project.handle, name = project.name || projectDefaultName(), target = null;
+    const fresh = !!saveAs || !handle;
+    // ※ 保存先を選ぶ画面は、押した直後にしか出せない。この前に await を入れないこと
+    if (canPickProject()) {
+      if (fresh) {
+        try { handle = await window.showSaveFilePicker({ suggestedName: name + PROJ_EXT, id: 'motioncheck-project', startIn: 'documents', types: PROJ_TYPES }); }
+        catch (e) {
+          if (e && e.name === 'AbortError') return false; // キャンセル
+          handle = null;
+        }
+      } else {
+        // 開いたプロジェクトへの上書き：書き込みの許可をもらう
+        try {
+          if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+            toast('上書きが許可されませんでした（保存していません）', null, 3000);
+            return false;
+          }
+        } catch { /* 下の書き込みで分かる */ }
+      }
+    } else handle = null;
+    if (!handle && desktop && desktop.fs) {
+      target = await chooseDesktopPath(name + PROJ_EXT, 'project');
+      if (!target) return false;
+    }
+    if (saveAs || !project.id) project.id = newProjId();
+    const { doc, handles, lost } = await projectDoc();
+    const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
+    try {
+      if (handle) {
+        const w = await handle.createWritable();
+        await w.write(blob);
+        await w.close();
+        name = handle.name.replace(/\.mcvproj$/i, '') || name;
+      } else if (target) {
+        await saveToTarget(target, blob);
+        name = String(target.name || name).replace(/\.mcvproj$/i, '');
+      } else if ((await download(blob, name + PROJ_EXT)) === false) return false;
+    } catch (e) {
+      showMessage('プロジェクトを保存できませんでした：' + ((e && e.message) || e));
+      return false;
+    }
+    const kept = Object.keys(handles).length;
+    if (kept) { try { await kvSet('proj.' + project.id, { name, saved: Date.now(), media: handles }); } catch { /* 覚えられない環境：開くときに選び直す */ } }
+    Object.assign(project, { handle: handle || null, name, dirty: false });
+    renderProjectName();
+    const needs = doc.media.filter((m) => m.kind !== 'image').length;
+    if (!needs || (kept && !lost.length)) toast(`プロジェクト「${name}」を保存しました`, null, 2600);
+    else if (!kept) toast(`プロジェクト「${name}」を保存しました（開くときに、動画を選び直します）`, null, 5000);
+    else showMessage(`プロジェクト「${name}」を保存しました。\n\n次のものは、場所を覚えられませんでした（開くときに選び直します）：\n・${lost.join('\n・')}\n\n字幕エディタで作った動画などは、いちどファイルに保存してから読み込むと、場所を覚えられます。`);
+    return true;
+  }
+
+  // ---- 開く
+  let opening = null; // 開こうとしているプロジェクト：{ doc, name, handle, res: Map(media の id → { state: 'ok' | 'ask' | 'miss', file, files, handle, note }) }
+  async function openProjectPick() {
+    if (blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中は開けません'); return; }
+    if (canPickProject()) {
+      try {
+        const [h] = await window.showOpenFilePicker({ id: 'motioncheck-project', multiple: false, startIn: 'documents', types: PROJ_TYPES });
+        openProjectFile(await h.getFile(), h);
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    $('#projInput').click();
+  }
+  // 覚えている場所（ハンドル）から読む。ask = true のときは、読む許可をもらう（ボタンを押した直後だけできる）
+  async function resolveStored(m, h, ask) {
+    if (m.kind === 'image') {
+      const f = dataUrlFile(m.data, m.name || 'image.png');
+      return f ? { state: 'ok', file: f, note: '' } : { state: 'miss', note: '画像を読めません' };
+    }
+    if (!h || typeof h.queryPermission !== 'function') return { state: 'miss', note: '' };
+    let p = 'prompt';
+    try {
+      p = await h.queryPermission({ mode: 'read' });
+      if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'read' });
+    } catch { /* 押してから時間がたった など：もう一度押してもらう */ }
+    if (p !== 'granted') return { state: 'ask', handle: h, note: ask && p === 'denied' ? '許可されませんでした' : '' };
+    try {
+      if (m.kind === 'video') {
+        if (h.kind !== 'file') return { state: 'miss', note: '' };
+        const f = await h.getFile();
+        if (f.name !== m.name) return { state: 'miss', note: '' };
+        fileHandles.set(f, h);
+        return { state: 'ok', file: f, note: f.size !== m.size ? '保存したときと、ファイルの大きさが違います' : '' };
+      }
+      if (h.kind !== 'directory') return { state: 'miss', note: '' };
+      const files = [];
+      for (const n of m.files) {
+        const fh = await h.getFileHandle(n);
+        const f = await fh.getFile();
+        fileHandles.set(f, fh);
+        fileDirs.set(f, h);
+        files.push(f);
+      }
+      return { state: 'ok', files, note: '' };
+    } catch (e) {
+      return { state: 'miss', note: e && e.name === 'NotFoundError' ? '元の場所に見つかりません（移動・名前の変更・削除）' : '元の場所から読み込めません' };
+    }
+  }
+  // 選び直したファイルの中から、名前で合わせる（連番は、同じフォルダに全部そろっているもの）。合った数を返す
+  function matchPicked(files) {
+    if (!opening) return 0;
+    let n = 0;
+    const byDir = new Map();
+    for (const f of files) {
+      const d = relDir(f);
+      if (!byDir.has(d)) byDir.set(d, new Map());
+      byDir.get(d).set(f.name, f);
+    }
+    for (const m of opening.doc.media) {
+      const r = opening.res.get(m.id);
+      if (m.kind === 'image' || r.state === 'ok') continue;
+      if (m.kind === 'video') {
+        const c = files.filter((f) => f.name === m.name);
+        const f = c.find((x) => x.size === m.size) || c[0];
+        if (f) { opening.res.set(m.id, { state: 'ok', file: f, note: f.size !== m.size ? '保存したときと、ファイルの大きさが違います' : '' }); n++; }
+      } else {
+        let best = null;
+        for (const mp of byDir.values()) {
+          const got = m.files.filter((nm) => mp.has(nm)).length;
+          if (got && (!best || got > best.got)) best = { mp, got };
+        }
+        if (best && best.got === m.files.length) { opening.res.set(m.id, { state: 'ok', files: m.files.map((nm) => best.mp.get(nm)), note: '' }); n++; }
+        else if (best) r.note = `${m.files.length} 枚のうち ${best.got} 枚しか見つかりません`;
+      }
+    }
+    return n;
+  }
+  const openNeeds = () => (opening ? opening.doc.media.filter((m) => m.kind !== 'image') : []);
+  function renderProjDialog() {
+    if (!opening) return;
+    const needs = openNeeds();
+    const st = (m) => opening.res.get(m.id).state;
+    const nAsk = needs.filter((m) => st(m) === 'ask').length, nMiss = needs.filter((m) => st(m) === 'miss').length;
+    $('#projDlgTitle').textContent = `プロジェクト「${opening.name}」を開く`;
+    const lead = $('#projDlgLead');
+    lead.hidden = !(allClips().length || texts.length);
+    const list = $('#projMedia');
+    list.innerHTML = '';
+    for (const m of needs) {
+      const r = opening.res.get(m.id);
+      const mark = r.state === 'ok' ? '✓' : r.state === 'ask' ? '…' : '✕';
+      const note = r.state === 'ok' ? r.note : r.state === 'ask' ? (r.note || '読む許可が必要です') : (r.note || '選び直してください');
+      list.append(el('li', { class: 'pm-' + r.state },
+        el('span', { class: 'pm-mark' }, mark),
+        el('span', { class: 'pm-name' }, m.name + (m.kind === 'seq' ? `（PNG 連番 ${m.files.length} 枚）` : '')),
+        note ? el('span', { class: 'pm-note' }, note) : null));
+    }
+    list.hidden = !needs.length;
+    const note = $('#projDlgNote');
+    const lines = [];
+    if (nAsk) lines.push('このブラウザが覚えている場所から読み込みます。「許可して読み込む」を押すと、ブラウザが確認を出すので、許可してください。');
+    const noDir = document.body.classList.contains('mobile');
+    if (nMiss) lines.push(noDir ? '✕ のものは、「動画を選ぶ…」で選び直してください（ファイルの名前で合わせます）。'
+      : '✕ のものは、「動画を選ぶ…」か「フォルダから探す…」で選び直してください（ファイルの名前で合わせます。PNG 連番は、フォルダごと）。');
+    if (!nAsk && !nMiss) lines.push(needs.length ? 'すべての動画が見つかりました。' : '');
+    note.textContent = lines.filter(Boolean).join('\n');
+    $('#projGrant').hidden = !nAsk;
+    $('#projPick').hidden = !(nAsk || nMiss);
+    $('#projPickDir').hidden = !(nAsk || nMiss) || noDir;
+    $('#projFind').hidden = !(nAsk || nMiss);
+    const open = $('#projOpen');
+    open.textContent = nAsk || nMiss ? '見つからないものは空白にして開く' : '開く';
+    open.classList.toggle('primary', !(nAsk || nMiss));
+  }
+  async function openProjectFile(file, handle) {
+    if (blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中は開けません'); return; }
+    let doc = null;
+    try { doc = JSON.parse(await file.text()); } catch { doc = null; }
+    if (!doc || doc.app !== 'MotionCheck Video' || !Array.isArray(doc.tracks) || !Array.isArray(doc.media)) {
+      showMessage(`「${file.name}」は、MotionCheck Video のプロジェクトファイルではないか、こわれています。`);
+      return;
+    }
+    if (doc.format > PROJ_FORMAT) {
+      showMessage(`「${file.name}」は、新しい版（${doc.build || '?'}）で保存されたプロジェクトです。\nこのページを読み込み直して、新しい版にしてから開いてください。`);
+      return;
+    }
+    stop();
+    let stored = null;
+    try { stored = doc.id ? await kvGet('proj.' + doc.id) : null; } catch { stored = null; }
+    const media = (stored && stored.media) || {};
+    const o = { doc, name: file.name.replace(/\.(mcvproj|json)$/i, ''), handle: handle || null, res: new Map() };
+    for (const m of doc.media) o.res.set(m.id, await resolveStored(m, media[m.id], false));
+    opening = o;
+    // すべて読めて、いま開いているものもないとき：そのまま開く
+    if (openNeeds().every((m) => o.res.get(m.id).state === 'ok') && !allClips().length && !texts.length) { await finishOpen(); return; }
+    renderProjDialog();
+    const d = $('#projDialog');
+    if (!d.open) d.showModal();
+  }
+  async function finishOpen() {
+    const o = opening;
+    if (!o) return;
+    opening = null;
+    if ($('#projDialog').open) $('#projDialog').close();
+    await loadProject(o);
+  }
+  // 保存されていたクリップの編集内容を、クリップに入れる（動画は、長さが分かってから呼ぶ）
+  function applyClipDoc(c, d) {
+    const num = (v, def) => (typeof v === 'number' && isFinite(v) ? v : def);
+    Object.assign(c, {
+      startSpeed: clamp(num(d.startSpeed, 1), MIN_SPEED, MAX_SPEED), holdStart: Math.max(0, num(d.holdStart, 0)), holdEnd: Math.max(0, num(d.holdEnd, 0)),
+      muted: !!d.muted, volume: Math.max(0, num(d.volume, 1)), flipH: !!d.flipH, flipV: !!d.flipV,
+      keys: (Array.isArray(d.keys) ? d.keys : []).map((k) => ({ ...k, id: uid() })),
+      tfKeys: (Array.isArray(d.tfKeys) ? d.tfKeys : []).map((k) => ({ ...k, id: uid() })),
+      tf: { ...tfDefault(), ...(d.tf || {}) }, key: { ...keyDefault(), ...(d.key || {}) },
+    });
+    if (c.still || c.gap) return;
+    // 動画が保存したときより短い（別のファイルに差し替わった）ときは、収まる範囲に直す
+    const dur = c.duration;
+    c.out = clamp(num(d.out, dur), 0, dur);
+    c.in = clamp(num(d.in, 0), 0, c.out);
+    if (num(d.out, dur) > dur + 1e-3) c.keys = c.keys.filter((k) => k.t > c.in + EPS && k.t < c.out - EPS);
+  }
+  async function loadProject(o) {
+    const { doc, res } = o;
+    resetProject();
+    const s = doc.settings || {};
+    if (RES_PRESETS.includes(s.res)) settings.res = s.res;
+    if (s.customW >= 16) settings.customW = Math.round(s.customW);
+    if (s.customH >= 16) settings.customH = Math.round(s.customH);
+    if (s.fit === 'cover' || s.fit === 'contain') settings.fit = s.fit;
+    if ([24, 30, 60].includes(s.fps)) settings.fps = s.fps;
+    settings.noAudio = s.noAudio === true;
+    syncSettingsUI();
+    activeTid = TRACK_IDS.includes(doc.active) ? doc.active : 'A';
+    clips = activeTrack().clips;
+    const blank = await blankFile();
+    const seqs = new Map();
+    const seqFor = (m, files) => {
+      if (seqs.has(m.id)) return seqs.get(m.id);
+      const g = window.ImageSequence.groupSequences(files).sequences;
+      const seq = g.length === 1 ? g[0] : window.ImageSequence.makeSequence(files, m.name, m.fps);
+      seq.fps = m.fps > 0 ? m.fps : 24;
+      if (m.name) seq.name = m.name;
+      seqs.set(m.id, seq);
+      return seq;
+    };
+    const waits = [];
+    let missing = 0;
+    for (const td of doc.tracks) {
+      const tr = trackById(td.id);
+      if (!tr) continue;
+      Object.assign(tr, {
+        visible: td.visible !== false, opacity: typeof td.opacity === 'number' && isFinite(td.opacity) ? clamp(td.opacity, 0, 1) : 1, muted: !!td.muted,
+        mask: td.mask && Array.isArray(td.mask.pts) ? { ...newMask(), ...JSON.parse(JSON.stringify(td.mask)) } : newMask(),
+      });
+      for (const cd of td.clips || []) {
+        const m = cd.gap ? null : doc.media.find((x) => x.id === cd.media);
+        const r = m ? res.get(m.id) : null;
+        let c;
+        if (!m || !r || r.state !== 'ok') {
+          // 空白。見つからなかった動画も、同じ長さの空白にする（ほかのクリップの位置を変えないため）
+          if (!cd.gap) missing++;
+          if (!(cd.dur > 0)) continue;
+          c = makeStillClip(blank, cd.dur, tr, true);
+        } else if (m.kind === 'image') {
+          c = makeStillClip(r.file, cd.dur, tr, false);
+          applyClipDoc(c, cd);
+          if (cd.memo) c.memo = cd.memo;
+        } else {
+          const seq = m.kind === 'seq' ? seqFor(m, r.files) : null;
+          c = createClip(seq ? seq.files[0] : r.file, seq);
+          c.track = tr.id;
+          waits.push(hookClip(c, cd));
+        }
+        tr.clips.push(c);
+      }
+    }
+    refreshAll();
+    await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 30000))]); // 読み込みが返ってこない動画があっても、止まらない
+    const stack = Array.isArray(doc.stack) ? doc.stack.filter((id, i, a) => TRACK_IDS.includes(id) && a.indexOf(id) === i) : [];
+    stackOrder = stack.length === TRACK_IDS.length ? stack : TRACK_IDS.slice();
+    texts = (Array.isArray(doc.texts) ? doc.texts : []).filter((x) => x && typeof x.text === 'string').map((x) => ({ ...x, id: uid() }));
+    textTool.visible = doc.textVisible !== false;
+    textTool.selId = null;
+    textTool.ver++;
+    renderTextPanel(true);
+    for (const c of allClips()) updateClipGain(c);
+    if (!selectedClip()) state.selectedId = clips[0] ? clips[0].id : null;
+    applyOutputSize();
+    buildPieces();
+    refreshAll();
+    if (allClips().some((c) => c.ready) || texts.length) {
+      setMode('program');
+      seekProgram(clamp(snapOut(+doc.progT || 0), 0, Math.max(0, playEnd() - 1 / settings.fps)));
+    }
+    undoStack.length = 0;
+    redoStack.length = 0;
+    Object.assign(project, { id: doc.id || newProjId(), name: o.name, handle: o.handle && typeof o.handle.createWritable === 'function' ? o.handle : null, dirty: false });
+    renderProjectName();
+    refreshAll();
+    toast(missing ? `プロジェクト「${o.name}」を開きました（見つからなかった ${missing} つは、空白にしてあります）` : `プロジェクト「${o.name}」を開きました`, null, missing ? 5000 : 2600);
+  }
+  (function wireProject() {
+    $('#fileInput').addEventListener('click', (e) => {
+      if (pickBypass || !canPickHandles()) return;
+      e.preventDefault();
+      pickFilesWithHandles();
+    });
+    $('#seqDirInput').addEventListener('click', (e) => {
+      if (pickBypass || !canPickHandles() || !window.showDirectoryPicker) return;
+      e.preventDefault();
+      pickDirWithHandles();
+    });
+    onTap($('#openProjectBtn'), () => openProjectPick());
+    onTap($('#saveProjectBtn'), (e) => saveProject(!!(e && e.shiftKey)));
+    onTap($('#openProjectBtnM'), () => openProjectPick());
+    onTap($('#saveProjectBtnM'), () => saveProject(false));
+    $('#projInput').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      e.target.blur();
+      if (f) openProjectFile(f, null);
+    });
+    const d = $('#projDialog');
+    d.addEventListener('close', () => { opening = null; });
+    $('#projCancel').addEventListener('click', () => d.close());
+    $('#projOpen').addEventListener('click', () => finishOpen());
+    $('#projGrant').addEventListener('click', async () => {
+      if (!opening) return;
+      const o = opening;
+      for (const m of openNeeds()) {
+        const r = o.res.get(m.id);
+        if (r.state === 'ask') o.res.set(m.id, await resolveStored(m, r.handle, true));
+      }
+      if (opening !== o) return;
+      // すべて読めたら、そのまま開く
+      if (openNeeds().every((m) => o.res.get(m.id).state === 'ok')) finishOpen(); else renderProjDialog();
+    });
+    const matched = (files) => {
+      if (!opening) return;
+      const n = matchPicked(files);
+      renderProjDialog();
+      toast(n ? `${n} つ見つかりました` : '同じ名前のファイルが見つかりませんでした', null, 2600);
+    };
+    $('#projPick').addEventListener('click', async () => {
+      if (canPickHandles()) {
+        try { matched(await handlesToFiles(await window.showOpenFilePicker({ id: 'motioncheck-add', multiple: true, startIn: 'videos' }))); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      $('#projPickInput').click();
+    });
+    $('#projPickDir').addEventListener('click', async () => {
+      if (canPickHandles() && window.showDirectoryPicker && opening) {
+        const wanted = new Set(openNeeds().flatMap((m) => (m.kind === 'seq' ? m.files : [m.name])));
+        try { matched(await walkDirHandle(await window.showDirectoryPicker({ id: 'motioncheck-find', mode: 'read', startIn: 'videos' }), '', [], wanted)); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      $('#projPickDirInput').click();
+    });
+    for (const sel of ['#projPickInput', '#projPickDirInput']) {
+      $(sel).addEventListener('change', (e) => { const fs = Array.from(e.target.files); e.target.value = ''; matched(fs); });
+    }
+    // Ctrl+S：保存（Shift で別名）／ Ctrl+O：開く。文字を入れている途中でも効く
+    window.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const save = e.code === 'KeyS', open = e.code === 'KeyO' && !e.shiftKey;
+      if (!save && !open) return;
+      e.preventDefault();
+      if (e.repeat || document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden) return;
+      if (save) saveProject(e.shiftKey); else openProjectPick();
+    });
+    // 保存したプロジェクトに、まだ保存していない変更があるとき：ページを閉じる前に確かめる
+    window.addEventListener('beforeunload', (e) => {
+      if (!project.name || !project.dirty || !allClips().length) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+    renderProjectName();
+  })();
+
   // 新規プロジェクト：クリップと編集内容を閉じる（設定は残す）。元に戻す（Ctrl+Z）でクリップを戻せる
   function resetProject() {
     stop();
     if (pipClip && pipClip.pipVideo) pipClip.pipVideo.pause();
     if (allClips().length || texts.length) commit();
+    Object.assign(project, { id: null, name: '', handle: null, dirty: false });
+    renderProjectName();
     if (textTool.on) setTextTool(false, true);
     texts = []; textTool.selId = null; textTool.visible = true; textTool.ver++;
     for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false, mask: newMask() });
@@ -7665,8 +8236,23 @@
   });
   // ドロップされたもの（フォルダの中も）のファイルを集める
   async function droppedFiles(dt) {
-    const entries = Array.from(dt.items || []).map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null));
-    if (!entries.length || entries.some((x) => !x)) return Array.from(dt.files);
+    // ※ ここ（await の前）で、ドロップされたものを全部受け取っておく。待ったあとでは、もう取り出せない
+    const items = Array.from(dt.items || []), plain = Array.from(dt.files);
+    const entries = items.map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null));
+    // Chrome / Edge：ファイルの場所（ハンドル）も受け取る（プロジェクトの保存で、動画の場所を覚えるため）
+    const hp = canPickHandles() ? items.map((it) => (it.kind === 'file' && it.getAsFileSystemHandle ? it.getAsFileSystemHandle().catch(() => null) : null)) : [];
+    if (hp.length && hp.every(Boolean)) {
+      const hs = await Promise.all(hp);
+      if (hs.every(Boolean)) {
+        const got = [];
+        for (const h of hs) {
+          if (h.kind === 'file') got.push(...await handlesToFiles([h]));
+          else await walkDirHandle(h, '', got);
+        }
+        return got;
+      }
+    }
+    if (!entries.length || entries.some((x) => !x)) return plain;
     const out = [];
     const walk = async (entry, path) => {
       if (entry.isFile) {
@@ -7786,7 +8372,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
