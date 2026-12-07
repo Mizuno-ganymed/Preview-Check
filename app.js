@@ -63,11 +63,12 @@
   let toastTimer = 0;
   // anchor（押したボタン）を渡すと、そのボタンの並び（アイコン）の真上に出す。
   // どのボタンを押しても同じ位置になるよう、並び全体の中央にそろえる（アイコンには重ねない）
-  function toast(msg, anchor) {
+  function toast(msg, anchor, ms = 1800) {
     let t = $('.toast');
     if (!t) { t = el('div', { class: 'toast' }); document.body.append(t); }
     t.textContent = msg;
     t.classList.remove('anchored');
+    t.classList.toggle('multi', String(msg).includes('\n')); // 複数行のお知らせ（改行をそのまま出す）
     t.style.left = t.style.top = '';
     if (anchor && anchor.isConnected) {
       const group = anchor.closest('.acts, .pc-acts') || anchor;
@@ -81,7 +82,7 @@
     }
     t.style.opacity = '1';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 1800);
+    toastTimer = setTimeout(() => { t.style.opacity = '0'; }, ms);
   }
   // claude.ai で公開したページでは、保存はページの downloads 機能を通す。
   // ローカルで開いた場合（window.claude なし）は通常のダウンロードにする。
@@ -1558,11 +1559,218 @@
    *   再生している間だけ、頼み続ける。止めたら、頼むのをやめる（止まっている動画の分まで、画面の更新を起こさない）。
    *   iPhone・iPad は、この現象が出ていないので、これまでどおり（動きを変えない）
    */
+  // ====================================================================
+  // コマ落ちの計測（再生中）
+  //   再生中の動画が「新しい絵を出した」という知らせ（requestVideoFrameCallback）には、その絵の正確な時刻が付いている。
+  //   続けて出た 2 枚の間に、出るはずだった絵が抜けていたら「コマ落ち」、
+  //   次の絵が出るまでに時間がかかったら「引っかかり」（絵が止まった）として数える。
+  //   ・コンポジション表示：完成動画のフレームで数える（落ちたコマ = 使うはずの絵が 1 度も出なかった、完成動画のフレーム）。
+  //     元の動画が完成動画より細かいとき（60fps の素材を 30fps の完成動画で見る、速度を上げている、など）は、
+  //     絵を間引いて映すのがふつうなので、完成動画の 0.75 フレームに満たない飛びは数えない
+  //   ・ソース表示：元の動画のフレームで数える（60fps を超える素材は、1/60 秒を 1 コマと見なす）
+  //   ・再生を始めた時・位置を動かした時の最初の 1 枚は数えない（そこから数え直す）。
+  //     クリップの変わり目は続きとして数える（次のクリップの出だしが遅れたら、引っかかり）
+  //   ・複数のトラックで同じフレームが落ちても、1 コマ。同じ時に止まっても、1 回
+  //   ・知らせは、画面の書き換え 1 回につき 1 度だけ届く。60fps の素材では、知らせの間に動画が絵を 2 枚出すことがあり、
+  //     そのとき知らせは 1 枚飛ぶが、絵そのものは画面に描けている。知らせに付いている「出した絵の枚数」（presentedFrames）が
+  //     余分に増えていて、その間に画面を描いていれば、そのぶんは落ちたと数えない
+  //   ・iPhone・iPad は、この知らせを使っていないので計測しない。PNG 連番・静止画も計測しない
+  // ====================================================================
+  const DROP_OK = !IS_IOS && typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+  const STALL_MS = 100; // これより長く絵が変わらなかったら「引っかかり」（フレームの間隔が長い素材では、その 2.5 倍）
+  let dropGen = 0;      // 再生を始めた・位置を動かしたら進める（前の絵との続きとして数えない）
+  const drop = { frames: 0, stalls: 0, maxStall: 0, fed: 0, events: 0, seen: new Set(), at: [], mode: 'program', stallEnd: -1e9, shown: '' };
+  const dropTotal = { frames: 0, stalls: 0, fed: 0 }; // ページを開いてからの合計（録画の結果に使う）
+  const dropLive = new Set(); // いま数えている動画
+  let drawSeq = 0;            // 画面を描いた回数（loop が数える）
+  function dropStart() {
+    dropGen++;
+    drop.frames = drop.stalls = drop.maxStall = drop.fed = drop.events = 0;
+    drop.seen.clear();
+    drop.at = [];
+    drop.mode = state.mode;
+    drop.stallEnd = -1e9;
+    dropLive.clear();
+  }
+  function dropCut() { dropGen++; dropLive.clear(); }
+  // 前の絵（完成動画のフレーム n0。元の動画の時刻 end0 まで映る）と、今の絵（フレーム n1。時刻 start1 から映る）の間で、
+  // 使うはずの絵が 1 度も出なかった、完成動画のフレームを返す。srcOf(k) = フレーム k が使う、元の動画の時刻（書き出しと同じ選び方）
+  function dropBetween(n0, end0, n1, start1, srcOf) {
+    const lost = [];
+    for (let k = n0 + 1; k <= n1 && lost.length < 3000; k++) {
+      const st = srcOf(k) + 0.0005;
+      if (st >= end0 && st < start1) lost.push(k);
+    }
+    return lost;
+  }
+  // いま、その動画が映す番か（番なら、コンポジション表示では区間を返す。ソース表示では true）
+  function dropTarget(v) {
+    if (state.mode !== 'program') return v === activeVideo;
+    const tr = tracks.find((t) => t.video === v && t.idx >= 0);
+    const p = tr ? tr.pieces[tr.idx] : null;
+    return p && p.type === 'play' && p.clip === v._clip ? p : false;
+  }
+  const dropLimit = (d, v) => Math.max(STALL_MS, (2500 * (d.end > d.start && d.start >= 0 ? d.end - d.start : d.dur || 0)) / Math.max(0.0625, v.playbackRate || 1));
+  function dropStall(d, v, now, gap) {
+    if (!d.late) {
+      d.late = true;
+      // ほかのトラックと同じ時に止まったぶんは、まとめて 1 回
+      if (d.wall > drop.stallEnd + 50) {
+        drop.stalls++; dropTotal.stalls++; drop.events++;
+        const c = v._clip, src = drop.mode === 'source';
+        const t = src ? Math.max(0, d.start) : state.progT;
+        const f = src ? (c.frameTimes && c.frameTimes.length ? srcFrameAt(c, t) + 1 : 0) : Math.floor(t * settings.fps + 1e-6) + 1;
+        if (drop.at.length < 200) drop.at.push({ t, f, stall: true });
+      }
+    }
+    drop.stallEnd = Math.max(drop.stallEnd, now);
+    if (gap > drop.maxStall) drop.maxStall = gap;
+  }
+  function dropLose(key, t, f, ev) {
+    if (drop.seen.has(key) || drop.seen.size >= 200000) return ev;
+    drop.seen.add(key);
+    drop.frames++; dropTotal.frames++;
+    if (ev) ev.n++;
+    else {
+      ev = { t, f, n: 1 };
+      drop.events++;
+      if (drop.at.length < 200) drop.at.push(ev);
+    }
+    return ev;
+  }
+  // 動画が新しい絵を出した（now = 知らせが届いた時、mt = その絵の、元の動画の中の時刻、pf = 動画がこれまでに出した絵の枚数）
+  function dropFeed(v, now, mt, pf) {
+    const c = v._clip;
+    const p = DROP_OK && c && state.playing && !v._priming && !document.hidden && mt >= 0 ? dropTarget(v) : false;
+    if (!p) { if (v._dp) { v._dp = null; dropLive.delete(v); } return; }
+    const piece = p === true ? null : p;
+    // 位置を動かしている途中に届いた絵は、動かす前の位置のことがある：見ない（動かし終わって最初に出た絵から、続きを数える）
+    if (v.seeking || v._seekTarget != null) return;
+    if (piece && (mt < piece.srcStart - 0.0005 || mt >= piece.srcEnd - 0.0005)) return; // 区間の外の絵（位置を合わせている途中）
+    const known = !!(c.frameTimes && c.frameTimes.length);
+    let start = mt, end = mt + (v._minDt || 0);
+    if (known) { const b = srcBounds(c), i = srcFrameAt(c, mt); start = b[i]; end = b[i + 1]; }
+    const fps = settings.fps;
+    const n = piece ? clamp(Math.floor((piece.outStart + (start - piece.srcStart) / piece.speed) * fps + 0.02), piece.f0, piece.f0 + piece.frames - 1) : 0;
+    const d = v._dp;
+    if (!d || d.gen !== dropGen || d.p !== piece) {
+      // 最初の 1 枚：ここから数える
+      v._dp = { gen: dropGen, p: piece, mt, start, end, n, dur: 0, wall: now, late: false, pf, seq: drawSeq };
+      dropLive.add(v);
+      drop.fed++; dropTotal.fed++;
+      return;
+    }
+    if (!(mt > d.mt + 1e-6)) {
+      // 同じ絵、または戻った（ほかのトラックに合わせ直した）。戻ったら、そこから数え直す
+      if (mt < d.mt - 1e-6) Object.assign(d, { mt, start, end, n, wall: now, late: false, pf, seq: drawSeq });
+      return;
+    }
+    drop.fed++; dropTotal.fed++;
+    // フレームの時刻が分からない動画：絵の間隔のいちばん短いものを、1 フレームの長さと見なす
+    if (!known) {
+      const dt = mt - d.mt;
+      if (d.mt >= 0 && dt > 0.002 && !(dt >= v._minDt)) { v._minDt = dt; end = mt + dt; }
+    }
+    // 引っかかり：次の絵が出るまでに、時間がかかった
+    const gap = now - d.wall;
+    if (gap > dropLimit(d, v)) dropStall(d, v, now, gap);
+    // コマ落ち：前の絵と今の絵の間に、出なかった絵がある
+    if (start > d.end + 0.0005 && (known || v._minDt)) {
+      // 知らせは飛んだが、動画は絵を出していて、その間に画面も描いた枚数（落ちたと数えない）
+      const shown = Math.max(0, Math.min(pf - d.pf - 1, drawSeq - d.seq)) || 0;
+      let ev = null;
+      if (piece) {
+        if (((start - d.end) / piece.speed) * fps >= 0.75) {
+          for (const k of dropBetween(d.n, d.end, n, start, (k) => srcTimeInPiece(piece, k / fps)).slice(shown)) ev = dropLose(k, k / fps, k + 1, ev);
+        }
+      } else {
+        const sf = Math.min(60, known ? srcFps(c) || 60 : 1 / v._minDt);
+        const m = Math.min(3000, Math.floor((start - d.end) * sf + 0.25));
+        for (let j = shown; j < m; j++) {
+          const t = d.end + j / sf;
+          ev = dropLose(Math.round(t * 1000), t, known ? srcFrameAt(c, t) + 1 : 0, ev);
+        }
+      }
+    }
+    Object.assign(d, { mt, start, end, n, wall: now, late: false, pf, seq: drawSeq });
+  }
+  // 再生中に、次の区間（クリップの変わり目など）へ進んだ：続きとして数える
+  function dropEnter(v, p) {
+    const c = v._clip;
+    if (!DROP_OK || !c || !state.playing) return;
+    const known = !!(c.frameTimes && c.frameTimes.length);
+    const b = known ? srcBounds(c) : null, i = known ? srcFrameAt(c, p.srcStart) : 0;
+    const dur = known ? b[i + 1] - b[i] : v._minDt || 0;
+    // 動画がもう区間の頭の絵を出していれば、その絵は映った。まだなら（シークが要る）、頭の絵から数える
+    const shown = !v.seeking && v._seekTarget == null && Math.abs(v.currentTime - p.srcStart) < 0.02;
+    const at = known ? b[i] : p.srcStart;
+    v._dp = shown
+      ? { gen: dropGen, p, mt: at, start: at, end: at + dur, n: p.f0, dur, wall: performance.now(), late: false }
+      : { gen: dropGen, p, mt: -1, start: -1, end: p.srcStart, n: p.f0 - 1, dur, wall: performance.now(), late: false };
+    dropLive.add(v);
+  }
+  // 絵が止まったままの動画がないか（次の絵が出るのを待たずに、止まっている間に数える）
+  function dropWatch(now) {
+    for (const v of dropLive) {
+      const d = v._dp;
+      if (!d || d.gen !== dropGen) { dropLive.delete(v); continue; }
+      if (d.late || v.ended) continue;
+      const p = dropTarget(v);
+      if (!p || (p === true ? null : p) !== d.p) continue;
+      // 区間（動画）の終わりまで行って、次へ進むのを待っているだけ
+      if (v.currentTime >= (d.p ? d.p.srcEnd : v._clip.duration) - 0.05) continue;
+      const gap = now - d.wall;
+      if (gap > dropLimit(d, v)) dropStall(d, v, now, gap);
+    }
+  }
+  function dropDetail() {
+    const tail = 'PNG 連番・静止画は計測しません。';
+    if (!drop.fed) return `再生中のコマ落ちを計測します。\n再生すると、絵が飛んだフレームの数（コマ落ち）と、絵が止まった回数（引っかかり）を数えて、ここに出します。\n${tail}`;
+    const L = [];
+    L.push(drop.frames ? `コマ落ち：${drop.frames} コマ（${drop.mode === 'source' ? '元の動画' : '完成動画'}のフレームで数えています）` : 'コマ落ち：なし');
+    L.push(drop.stalls ? `引っかかり：${drop.stalls} 回（絵が ${STALL_MS / 1000} 秒以上止まった回数。最長 ${(drop.maxStall / 1000).toFixed(2)} 秒）` : '引っかかり：なし');
+    if (drop.at.length) {
+      const head = drop.at.slice(0, 6).map((a) => `${a.f ? a.f + ' フレーム目' : fmt(a.t)}（${a.stall ? '止まり' : a.n + ' コマ'}）`);
+      L.push(`位置：${head.join('、')}${drop.events > 6 ? ` ほか ${drop.events - 6} か所` : ''}`);
+    }
+    L.push(state.playing ? '再生中です（数は増えていきます）。' : `直前の再生の結果です。再生を始めるたびに数え直します。${tail}`);
+    return L.join('\n');
+  }
+  const dropLampEl = $('#dropLamp');
+  function renderDrop() {
+    const key = `${drop.fed > 0}|${drop.frames}|${drop.stalls}|${Math.round(drop.maxStall / 10)}|${state.playing}|${drop.mode}`;
+    if (key === drop.shown) return;
+    drop.shown = key;
+    const parts = [drop.frames ? String(drop.frames) : 'なし'];
+    if (drop.stalls) parts.push(`引っかかり ${drop.stalls}`);
+    dropLampEl.dataset.state = !drop.fed ? 'idle' : drop.frames || drop.stalls ? 'bad' : 'ok';
+    $('#dropText').textContent = drop.fed ? parts.join('・') : '—';
+    dropLampEl.title = dropDetail();
+  }
+  if (DROP_OK) {
+    dropLampEl.hidden = false;
+    dropLampEl.addEventListener('click', () => toast(dropDetail(), null, 7000));
+    document.addEventListener('visibilitychange', dropCut); // 裏に回っている間は絵が出ない。戻ってきたら、そこから数え直す
+  }
+  // 録画の結果に添える、録画中のコマ落ち（since = 録画を始めた時の dropTotal の控え）
+  function dropNote(since) {
+    if (!DROP_OK || !since) return null;
+    const f = dropTotal.frames - since.frames, s = dropTotal.stalls - since.stalls;
+    if (!f && !s) return dropTotal.fed > since.fed ? '録画中のコマ落ち：なし' : null;
+    const what = [f ? `コマ落ちが ${f} コマ` : '', s ? `引っかかり（絵が止まる）が ${s} 回` : ''].filter(Boolean).join('、');
+    return `⚠ 録画中の再生で、${what}ありました。録画した動画にも、そのまま入っています。フレームを落とさずに残すには、「▶ 通常レンダリング」で書き出してください。`;
+  }
+
   function keepFramesFresh(v) {
     if (IS_IOS || !v.requestVideoFrameCallback || !v.cancelVideoFrameCallback) return;
     v._vfOn = true; // 状態表示（?diag）の「枚/秒」も、この数え方を使う
     let id = 0;
-    const cb = () => { v._vf = (v._vf || 0) + 1; id = v.paused ? 0 : v.requestVideoFrameCallback(cb); };
+    // 次の知らせを先に頼んでから、コマ落ちを数える（数える途中で失敗しても、知らせは途切れない）
+    const cb = (now, md) => {
+      v._vf = (v._vf || 0) + 1;
+      id = v.paused ? 0 : v.requestVideoFrameCallback(cb);
+      if (md) dropFeed(v, now, md.mediaTime, md.presentedFrames);
+    };
     v.addEventListener('play', () => { if (!id) id = v.requestVideoFrameCallback(cb); });
     v.addEventListener('pause', () => { if (id) { v.cancelVideoFrameCallback(id); id = 0; } });
   }
@@ -1665,6 +1873,7 @@
     stepQueued = 0;
     setStepHold(0);
     ensureAudio();
+    dropStart(); // コマ落ちは、再生を始めるたびに数え直す
     if (state.mode === 'source') {
       const c = selectedClip();
       if (!c || !c.ready) {
@@ -1764,6 +1973,7 @@
       if (!contiguous && Math.abs(vTime(v) - src) > (forceSeek && !state.playing ? 0.001 : 0.02)) requestSeek(v, src);
       v.playbackRate = clamp(p.speed, 0.0625, 16);
       v._adj = 0;
+      if (!forceSeek) dropEnter(v, p);
       if (state.playing && v.paused) playEl(v);
     } else {
       if (!v.paused) v.pause();
@@ -1908,11 +2118,15 @@
           if (st > 400 && !diag.stalling) { diag.stalling = true; diag.leadStalls++; }
         }
         leadPaused = v.paused;
-        if (!v.seeking) {
+        // 位置を動かしている途中（シーク中・シークの順番待ち）は、動画の時刻がまだ前の位置のことがある：その時刻では進めない・終わりとも見なさない
+        //   （再生が終わった直後にもう一度再生を押すと、末尾へ合わせるシークがまだ終わっておらず、
+        //     頭へのシークは順番待ちで、動画の時刻は末尾のまま。それを「最後まで再生した」と見て、すぐ止まっていた）
+        const moving = v.seeking || (v._seekTarget != null && v._seekTarget !== v._seekIssued);
+        if (!moving) {
           const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
           state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
+          if (v.currentTime >= p.srcEnd - 0.008 || v.ended) done = true;
         }
-        if (v.currentTime >= p.srcEnd - 0.008 || v.ended) done = true;
         // 再生中なのに止まっている：端末が止めた（音の出る動画を同時に再生できない端末など）。ほかを消音にして、かけ直す
         if (!done && v.paused && !v.seeking) {
           if (!lead.pausedSince) lead.pausedSince = now;
@@ -1964,6 +2178,7 @@
     leadTid = null;
     leadCT = -1;
     syncStartAt = performance.now();
+    dropCut();
     deferredPlays = [];
     for (const tr of tracks) {
       tr.snapAt = 0; // 位置を動かしたら、控えの絵は使わない
@@ -1983,6 +2198,7 @@
     if (!c || !c.ready) return;
     requestSeek(c.video, clamp(t, 0, c.duration));
     activeVideo = c.video;
+    dropCut();
   }
 
   // 現在の「ソース位置」と対象クリップ（I/O/K 用）
@@ -2103,8 +2319,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-07 17:55:36'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210h'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-07 19:54:51'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -2187,6 +2403,11 @@
   function loop(now) {
     seekWatch(now);
     applyAudioPolicy();
+    drawSeq++;
+    if (DROP_OK) {
+      if (state.playing) dropWatch(now);
+      renderDrop();
+    }
     if (state.mode === 'program') {
       if (state.playing) tickProgram(now);
       updatePip();
@@ -2200,7 +2421,7 @@
         else drawAcc = Math.min(drawAcc - period, period);
       } else drawAcc = 0;
       lastLoopAt = now;
-      if (!draw) { if (DIAG) diagTick(now, false); }
+      if (!draw) { drawSeq--; if (DIAG) diagTick(now, false); }
       else if (DIAG) {
         const t0 = performance.now();
         drawComposite();
@@ -5381,7 +5602,7 @@
     }
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    state.exporting = { rec, chunks, mime: rec.mimeType || mime, running: false, cancelled: false, target };
+    state.exporting = { rec, chunks, mime: rec.mimeType || mime, running: false, cancelled: false, target, drop0: { ...dropTotal } };
     monitorGain.gain.value = $('#exportMonitor').checked ? 1 : 0;
     $('#exportProgress').classList.remove('hidden');
     clearExportResult();
@@ -5452,7 +5673,10 @@
     const blob = new Blob(ex.chunks, { type });
     // 録画の形式はブラウザ任せなので、できたファイルの中身を見て、形式を結果に出す（QuickTime で再生できない形式なら、注意書きも）
     sniffCodecs(blob).then((f) => formatNotes(f.container || (type.includes('webm') ? 'webm' : type.includes('mp4') ? 'mp4' : null), f.video, f.audio, f.color, f.fragmented), () => [])
-      .then((notes) => showExportResult(blob, ex.target, notes));
+      .then((notes) => {
+        const dn = dropNote(ex.drop0); // 録画は、再生している画面をそのまま撮る：再生でコマが落ちたら、録画でも落ちている
+        showExportResult(blob, ex.target, dn ? [...notes, dn] : notes);
+      });
   }
 
   // ====================================================================
@@ -6862,7 +7086,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote };
+  window.ClipJoiner = { mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
