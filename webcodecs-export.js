@@ -17,10 +17,11 @@
  *   - ClipJoinerOffline.supported()
  *   - ClipJoinerOffline.render(job, onProgress, signal)
  *       job の tracks / pieces / leadPieces / totalDur / width / height / fps / fit / bitrate / withAudio / clipAudible / overlay / drawOver / mixAudio
- *       戻り値の blob / frames / seconds / videoCodec / audioCodec / notes
+ *       戻り値の blob / frames / seconds / videoCodec / audioCodec / color / notes
+ *       （映像の色は BT.709・リミテッドレンジで記録する。color は、エンコーダーが実際に記録した色）
  *   - ClipJoinerOffline.openFrameSource(file, t)（frameAt(t) / close()）と drawSourceFrame(g, img, src, W, H)（スクラブ用の画像を作る）
  *   - ClipJoinerOffline.frameTimes(file)（フレームの時刻）
- *   - ClipJoinerOffline.features（入口があるかの目印：{ drawOver, mixAudio }。字幕エディタは、X.features && X.features.mixAudio で確かめてから使う）
+ *   - ClipJoinerOffline.features（入口があるかの目印：{ drawOver, mixAudio, color709 }。字幕エディタは、X.features && X.features.mixAudio で確かめてから使う）
  */
 (function () {
   'use strict';
@@ -534,6 +535,82 @@
   }
 
   // ==================================================================
+  // 色の記録：BT.709・リミテッドレンジ（動画でいちばん一般的な形）
+  // ==================================================================
+  /*
+   * キャンバス（RGB）をそのままエンコーダーに渡すと、Chrome は「フルレンジ・sRGB」として記録する。
+   * この記録の動画は、QuickTime Player（Mac・iPhone の標準の再生ソフト）が開けない。
+   * そこで、自分で YUV（I420）に直してから渡す。色の見た目は変わらない（再生側が同じ式で RGB に戻す）
+   */
+  const COLOR_709 = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
+  const i420Size = (W, H) => W * H + 2 * ((W + 1) >> 1) * ((H + 1) >> 1);
+  // src：RGBA（W×H×4。bgr が true なら BGRA）→ out：Y（W×H）、Cb、Cr（それぞれ 縦横半分。2×2 画素の平均）
+  function rgbaToI420(src, W, H, out, bgr) {
+    const px = new Uint32Array(src.buffer, src.byteOffset, W * H); // 1 画素を 1 回で読む（速い）
+    const rs = bgr ? 16 : 0, bs = bgr ? 0 : 16;
+    const cw = (W + 1) >> 1, ch = (H + 1) >> 1;
+    const uOff = W * H, vOff = uOff + cw * ch;
+    for (let cy = 0; cy < ch; cy++) {
+      const r0 = cy * 2 * W, r1 = cy * 2 + 1 < H ? r0 + W : r0; // 奇数の高さ：最後の行をくり返す
+      let c = cy * cw;
+      for (let x0 = 0; x0 < W; x0 += 2, c++) {
+        const x1 = x0 + 1 < W ? x0 + 1 : x0; // 奇数の幅：最後の列をくり返す
+        let v = px[r0 + x0], r = (v >> rs) & 255, gg = (v >> 8) & 255, bl = (v >> bs) & 255;
+        out[r0 + x0] = (11966 * r + 40254 * gg + 4064 * bl + 1081344) >> 16;
+        let sr = r, sg = gg, sb = bl;
+        v = px[r0 + x1]; r = (v >> rs) & 255; gg = (v >> 8) & 255; bl = (v >> bs) & 255;
+        out[r0 + x1] = (11966 * r + 40254 * gg + 4064 * bl + 1081344) >> 16;
+        sr += r; sg += gg; sb += bl;
+        v = px[r1 + x0]; r = (v >> rs) & 255; gg = (v >> 8) & 255; bl = (v >> bs) & 255;
+        out[r1 + x0] = (11966 * r + 40254 * gg + 4064 * bl + 1081344) >> 16;
+        sr += r; sg += gg; sb += bl;
+        v = px[r1 + x1]; r = (v >> rs) & 255; gg = (v >> 8) & 255; bl = (v >> bs) & 255;
+        out[r1 + x1] = (11966 * r + 40254 * gg + 4064 * bl + 1081344) >> 16;
+        sr += r; sg += gg; sb += bl;
+        out[uOff + c] = (-6596 * sr - 22188 * sg + 28784 * sb + 33685504) >> 18;
+        out[vOff + c] = (28784 * sr - 26145 * sg - 2639 * sb + 33685504) >> 18;
+      }
+    }
+    return out;
+  }
+  /*
+   * キャンバスの画素を読む道具。VideoFrame.copyTo が速い（getImageData の数分の一）ので、使えるならそちら。
+   * はじめに、目印の絵を両方の読み方で読んで、同じ画素になるか確かめる（上下の向き・色の並びの違いに備える）。
+   * 戻り値：async read() → { data（RGBA か BGRA）, bgr }
+   */
+  async function canvasReader(canvas, g, W, H) {
+    const slow = () => ({ data: g.getImageData(0, 0, W, H).data, bgr: false });
+    const buf = new Uint8Array(W * H * 4);
+    const fast = async () => {
+      const vf = new VideoFrame(canvas, { timestamp: 0 });
+      try {
+        const fmt = vf.format;
+        if (!(fmt === 'RGBA' || fmt === 'RGBX' || fmt === 'BGRA' || fmt === 'BGRX') || vf.codedWidth !== W || vf.codedHeight !== H) throw new Error('format ' + fmt);
+        await vf.copyTo(buf, { layout: [{ offset: 0, stride: W * 4 }] });
+        return { data: buf, bgr: fmt[0] === 'B' };
+      } finally { vf.close(); }
+    };
+    try {
+      const hw = Math.max(1, W >> 1), hh = Math.max(1, H >> 1);
+      g.save();
+      g.fillStyle = '#c81e32'; g.fillRect(0, 0, hw, hh);
+      g.fillStyle = '#1ec832'; g.fillRect(hw, 0, W - hw, hh);
+      g.fillStyle = '#321ec8'; g.fillRect(0, hh, hw, H - hh);
+      g.fillStyle = '#e6d214'; g.fillRect(hw, hh, W - hw, H - hh);
+      g.restore();
+      const a = await fast(), b = slow();
+      const at = (o, x, y) => { const i = (y * W + x) * 4; return o.bgr ? [o.data[i + 2], o.data[i + 1], o.data[i]] : [o.data[i], o.data[i + 1], o.data[i + 2]]; };
+      for (const [x, y] of [[0, 0], [W - 1, 0], [0, H - 1], [W - 1, H - 1], [hw >> 1, hh >> 1], [hw + ((W - hw) >> 1), hh + ((H - hh) >> 1)]]) {
+        const p = at(a, x, y), q = at(b, x, y);
+        if (Math.abs(p[0] - q[0]) > 2 || Math.abs(p[1] - q[1]) > 2 || Math.abs(p[2] - q[2]) > 2) throw new Error('pixels differ');
+      }
+      return fast;
+    } catch (e) {
+      return async () => slow();
+    }
+  }
+
+  // ==================================================================
   // 書き出し本体
   // ==================================================================
   /*
@@ -594,10 +671,19 @@
     }
 
     // --- 映像 ---
-    const venc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { encError = e; } });
+    let outColor = null; // エンコーダーが実際に記録した色（結果の注意書きに使う）
+    const venc = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (meta && meta.decoderConfig && meta.decoderConfig.colorSpace) outColor = meta.decoderConfig.colorSpace;
+        muxer.addVideoChunk(chunk, meta);
+      },
+      error: (e) => { encError = e; },
+    });
     venc.configure(vsel.cfg);
     const canvas = new OffscreenCanvas(W, H);
     const g = canvas.getContext('2d');
+    let yuv = new Uint8Array(i420Size(W, H)); // null：自分で YUV に直せないブラウザ（キャンバスをそのまま渡す）
+    const readCanvas = await canvasReader(canvas, g, W, H);
     g.imageSmoothingQuality = 'high';
     // トラック（下から順に重ねる）。古い形の job（pieces だけ）は1本のトラックとして扱う
     const trs = (job.tracks || [{ pieces: job.pieces, total: job.totalDur, opacity: 1, mask: null }]).map((tr) => {
@@ -693,7 +779,20 @@
         if (ov.badge && job.badgeText && p) drawBadge(g, W, H, job.badgeText(p), ov.badgePos);
         if (ov.frameNo && job.frameText && p) { const ft = job.frameText(p, t); if (ft) drawFrameNo(g, W, H, ft, ov.frameNoPos); }
         if (job.drawOver) job.drawOver(g, t, W, H); // 最後に重ねる絵（字幕エディタの字幕など）
-        const vf = new VideoFrame(canvas, { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) });
+        const stamp = { timestamp: Math.round((f * US) / fps), duration: Math.round(US / fps) };
+        let vf = null;
+        if (yuv) {
+          try {
+            const px = await readCanvas();
+            rgbaToI420(px.data, W, H, yuv, px.bgr);
+            vf = new VideoFrame(yuv, { format: 'I420', codedWidth: W, codedHeight: H, colorSpace: COLOR_709, ...stamp });
+          } catch (e) {
+            if (f > 0) throw e; // 途中から色が変わるのは避ける
+            console.warn('YUV に直せないため、キャンバスをそのまま渡します', e);
+            yuv = null;
+          }
+        }
+        if (!vf) vf = new VideoFrame(canvas, stamp);
         venc.encode(vf, { keyFrame: f % Math.max(1, Math.round(fps * 2)) === 0 }); // 23.976fps などでも 2 秒ごとにキーフレーム
         vf.close();
         while (venc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 1));
@@ -726,6 +825,7 @@
       frames: F,
       videoCodec: vsel.label,
       audioCodec: asel ? asel.label : null,
+      color: outColor ? { primaries: outColor.primaries || null, transfer: outColor.transfer || null, matrix: outColor.matrix || null, fullRange: outColor.fullRange === true } : null,
       seconds: (performance.now() - started) / 1000,
       notes: [...new Set(notes)],
     };
@@ -1132,5 +1232,5 @@
     return ts;
   }
   // features：外から使う入口があるかの目印（古い版には、この表がない。使う側は X.features && X.features.mixAudio のように確かめる）
-  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true }, _internal: { demux, timeStretch } };
+  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
 })();
