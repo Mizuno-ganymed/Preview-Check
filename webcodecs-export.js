@@ -11,7 +11,7 @@
  *        AudioEncoder（AAC 優先、なければ Opus）でエンコード。
  *  格納: mp4-muxer で MP4 にまとめる。
  *
- * window.ClipJoinerOffline = { supported(), render(job, onProgress, signal), frameTimes, openFrameSource, drawSourceFrame, keyframeImages, features }
+ * window.ClipJoinerOffline = { supported(), render(job, onProgress, signal), frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features }
  *
  * ■ 字幕エディタ（subtitle.html）が使っている入口（名前・引数・戻り値を変えると、字幕エディタが壊れる。変えるときは両方を直す）
  *   - ClipJoinerOffline.supported()
@@ -390,10 +390,159 @@
     size(img) { return [img.width, img.height]; }
     close() { if (this.cur) this.cur.close(); this.cur = null; this.curIdx = -1; }
   }
+  /*
+   * 3) 逆再生用：後ろから前へ読む
+   *    動画は、前から順にしかデコードできない。キーフレームからデコードして、目的のフレームまでの手前 W 枚を、画像として控える。
+   *    後ろから前へ順に読むと、控えを使い切るたびに、その手前の W 枚を作る（キーフレームの間が長い動画ほど、時間がかかる）。
+   *    frameAt(t)：書き出し用（出来るまで待つ）。want(t) / peek(t)：プレビュー用（先に作らせておいて、出来ているものだけ受け取る）
+   */
+  class ReverseSource {
+    constructor(d, opts = {}) {
+      this.d = d;
+      this.rotation = d.rotation || 0;
+      this.slow = false;
+      this.maxW = opts.maxW || 0;
+      this.maxH = opts.maxH || 0;
+      this.pts = Float64Array.from(d.samples.map((s) => s.ts)).sort();
+      // 控える枚数：1 回ぶんで 96MB ほど（フル HD で 12 枚、小さい動画は 48 枚まで）。メモリの多い端末（8GB 以上）は、その倍
+      //   多く控えるほど、作り直しが減って速い（キーフレームの間が G フレームの動画で、G フレームぶん戻るのに、およそ G×G÷(2×枚数) 枚のデコード）
+      const k = this.scale(d.width, d.height);
+      const budget = (typeof navigator !== 'undefined' && navigator.deviceMemory >= 8 ? 192e6 : 96e6);
+      this.W = opts.window || clamp(Math.round(budget / Math.max(1, d.width * k * d.height * k * 4)), 8, 48);
+      const n = this.pts.length;
+      this.srcFps = n > 1 ? (n - 1) / Math.max(1e-6, this.pts[n - 1] - this.pts[0]) : 30;
+      this.fillMs = 0;        // 直前の窓を作るのにかかった時間
+      this.win = null;        // いま作っている窓 { i0, i1 }
+      this.cache = new Map(); // フレームの番号 → ImageBitmap
+      this.busy = null;
+      this.gen = 0;
+      this.shownBmp = null;
+      this.wantI = null;
+      this.closed = false;
+      this.error = null;
+      this.decoded = 0;       // デコードした枚数（調べる用）
+    }
+    scale(w, h) { return this.maxW && (w > this.maxW || h > this.maxH) ? Math.min(this.maxW / w, this.maxH / h) : 1; }
+    async init() {
+      const d = this.d;
+      const cfg = { codec: d.codec, codedWidth: d.width, codedHeight: d.height };
+      if (d.description) cfg.description = d.description;
+      const sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
+      if (!sup.supported) throw new Error(`このブラウザでは ${d.codec} をデコードできません`);
+      if (!this.pts.length) throw new Error('フレームがありません');
+    }
+    // 時刻 t に映るフレームの番号（t 以前で最も新しいもの。DecodedSource.frameAt と同じ選び方）
+    index(t) {
+      const p = this.pts, x = t + 0.0005;
+      let lo = 0, hi = p.length - 1;
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (p[m] <= x) lo = m; else hi = m - 1; }
+      return lo;
+    }
+    // その時刻より前の、最も近いキーフレームの番号
+    keyIndex(t) {
+      let kt = this.pts[0];
+      for (const s of this.d.samples) { if (s.ts > t + 1e-6) break; if (s.key) kt = s.ts; }
+      return this.index(kt);
+    }
+    toBitmap(f) {
+      const w = f.displayWidth, h = f.displayHeight, k = this.scale(w, h);
+      return k < 1 ? createImageBitmap(f, { resizeWidth: Math.max(2, Math.round(w * k)), resizeHeight: Math.max(2, Math.round(h * k)), resizeQuality: 'medium' }) : createImageBitmap(f);
+    }
+    // i1 で終わる窓を作る（i1 から手前へ W 枚。キーフレームがすぐ手前なら、そこから）
+    fill(i1) {
+      if (this.busy) return this.busy.then(() => (this.closed || this.cache.has(i1) ? null : this.fill(i1)));
+      const gen = this.gen;
+      const run = async () => {
+        let i0 = Math.max(0, i1 - this.W + 1);
+        const ki = this.keyIndex(this.pts[i0]);
+        if (i0 - ki <= this.W >> 1) i0 = ki; // どうせデコードするぶんは、控えておく
+        this.win = { i0, i1 };
+        const started = performance.now();
+        const s = new DecodedSource(this.d);
+        try {
+          await s.init(this.pts[i0]);
+          const n0 = s.next;
+          for (let i = i0; i <= i1; i++) {
+            if (this.closed || gen !== this.gen) break;
+            const f = await s.frameAt(this.pts[i]);
+            if (!f) break;
+            if (this.cache.has(i)) continue;
+            const bmp = await this.toBitmap(f);
+            if (this.closed) { bmp.close(); break; }
+            this.cache.set(i, bmp);
+          }
+          this.decoded += s.next - n0;
+          if (gen === this.gen) this.fillMs = performance.now() - started;
+        } catch (e) { this.error = e; } finally { s.close(); this.win = null; }
+      };
+      const job = this.busy = run().then(() => { if (this.busy === job) this.busy = null; });
+      return job;
+    }
+    // 要らなくなった絵を捨てる（i より後ろ：もう映した。ずっと手前：まだ先）
+    trim(i) {
+      for (const [j, b] of this.cache) {
+        if ((j > i + 1 || j < i - this.W * 3) && b !== this.shownBmp) { b.close(); this.cache.delete(j); }
+      }
+    }
+    async frameAt(t) {
+      const i = this.index(t);
+      if (!this.cache.has(i)) {
+        this.trim(i);
+        await this.fill(i);
+        if (this.error) throw this.error;
+      }
+      return this.cache.get(i) || null;
+    }
+    // プレビュー用：出来ている絵（near を渡すと、まだのときは、その枚数まで後ろ＝直前に映した側の絵で代える）
+    peek(t, near = 0) {
+      const i = this.index(t);
+      for (let j = i; j <= i + near; j++) { const b = this.cache.get(j); if (b) return b; }
+      return null;
+    }
+    show(bmp) { this.shownBmp = bmp; }
+    shown() { return this.shownBmp; }
+    // プレビュー用：t のフレームと、その手前（これから映す側）を作らせておく。speed = 再生中の進む速さ（元の動画の秒 ÷ 秒。止まっているときは 0）
+    want(t, speed = 0) {
+      if (this.closed || this.error) return;
+      const i = this.index(t);
+      if (this.wantI != null && Math.abs(i - this.wantI) > this.W * 3) this.gen++; // 位置が大きく動いた：作りかけは、そこでやめる
+      this.wantI = i;
+      this.trim(i);
+      if (this.busy) {
+        // 作っている窓を、もう通り過ぎた（間に合わなかった）：そこでやめて、次は先回りして作る
+        if (this.win && i < this.win.i0 - 1 && !this.cache.has(i)) this.gen++;
+        return;
+      }
+      if (!this.cache.has(i)) {
+        // 再生に間に合っていない：作っている間に進むぶん、先回りした所から作る（そこまでの絵は飛ばす）
+        const lead = speed > 0 && this.fillMs ? Math.ceil((this.fillMs / 1000) * speed * this.srcFps * 1.25) : 0;
+        this.fill(Math.max(0, i - Math.min(lead, this.W * 20)));
+        return;
+      }
+      let lo = i;
+      while (lo > 0 && this.cache.has(lo - 1)) lo--;
+      if (lo > 0 && i - lo < this.W) this.fill(lo - 1);
+    }
+    size(img) { return [img.width, img.height]; }
+    clear() {
+      this.gen++;
+      for (const b of this.cache.values()) b.close();
+      this.cache.clear();
+      this.shownBmp = null;
+      this.wantI = null;
+    }
+    close() { this.closed = true; this.clear(); }
+  }
+  async function openReverseSource(file, opts) {
+    const s = new ReverseSource(await demux(file), opts);
+    await s.init();
+    return s;
+  }
   async function openSource(clip, startTime, notes) {
     if (clip.seq) return new SeqFrameSource(clip.seq);
     try {
       const d = await demux(clip.file);
+      if (clip.reverse) { const r = new ReverseSource(d); await r.init(); return r; } // 逆再生：後ろから前へ読める入口
       const s = new DecodedSource(d);
       await s.init(startTime);
       return s;
@@ -622,6 +771,16 @@
    *     withAudio が false のとき、音声をエンコードできないブラウザ（音声なしで書き出すとき）は呼ばない
    * onProgress({ phase, ratio, text })
    */
+  // 区間 p の、時刻 t に映す、元の動画の時刻（app.js の srcTimeInPiece と同じ）
+  //   逆再生の区間（p.rev）：n フレーム目は、ふつうに再生したときの、後ろから n フレーム目と同じ絵
+  function pieceSrc(p, t, fps) {
+    if (p.type === 'hold') return p.src;
+    if (p.rev) {
+      const n = clamp(Math.floor((t - p.outStart) * fps + 1e-4), 0, p.frames - 1);
+      return clamp(p.srcStart + ((p.frames - 1 - n) / fps + 1e-7) * p.speed, p.srcStart, p.srcEnd);
+    }
+    return clamp(p.srcStart + (t - p.outStart) * p.speed, p.srcStart, p.srcEnd);
+  }
   async function render(job, onProgress, signal) {
     const W = job.width, H = job.height, fps = job.fps;
     const F = Math.max(1, Math.round(job.totalDur * fps));
@@ -721,7 +880,7 @@
           while (tr.pi < ps.length - 1 && t >= ps[tr.pi].outStart + ps[tr.pi].outDur) tr.pi++;
           const p = ps[tr.pi];
           const clip = p.clip;
-          const src = p.type === 'hold' ? p.src : clamp(p.srcStart + (t - p.outStart) * p.speed, p.srcStart, p.srcEnd);
+          const src = pieceSrc(p, t, fps);
           if (tr.sourceClip !== clip) {
             if (tr.source) tr.source.close();
             tr.sourceClip = clip;
@@ -749,7 +908,7 @@
           if (ps.length && t < pipT.total) {
             while (pipT.pi < ps.length - 1 && t >= ps[pipT.pi].outStart + ps[pipT.pi].outDur) pipT.pi++;
             const q = ps[pipT.pi], qc = q.clip;
-            const src = q.type === 'hold' ? q.src : clamp(q.srcStart + (t - q.outStart) * q.speed, q.srcStart, q.srcEnd);
+            const src = pieceSrc(q, t, fps);
             if (pipT.sourceClip !== qc) {
               if (pipT.source) pipT.source.close();
               pipT.sourceClip = qc;
@@ -771,7 +930,9 @@
             if (pipSource) pipSource.src.close();
             pipSource = { clip, src: await openSource(clip, clip.in, notes) };
           }
-          const pt = clamp(clip.in + (t - leadFirst.get(clip)), clip.in, clip.out - 0.001); // アウト点の手前で止める
+          // 逆再生のクリップは、元の速さのまま、後ろから
+          const pd = t - leadFirst.get(clip);
+          const pt = clamp(clip.reverse ? clip.out - 0.001 - pd : clip.in + pd, clip.in, clip.out - 0.001); // アウト点の手前で止める
           const pimg = await pipSource.src.frameAt(pt);
           const [pw, ph] = pimg ? pipSource.src.size(pimg) : [0, 0];
           drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV, ov.pipPos);
@@ -1232,5 +1393,5 @@
     return ts;
   }
   // features：外から使う入口があるかの目印（古い版には、この表がない。使う側は X.features && X.features.mixAudio のように確かめる）
-  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
+  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
 })();
