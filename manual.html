@@ -166,7 +166,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210n の画面で説明しています</span>
+    <span class="ver">版 1210o の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -450,6 +450,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><b>0.5倍</b>＝長さが半分（2 倍の速さ・早送り）</li>
       </ul>
       <p>つまみを動かすか、<span class="ui">0.25倍</span>〜<span class="ui">8倍</span> のボタンを押すか、<span class="ui">完成時の長さ</span> にフレーム数を入れます。<kbd>[</kbd> <kbd>]</kbd> キーでも、段階的に縮める／伸ばすことができます。<span class="ui">1倍に戻す</span> で元の速さに戻ります。</p>
+      <p class="note"><b>大きく縮めた（早回しにした）クリップ</b>は、再生のとき、動画の処理が追いつかないことがあります（60fps の素材を 0.28倍にすると、1 秒に 214 枚の絵が要ります）。追いつかないときは、止まって待たずに、<b>間に合わない絵を飛ばして、時間どおりに進めます</b>。そのあいだ、画面に「早回しに処理が追いつかないため、絵を飛ばしています」と出ます（パソコン。0.67倍以下に縮めたクリップ）。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。</p>
 
       <h3>絵を止める（静止）</h3>
       <p><span class="ui">静止（フリーズフレーム）</span> の欄で、クリップの頭（イン点）やお尻（アウト点）の絵を、入れたフレーム数だけ止めたままにします。カットの終わりの絵を少し長く見せたいときなどに使います。</p>
@@ -962,6 +963,9 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt>再生が「読み込み中…」のまま進まない</dt>
     <dd><span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押してみてください。編集内容は変わりません。スマホ・タブレットで、たくさんの動画や大きな動画を開いているときに起きやすい症状です。</dd>
 
+    <dt>早回しにしたクリップで、絵が飛ぶ（「早回しに処理が追いつかないため、絵を飛ばしています」と出る）</dt>
+    <dd>大きく縮めた（早回しにした）クリップは、1 秒に作る絵の数が増えるので、動画の処理が追いつかないことがあります。そのときは、止まって待たずに、間に合わない絵を飛ばして、時間どおりに進めます。大きい動画（4K など）・60fps の動画ほど起きやすくなります。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。</dd>
+
     <dt>同じ絵が 2 回出る・フレームが飛ぶ</dt>
     <dd>素材と完成動画のフレームレートが違うと起こります（例：24fps の素材を 30fps で見ている）。<span class="ui">⚙ 環境設定</span> → <span class="ui">コンポジション設定</span> の <b>フレームレート</b> を、素材と同じにしてください。</dd>
 
@@ -1007,7 +1011,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210n）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210o）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

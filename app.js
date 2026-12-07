@@ -520,6 +520,18 @@
   }
   // いま、ふつうに再生する区間か（動画そのものを再生して進める。静止と逆再生は、時計で進める）
   const nativePlay = (p) => p.type === 'play' && !p.rev;
+  /*
+   * 早回しの区間で、動画の処理が間に合わないとき
+   *   動画（video 要素）は、速度を上げると、そのぶん速く絵を作らなければならない（60fps の素材を尺0.28倍にすると、毎秒 214 枚）。
+   *   処理が追いつかないと、動画は自分で待ちに入り（読み込み中）、溜まったぶんを作り終えるまで進まない。長い間、止まって見える。
+   *   速度を上げた区間（尺0.67倍以下）で、動画が実時間から 0.75 秒おくれたら（または、2 秒たっても動き出さなかったら）、
+   *   そのクリップは、その速度では「追いつけない」と覚える（lagSpeed。ページを開いている間）。
+   *   追いつけない区間は、動画に時刻を決めさせない（先導にしない）：時計（または、ほかのトラック）で実時間どおりに進め、
+   *   動画は、おくれたらその位置へ飛ばす（間に合わない絵は飛ばす。逆再生の区間と同じ考え方）。
+   *   iPhone・iPad は、再生中に位置を動かすのに時間がかかる（1 秒前後）ので、これまでどおり
+   */
+  const FAST_LAG_SPEED = 1.5, FAST_LAG_SEC = 0.75, FAST_LAG_START_SEC = 2;
+  const lagPiece = (p) => !!p && nativePlay(p) && p.clip.lagSpeed != null && p.speed >= p.clip.lagSpeed - 1e-6;
 
   // ====================================================================
   // 出力解像度
@@ -922,9 +934,11 @@
     const c = state.mode === 'source' ? selectedClip() : (pieces[state.pieceIdx] || {}).clip;
     const v = state.mode === 'source' ? (c && c.video) : activeVideo;
     let loading = false;
+    // 早回しに処理が追いつけない区間（lagPiece）を映しているトラック：動画の待ちは「読み込み中」と見なさない（時計で進めて、おくれたら飛ばしている）
+    const lagTr = state.mode === 'program' && state.playing ? tracks.filter((tr) => tr.visible && tr.video && tr.idx >= 0 && lagPiece(tr.pieces[tr.idx])) : [];
     if (c && c.failed) msgs.push('この動画は読み込めません');
     else if (state.pendingPlay || (c && !c.ready)) loading = true;
-    else if (state.playing && v && (v.seeking || v.readyState < 3 || v.paused) && !(state.mode === 'program' && (pieces[state.pieceIdx] || {}).type === 'hold')) {
+    else if (state.playing && v && !lagTr.some((tr) => tr.video === v) && (v.seeking || v.readyState < 3 || v.paused) && !(state.mode === 'program' && (pieces[state.pieceIdx] || {}).type === 'hold')) {
       if (!stallSince) stallSince = now;
       if (now - stallSince > 400) loading = true; // 一瞬の待ちは出さない
       // 2秒たっても進まなければ、キャッシュを解放して（メモリと、同時に開いている動画を減らす）、再生をかけ直す
@@ -936,6 +950,8 @@
       }
     } else stallSince = 0;
     if (loading) msgs.push('読み込み中…');
+    // 直前の 3 秒に、おくれたぶんを飛ばした
+    if (lagTr.some((tr) => now - (tr.video._syncSeekAt || 0) < 3000)) msgs.push('早回しに処理が追いつかないため、絵を飛ばしています');
     const building = allClips().filter((x) => x.scrub && !x.scrub.done);
     if (building.length) {
       const total = building.reduce((a, x) => a + x.scrub.n, 0);
@@ -2565,6 +2581,7 @@
   let leadMovedAt = 0;  // 先導する動画の時刻が最後に進んだ時（performance.now）
   let syncStartAt = 0;  // 再生を始めた時・位置を動かした時
   let leadCT = -1;
+  let leadWas = null;   // 前の回に先導していた動画
   let leadPaused = false; // 先導する動画が（端末に）止められている
   // 小窓に出しているタイムライン（なければ null）
   const pipTrackId = () => (settings.pip && settings.pipTrack !== 'orig' ? settings.pipTrack : null);
@@ -2714,14 +2731,30 @@
   //   音を出す動画のトラックを最初に選ぶ：音の出る動画は、速度の変更やシークで合わせると音が乱れる。
   //   iPhone・iPad では、音の出る動画は動き出しが遅く、再生中のシークにも時間がかかるので、追従させると追いつけない
   //   （シークを繰り返して、コマ落ちして見える）。音のない動画は、止めて待たせる・速度を変えるのが軽い
-  function currentLead() {
+  //   早回しに処理が追いつけない区間（lagPiece）を映しているトラックは、先導にしない（lagging = true のときだけ、それも選ぶ：画面に映す動画を決めるため）
+  function currentLead(lagging) {
+    const ok = (tr) => runningTrack(tr) && (lagging || !lagPiece(tr.pieces[tr.idx]));
     const cur = trackById(leadTid);
-    if (runningTrack(cur)) return cur;
+    if (ok(cur)) return cur;
     const ov = audioOwnerVideo();
-    if (ov) { const tr = tracks.find((t) => t.video === ov); if (runningTrack(tr)) return tr; }
-    if (runningTrack(activeTrack())) return activeTrack();
-    for (let k = stackOrder.length - 1; k >= 0; k--) { const tr = trackById(stackOrder[k]); if (runningTrack(tr)) return tr; }
+    if (ov) { const tr = tracks.find((t) => t.video === ov); if (ok(tr)) return tr; }
+    if (ok(activeTrack())) return activeTrack();
+    for (let k = stackOrder.length - 1; k >= 0; k--) { const tr = trackById(stackOrder[k]); if (ok(tr)) return tr; }
     return null;
+  }
+  // 早回しの区間を先導している動画が、実時間どおりに進んでいるかを見る（tickProgram から、毎回呼ぶ）。追いつけていなければ true
+  //   動き出すまでの時間は数えない（動画ごとに違う）：動き出した時から数える。実時間より先へ進んだら、そこから数え直す
+  function leadLagging(lead, p, v, now, moving) {
+    if (IS_IOS || v.isSeq || p.speed < FAST_LAG_SPEED || moving || v.paused) { lead.pace = null; return false; }
+    const pc = lead.pace;
+    if (!pc || pc.p !== p || pc.sync !== syncStartAt) { lead.pace = { p, sync: syncStartAt, wall: now, src: v.currentTime, run: false }; return false; }
+    const lag = (now - pc.wall) / 1000 - (v.currentTime - pc.src) / p.speed;
+    if (!pc.run) {
+      if (v.currentTime !== pc.src) { pc.run = true; pc.wall = now; pc.src = v.currentTime; }
+      return lag > FAST_LAG_START_SEC;
+    }
+    if (lag <= 0) { pc.wall = now; pc.src = v.currentTime; }
+    return lag > FAST_LAG_SEC;
   }
   // 先導しないトラックを progT に合わせる
   function syncTrack(tr, t) {
@@ -2808,7 +2841,8 @@
     state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
     const lead = currentLead();
     leadTid = lead ? lead.id : null;
-    activeVideo = lead ? lead.video : null;
+    const shown = lead || currentLead(true); // 先導がいなくても（早回しに追いつけない区間だけを映している）、画面に映す動画は決める
+    activeVideo = shown ? shown.video : null;
     pauseUnused();
     if (!deferredPlays) applyAudioPolicy();
     revPrewarmSoon();
@@ -2825,6 +2859,18 @@
       const v = p.clip.video;
       let done = false;
       if (nativePlay(p)) {
+        // 追従していた動画が、再生の途中で先導になった（前の先導が終わった・早回しに追いつけず先導を外れた）：
+        //   合わせるために変えていた速度を戻し、待たせていた（止めていた）なら再生に戻す
+        //   （止めたままにすると、下の「端末に止められた」と取り違えて、音を 1 本に絞ってしまう）
+        if (v !== leadWas) {
+          if (leadWas && (v._hold || v._adj)) {
+            const held = v._hold;
+            v._hold = false; v._adj = 0; v._dr = null;
+            v.playbackRate = clamp(p.speed, 0.0625, 16);
+            if (held && v.paused && !v.seeking && v._seekTarget == null) playEl(v);
+          }
+          leadWas = v;
+        }
         if (v.currentTime !== leadCT) { leadCT = v.currentTime; leadMovedAt = now; diag.stalling = false; }
         else if (DIAG && leadMovedAt) {
           const st = now - Math.max(leadMovedAt, syncStartAt);
@@ -2840,6 +2886,12 @@
           const t = p.outStart + (v.currentTime - p.srcStart) / p.speed;
           state.progT = clamp(t, p.outStart, p.outStart + p.outDur);
           if (v.currentTime >= p.srcEnd - 0.008 || v.ended) done = true;
+        }
+        // 早回しの区間：動画が実時間に追いつけていない。次の回から、この動画には時刻を決めさせない（時計で進めて、動画を合わせる）
+        if (!done && leadLagging(lead, p, v, now, moving)) {
+          p.clip.lagSpeed = Math.min(p.clip.lagSpeed != null ? p.clip.lagSpeed : Infinity, p.speed);
+          lead.pace = null;
+          diag.lagged = (diag.lagged || 0) + 1;
         }
         // 再生中なのに止まっている：端末が止めた（音の出る動画を同時に再生できない端末など）。ほかを消音にして、かけ直す
         if (!done && v.paused && !v.seeking) {
@@ -2861,6 +2913,7 @@
         }
       } else {
         // 静止・逆再生：時計で進める
+        leadWas = v;
         leadMovedAt = now;
         leadPaused = false;
         // 逆再生：区間に入った直後は、最初の絵が出来るまで進めない（長くても 1.5 秒）。その後は、間に合わない絵は飛ばして、実時間どおりに進める
@@ -2875,7 +2928,8 @@
         else { state.progT = Math.max(state.progT, lead.total); releaseTrack(lead); leadTid = null; }
       }
     } else {
-      // 映しているトラックがない時刻：時計で進める
+      // 映しているトラックがない時刻（または、早回しに追いつけない区間だけを映している）：時計で進める
+      leadWas = null;
       leadMovedAt = now;
       leadPaused = false;
       state.progT += dt;
@@ -2898,6 +2952,7 @@
     state.progT = clamp(snapOut(clamp(t, 0, totalDur)), 0, totalDur);
     leadTid = null;
     leadCT = -1;
+    leadWas = null;
     syncStartAt = performance.now();
     dropCut();
     deferredPlays = [];
@@ -3040,8 +3095,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210n'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-08 01:02:45'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210o'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-08 08:49:50'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
