@@ -73,6 +73,14 @@ input[type=text],input[type=password],input[type=url]{font:inherit;font-size:14p
 .warn{margin:0;padding:8px 10px;border:1px solid var(--red);border-radius:5px;font-size:13px}
 .read{margin:0;padding:10px 12px;background:var(--soft);border-radius:5px;font-size:14px;line-height:1.6;white-space:pre-line}
 .keys{font-size:13px;color:var(--mute);margin:6px 0 0}
+.keys ul{margin:6px 0 0;padding-left:1.3em}.keys li{margin:3px 0;overflow-wrap:anywhere}details.keys summary{cursor:pointer;color:var(--ink,inherit)}
+.keys code,.warn code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--soft);padding:1px 5px;border-radius:3px}
+/* ファイル名などは、押すだけで全体を選べる（マウスの機器だけ。指が主な機器では、下の「文字を選べない」設定に合わせる） */
+@media (hover:hover) and (pointer:fine){.keys code,.warn code{user-select:all;-webkit-user-select:all}}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 14px}
+.inline{display:flex;gap:8px;align-items:center}.inline input{flex:1;min-width:0}.inline .btn{flex:none;white-space:nowrap}
+input[type=number].num,select.sel{font:inherit;font-size:14px;min-height:38px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);padding:0 8px;width:100%}
+.busy .btn{justify-self:center;margin-top:4px}
 .credit{padding:12px 16px;font-size:12px;color:var(--mute);border-top:1px solid var(--line)}
 input[type=file]{display:none}
 [hidden]{display:none!important}
@@ -107,7 +115,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <canvas id="ov"></canvas>
       <div class="hud" id="hud"></div>
       <div class="drop" id="drop" hidden>ここに画像をドロップ</div>
-      <div class="busy" id="busy" hidden><div class="spin"></div><p id="busyMsg" style="margin:0"></p></div>
+      <div class="busy" id="busy" hidden><div class="spin"></div><p id="busyMsg" style="margin:0"></p><button class="btn" id="busyCancel" type="button" hidden>中止</button></div>
     </div>
     <div class="bar">
       <div class="seg" role="group" aria-label="ドラッグの操作">
@@ -205,10 +213,53 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
     <div class="bar"><button class="btn" id="aiTest" type="button">つながるか試す</button><button class="btn main" id="aiSave" type="button">保存</button><button class="btn" id="aiCancel" type="button">閉じる</button></div>
   </div>
 </dialog>
+<dialog id="qwDlg">
+  <div class="dlg">
+    <h2 style="margin:0">Qwen-Image-Edit＋Multiple-Angles LoRA の設定（ComfyUI）</h2>
+    <p class="keys" style="margin:0">このパソコン（または社内のパソコン）で動いている ComfyUI に、元の絵と、カメラの動きを表す指示（プロンプト）を送り、別の角度から描き直した絵を受け取ります。ComfyUI は、起動オプション <code>--enable-cors-header</code> を付けて起動しておいてください（付けないと、このページからの接続を ComfyUI が断ります）。はじめてつなぐとき、ブラウザが「このデバイスのほかのアプリやサービスへのアクセス」の許可を聞くことがあります。</p>
+    <label class="field"><span>ComfyUI の URL</span><span class="inline"><input type="url" id="qwUrl" placeholder="http://127.0.0.1:8188" spellcheck="false"><button class="btn" id="qwConnect" type="button">つないで、モデルを調べる</button></span></label>
+    <p class="status" id="qwMsg" style="margin:0"></p>
+    <div class="grid2">
+      <label class="field"><span>拡散モデル（models/diffusion_models）</span><input type="text" id="qwUnet" list="qwUnetList" placeholder="例：qwen_image_edit_2511_bf16.safetensors" spellcheck="false"></label>
+      <label class="field"><span>角度の LoRA（models/loras）</span><input type="text" id="qwLora" list="qwLoraList" placeholder="例：qwen-image-edit-2511-multiple-angles-lora.safetensors" spellcheck="false"></label>
+      <label class="field"><span>テキストエンコーダー（models/text_encoders）</span><input type="text" id="qwClip" list="qwClipList" placeholder="例：qwen_2.5_vl_7b_fp8_scaled.safetensors" spellcheck="false"></label>
+      <label class="field"><span>VAE（models/vae）</span><input type="text" id="qwVae" list="qwVaeList" placeholder="例：qwen_image_vae.safetensors" spellcheck="false"></label>
+      <label class="field"><span>Lightning LoRA（速くする。空欄なら使いません）</span><input type="text" id="qwLightning" list="qwLoraList" placeholder="例：Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors" spellcheck="false"></label>
+      <label class="field"><span>指示の書き方（LoRA に合わせます）</span><select class="sel" id="qwStyle"><option value="auto">自動（LoRA の名前から決める）</option><option value="sks">2511 用：&lt;sks&gt; 方向・高さ・距離（96 通り）</option><option value="sentence">2509 用：カメラの動きの文（Rotate the camera …）</option></select></label>
+      <label class="field"><span>角度の LoRA の強さ（0.8〜1.25 くらい）</span><input class="num" type="number" id="qwStrength" min="0" max="2" step="0.05" value="1"></label>
+      <label class="field"><span>ステップ数 ／ CFG（空欄なら自動）</span><span class="inline"><input class="num" type="number" id="qwSteps" min="1" max="100" step="1" placeholder="自動"><input class="num" type="number" id="qwCfg" min="0" max="20" step="0.1" placeholder="自動"></span></label>
+    </div>
+    <datalist id="qwUnetList"></datalist><datalist id="qwLoraList"></datalist><datalist id="qwClipList"></datalist><datalist id="qwVaeList"></datalist>
+    <label class="field"><span>追加の指示（任意。プロンプトの後ろに付けます）</span><textarea id="qwPrompt" placeholder="例：Keep the line art style. Keep the character design."></textarea></label>
+    <div class="grid2">
+      <label class="field"><span>待つ時間の上限（秒。はじめの 1 回は、モデルの読み込みに数分かかることがあります）</span><input class="num" type="number" id="qwTimeout" min="30" max="3600" step="30" value="600"></label>
+      <label class="chk" title="回り込みの向きが逆に出るときに、オンにします"><input type="checkbox" id="qwFlip"> 回り込みの左右を逆にして伝える</label>
+    </div>
+    <div id="qwConsentBox" hidden>
+      <p class="warn">この URL は、このパソコンの外です。<b>元の絵を、その URL のパソコンに送ります</b>。作品の契約上、出してよい相手・絵だけに使ってください。</p>
+      <label class="chk"><input type="checkbox" id="qwConsent"> このパソコンの外に絵を送ることを確認しました</label>
+    </div>
+    <p class="keys">カメラの動きは、LoRA が受け付ける段階（回り込みは 45° 単位、高さ・距離は数段階）に丸めて伝えます。首振り・平行移動・ロールは伝わりません。</p>
+    <details class="keys" id="qwNeed">
+      <summary>用意するもの（ComfyUI に入れるファイルと、起動のしかた）</summary>
+      <ul>
+        <li>拡散モデル → <code>models/diffusion_models</code>：<code>qwen_image_edit_2511_bf16.safetensors</code>（軽い版 <code>qwen_image_edit_2511_fp8mixed.safetensors</code>）。入手先：Hugging Face の <code>Comfy-Org/Qwen-Image-Edit_ComfyUI</code></li>
+        <li>テキストエンコーダー → <code>models/text_encoders</code>：<code>qwen_2.5_vl_7b_fp8_scaled.safetensors</code>、VAE → <code>models/vae</code>：<code>qwen_image_vae.safetensors</code>。入手先：<code>Comfy-Org/Qwen-Image_ComfyUI</code></li>
+        <li>角度の LoRA → <code>models/loras</code>：<code>qwen-image-edit-2511-multiple-angles-lora.safetensors</code>。入手先：<code>fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA</code></li>
+        <li>（任意）Lightning LoRA → <code>models/loras</code>：<code>Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors</code>。入手先：<code>lightx2v/Qwen-Image-Edit-2511-Lightning</code></li>
+        <li>2509 で使うとき：拡散モデル <code>qwen_image_edit_2509_fp8_e4m3fn.safetensors</code>、角度の LoRA <code>Qwen-Edit-2509-Multiple-angles.safetensors</code>（<code>dx8152/Qwen-Edit-2509-Multiple-angles</code>）、Lightning は <code>lightx2v/Qwen-Image-Lightning</code>。拡散モデルと角度の LoRA は、同じ版どうしで組み合わせます</li>
+        <li>起動：ポータブル版は <code>run_nvidia_gpu.bat</code> の <code>main.py</code> の行の終わりに <code>--enable-cors-header</code> を足します。デスクトップ版は、設定の起動オプションに足します</li>
+      </ul>
+      <p style="margin:4px 0 0">カスタムノードは要りません。モデルはいずれも Apache-2.0 です（このツールには入っていません）。くわしくは、README の「Qwen-Image-Edit＋Multiple-Angles LoRA につなぐ」に書いてあります。</p>
+    </details>
+    <div class="bar"><button class="btn main" id="qwSave" type="button">保存</button><button class="btn" id="qwCancel" type="button">閉じる</button></div>
+  </div>
+</dialog>
 <dialog id="aiResultDlg">
   <div class="dlg">
     <h2 style="margin:0" id="aiResultTitle">外部 AI の結果</h2>
     <img id="aiResultImg" alt="外部 AI が作った修正案">
+    <label class="field" id="aiResultPromptBox" hidden><span>AI に渡した指示（プロンプト）。書き直して「もう一度作る」を押すと、その指示で作り直します</span><textarea id="aiResultPrompt" spellcheck="false"></textarea></label>
     <p class="status" id="aiResultMsg"></p>
     <div class="bar"><button class="btn main" id="aiAccept" type="button">この絵をタイムラインに置く</button><button class="btn" id="aiRetry" type="button">もう一度作る</button><button class="btn" id="aiReject" type="button">やめる</button></div>
   </div>
@@ -384,6 +435,12 @@ function info() {
   const f = new THREE.Vector3().subVectors(T, P).normalize(), s = 1 / zPivot;
   return { yaw: Math.atan2(f.x, -f.z) / D2R, pitch: Math.asin(f.y) / D2R, x: P.x * s, y: P.y * s, z: -P.z * s, roll: S.roll, mm: S.mm };
 }
+// 元の注視点（被写体）のまわりを、カメラがどれだけ回り込んだか（外部の AI に、角度の指示として渡す）
+//   az：右へ回るとプラス（度）、el：上がる＝フカンがプラス（度）、dist：被写体までの距離（元を 1）、lens：レンズ（元を 1。小さいほど広角）
+function orbitInfo() {
+  const d = new THREE.Vector3(P.x, P.y, P.z + zPivot), len = d.length() || 1e-6;
+  return { az: Math.atan2(d.x, d.z) / D2R, el: Math.asin(Math.max(-1, Math.min(1, d.y / len))) / D2R, dist: len / zPivot, lens: S.mm / S.origMM };
+}
 function instruction() {
   const i = info(), out = [];
   out.push(`レンズ ${fmt(i.mm)}mm（元 ${fmt(S.origMM)}mm${Math.abs(i.mm - S.origMM) < .5 ? '' : i.mm < S.origMM ? '・広角へ' : '・望遠へ'}）`);
@@ -448,6 +505,7 @@ const pinchInfo = () => {
   return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
 };
 view.addEventListener('pointerdown', e => {
+  if (e.target.closest('.busy')) return; // 待っている間の表示（「中止」ボタン）の上では、カメラを動かさない。ここでポインターをつかむと、ボタンにクリックが届かない
   view.setPointerCapture(e.pointerId); stopAnim();
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button, shift: e.shiftKey });
   pinchPrev = ptrs.size === 2 ? pinchInfo() : null;
@@ -536,7 +594,11 @@ $('scrub').addEventListener('input', e => { stopAnim(); if (keyA && keyB) applyT
 
 /* ---------- status / busy ---------- */
 function status(msg, err = false) { const s = $('status'); s.textContent = msg; s.classList.toggle('err', err); }
-function busy(msg) { $('busy').hidden = !msg; $('busyMsg').textContent = msg || ''; }
+// onCancel を渡すと、「中止」ボタンを出す（外部の AI を待っている間）
+function busy(msg, onCancel) {
+  $('busy').hidden = !msg; $('busyMsg').textContent = msg || '';
+  const b = $('busyCancel'); b.hidden = !(msg && onCancel); b.onclick = onCancel || null;
+}
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 
 /* ---------- image loading ---------- */
@@ -784,11 +846,13 @@ const AI_KEY = 'checkEditor.layoutCamera.ai';
 const aiConf = (() => { try { return { provider: 'depth', url: '', header: 'Authorization', prefix: 'Bearer', key: '', prompt: '', timeout: 180, consent: false, ...JSON.parse(localStorage.getItem(AI_KEY) || '{}') }; } catch { return { provider: 'depth', url: '', header: 'Authorization', prefix: 'Bearer', key: '', prompt: '', timeout: 180, consent: false }; } })();
 const saveAiConf = () => { try { localStorage.setItem(AI_KEY, JSON.stringify(aiConf)); } catch { /* 保存できない環境 */ } };
 const canvasToDataURL = c => c.toDataURL('image/png');
-async function blobToCanvas(blob, W, H) {
+// stretch：縦横比の違いがこの割合までなら、すき間を作らずに W×H へ合わせる（生成 AI は、大きさを 8 や 16 の倍数に丸めるため）
+async function blobToCanvas(blob, W, H, stretch = 0) {
   const b = await createImageBitmap(blob);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'); const s = Math.min(W / b.width, H / b.height);
-  g.drawImage(b, (W - b.width * s) / 2, (H - b.height * s) / 2, b.width * s, b.height * s);
+  if (Math.abs((b.width / b.height) / (W / H) - 1) <= stretch) g.drawImage(b, 0, 0, W, H);
+  else g.drawImage(b, (W - b.width * s) / 2, (H - b.height * s) / 2, b.width * s, b.height * s);
   b.close && b.close();
   return c;
 }
@@ -801,6 +865,11 @@ const PROVIDERS = {
   http: {
     name: '外部の生成 AI（カスタム API）',
     external: true,
+    settingsLabel: '外部 AI の設定…',
+    busyText: '外部の AI で修正案を作っています…',
+    timeout: () => aiConf.timeout,
+    notReady: () => (!aiConf.url || !aiConf.consent ? 'URL を入れて、「絵を外部に送ることを確認しました」にチェックしてください。' : ''),
+    openSettings(msg) { openAiSettings(); if (msg) $('aiMsg').textContent = msg; },
     /* 送るもの（JSON）：
          { version: 1, task: 'change-camera-angle',
            image: 元の絵（PNG の data URL）, guide: いまのカメラで撮った下絵（PNG の data URL、絵のない所は透明）,
@@ -830,6 +899,264 @@ const PROVIDERS = {
     },
   },
 };
+
+/* ---------- Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI に直接つなぐ） ----------
+   元の絵を ComfyUI に送り、カメラの動きを LoRA の決まった書き方のプロンプトにして、別の角度から描き直した絵を受け取る。
+   ワークフローは、ComfyUI の標準ノードだけで組む（公式テンプレート image_qwen_image_edit_2509 / _2511・template_qwen_multiangle と同じつなぎ方）。
+     LoRA は 2 種類：
+       2511 用（fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA）：「<sks> 方向 高さ 距離」。方向 8 × 高さ 4 × 距離 3 = 96 通り
+       2509 用（dx8152/Qwen-Edit-2509-Multiple-angles）：「Rotate the camera 45 degrees to the left.」のような、カメラの動きの文
+   ComfyUI は --enable-cors-header を付けて起動しておく（付けないと、ほかのページからの要求を 403 で断る）。 */
+const QW_KEY = 'checkEditor.layoutCamera.qwen';
+const QW_DEFAULT = { url: 'http://127.0.0.1:8188', unet: '', clip: '', vae: '', lora: '', lightning: '', style: 'auto', strength: 1, steps: '', cfg: '', prompt: '', timeout: 600, flip: false, consent: false };
+const qw = (() => { try { return { ...QW_DEFAULT, ...JSON.parse(localStorage.getItem(QW_KEY) || '{}') }; } catch { return { ...QW_DEFAULT }; } })();
+const saveQw = () => { try { localStorage.setItem(QW_KEY, JSON.stringify(qw)); } catch { /* 保存できない環境 */ } };
+const qwBase = (u = qw.url) => String(u || '').trim().replace(/\/+$/, '');
+const urlHost = u => { try { return new URL(u).hostname.replace(/^\[|\]$/g, ''); } catch { return ''; } };
+// このパソコン自身（絵が外に出ない）か
+const isLoopback = u => { const h = urlHost(u); return h === 'localhost' || h.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(h) || h === '::1'; };
+// 社内 LAN のアドレス（https のページから呼ぶときに、ブラウザへ「ローカルネットワーク」と伝える）
+const isPrivateHost = u => { const h = urlHost(u); return /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(h) || h.endsWith('.local'); };
+function qwFetch(base, path, init = {}) {
+  const opt = { ...init };
+  if (isPrivateHost(base) && location.protocol === 'https:') opt.targetAddressSpace = 'local';
+  return fetch(base + path, opt);
+}
+const qwConnErr = 'ComfyUI につながりませんでした。ComfyUI が起動しているか、起動オプション --enable-cors-header を付けているか、URL、ブラウザの「このデバイスのほかのアプリやサービスへのアクセス」の許可を確認してください';
+const qwErrText = err => err && err.qw ? err.message : err instanceof TypeError ? qwConnErr : (err && err.message) || String(err);
+const qwFail = msg => Object.assign(new Error(msg), { qw: true });
+// ComfyUI にあるモデルの一覧（新しい版：/models/フォルダ名。古い版：/object_info/ノード名）
+async function qwList(base, folder, cls, input, signal) {
+  try {
+    const r = await qwFetch(base, '/models/' + folder, { signal });
+    if (r.ok) { const j = await r.json(); if (Array.isArray(j)) return j.map(String); }
+  } catch (err) { if (err.name === 'AbortError' || err instanceof TypeError) throw err; }
+  const r = await qwFetch(base, '/object_info/' + cls, { signal });
+  if (!r.ok) return [];
+  const j = await r.json();
+  const spec = j && j[cls] && j[cls].input && j[cls].input.required && j[cls].input.required[input];
+  const list = spec && (Array.isArray(spec[0]) ? spec[0] : spec[1] && spec[1].options);
+  return Array.isArray(list) ? list.map(String) : [];
+}
+async function qwProbe(base, signal) {
+  const r = await qwFetch(base, '/system_stats', { signal });
+  if (!r.ok) throw qwFail(`ComfyUI がエラーを返しました（${r.status}）。${r.status === 403 ? '起動オプション --enable-cors-header を付けて、ComfyUI を起動し直してください' : 'URL を確認してください'}`);
+  const stats = await r.json().catch(() => ({}));
+  const [unet, lora, clip, vae] = await Promise.all([
+    qwList(base, 'diffusion_models', 'UNETLoader', 'unet_name', signal), qwList(base, 'loras', 'LoraLoaderModelOnly', 'lora_name', signal),
+    qwList(base, 'text_encoders', 'CLIPLoader', 'clip_name', signal), qwList(base, 'vae', 'VAELoader', 'vae_name', signal)]);
+  return { stats, unet, lora, clip, vae };
+}
+// 名前から、それらしいファイルを選ぶ（先に書いた条件ほど優先）
+const qwPick = (list, tests) => { for (const t of tests) { const f = list.find(n => t.test(n)); if (f) return f; } return ''; };
+const qwGuess = m => {
+  const unet = qwPick(m.unet, [/qwen.*edit.*2511/i, /qwen.*edit.*2509/i, /qwen.*image.*edit/i]);
+  const v = /2509/.test(unet) ? '2509' : '2511';
+  const lora = qwPick(m.lora, [new RegExp(v + '.*multiple.?angles', 'i'), /multiple.?angles/i, /镜头转换|镜头切换/]);
+  return {
+    unet, lora, clip: qwPick(m.clip, [/qwen.*2\.5.*vl.*7b/i, /qwen.*vl/i]), vae: qwPick(m.vae, [/qwen.*image.*vae/i, /qwen.*vae/i]),
+    lightning: qwPick(m.lora, [new RegExp(v + '.*lightning.*4steps', 'i'), new RegExp(v + '.*lightning', 'i'), /qwen.*edit.*lightning.*4steps/i]),
+  };
+};
+// 2511 用（<sks> …）か、2509 用（文）か
+const qwStyle = (c = qw) => c.style === 'sks' || c.style === 'sentence' ? c.style : /2511/.test(c.lora) || (!/2509/.test(c.lora) && /2511/.test(c.unet)) ? 'sks' : 'sentence';
+const QW_AZ = ['front view', 'front-right quarter view', 'right side view', 'back-right quarter view', 'back view', 'back-left quarter view', 'left side view', 'front-left quarter view'];
+/* カメラの動き → プロンプト
+     o = { az：回り込み（度。カメラが右へ回るとプラス）, el：高さ（度。カメラが上がる＝フカンがプラス）, dist：被写体までの距離（元を 1）, lens：レンズ（元を 1。小さいほど広角） }
+   返すもの：{ prompt, parts（日本語の説明） } */
+function qwPrompt(o, c = qw) {
+  const az = (c.flip ? -o.az : o.az), parts = [];
+  if (qwStyle(c) === 'sks') {
+    // 元の絵を「front view / eye-level shot / medium shot」とみなして、そこからの動きを 96 通りのどれかに丸める
+    const sec = ((Math.round(az / 45) % 8) + 8) % 8;
+    const el = o.el < -15 ? 'low-angle shot' : o.el < 15 ? 'eye-level shot' : o.el < 45 ? 'elevated shot' : 'high-angle shot';
+    const d = o.dist / o.lens, dist = d < .8 ? 'close-up' : d > 1.35 ? 'wide shot' : 'medium shot';
+    if (sec) parts.push(sec === 4 ? '真後ろへ回り込み' : `${sec < 4 ? '右' : '左'}へ ${(sec < 4 ? sec : 8 - sec) * 45}° 回り込み`);
+    if (el !== 'eye-level shot') parts.push(el === 'low-angle shot' ? 'アオリ（約 30°）' : el === 'elevated shot' ? 'フカン（約 30°）' : 'フカン（約 60°）');
+    if (dist !== 'medium shot') parts.push(dist === 'close-up' ? '寄り' : '引き');
+    return { prompt: `<sks> ${QW_AZ[sec]} ${el} ${dist}`, parts, still: !parts.length };
+  }
+  const out = [];
+  if (Math.abs(az) >= 22.5) { const deg = Math.abs(az) < 67.5 ? 45 : 90; out.push(`Rotate the camera ${deg} degrees to the ${az > 0 ? 'right' : 'left'}.`); parts.push(`${az > 0 ? '右' : '左'}へ ${deg}° 回り込み`); }
+  if (o.el >= 50) { out.push('Turn the camera to a top-down view.'); parts.push('真上からのフカン'); }
+  else if (o.el >= 20) { out.push('Turn the camera to an aerial view.'); parts.push('フカン'); }
+  else if (o.el <= -15) { out.push('Turn the camera to a low-angle view.'); parts.push('アオリ'); }
+  if (o.lens < .85) { out.push('Turn the camera to a wide-angle lens.'); parts.push('広角レンズ'); }
+  const d = o.dist / Math.max(1, o.lens);
+  if (d < .62) { out.push('Turn the camera to a close-up.'); parts.push('クローズアップ'); }
+  else if (d < .87) { out.push('Move the camera forward.'); parts.push('前へ寄る'); }
+  else if (d > 1.2) { out.push('Move the camera backward.'); parts.push('後ろへ引く'); }
+  return { prompt: out.join(' '), parts, still: !out.length };
+}
+// ComfyUI に渡すワークフロー（API 形式）
+function qwGraph(image, prompt, seed, c = qw) {
+  const v2511 = /2511/.test(c.unet) || (!/2509/.test(c.unet) && qwStyle(c) === 'sks');
+  const fast = !!c.lightning;
+  const steps = +c.steps > 0 ? Math.round(+c.steps) : fast ? (/8.?steps/i.test(c.lightning) ? 8 : 4) : 20;
+  const cfg = c.cfg !== '' && c.cfg != null && isFinite(+c.cfg) ? +c.cfg : fast ? 1 : v2511 ? 4 : 2.5;
+  const g = {
+    1: { class_type: 'UNETLoader', inputs: { unet_name: c.unet, weight_dtype: 'default' } },
+    2: { class_type: 'CLIPLoader', inputs: { clip_name: c.clip, type: 'qwen_image' } },
+    3: { class_type: 'VAELoader', inputs: { vae_name: c.vae } },
+    4: { class_type: 'LoadImage', inputs: { image } },
+    5: { class_type: 'LoraLoaderModelOnly', inputs: { model: ['1', 0], lora_name: c.lora, strength_model: +c.strength || 1 } },
+    7: { class_type: 'ModelSamplingAuraFlow', inputs: { model: [fast ? '6' : '5', 0], shift: v2511 ? 3.1 : 3 } },
+    8: { class_type: 'CFGNorm', inputs: { model: ['7', 0], strength: 1 } },
+    9: { class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['2', 0], vae: ['3', 0], image1: ['4', 0], prompt } },
+    10: { class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['2', 0], vae: ['3', 0], image1: ['4', 0], prompt: '' } },
+    13: { class_type: 'VAEEncode', inputs: { pixels: ['4', 0], vae: ['3', 0] } },
+    14: { class_type: 'KSampler', inputs: { model: ['8', 0], seed, steps, cfg, sampler_name: 'euler', scheduler: 'simple', positive: [v2511 ? '11' : '9', 0], negative: [v2511 ? '12' : '10', 0], latent_image: ['13', 0], denoise: 1 } },
+    15: { class_type: 'VAEDecode', inputs: { samples: ['14', 0], vae: ['3', 0] } },
+    16: { class_type: 'SaveImage', inputs: { images: ['15', 0], filename_prefix: 'MotionCheck_LayoutCamera' } },
+  };
+  if (fast) g[6] = { class_type: 'LoraLoaderModelOnly', inputs: { model: ['5', 0], lora_name: c.lightning, strength_model: 1 } };
+  if (v2511) {
+    g[11] = { class_type: 'FluxKontextMultiReferenceLatentMethod', inputs: { conditioning: ['9', 0], reference_latents_method: 'index_timestep_zero' } };
+    g[12] = { class_type: 'FluxKontextMultiReferenceLatentMethod', inputs: { conditioning: ['10', 0], reference_latents_method: 'index_timestep_zero' } };
+  }
+  return g;
+}
+// 送る絵：約 100 万画素・縦横とも 16 の倍数にそろえる（Qwen-Image-Edit が扱う大きさ。ComfyUI 側では拡大縮小しない）
+function qwInput(src) {
+  const a = src.width / src.height, k = Math.sqrt(1024 * 1024 / (src.width * src.height));
+  const w = Math.max(256, Math.round(src.width * k / 16) * 16), h = Math.max(256, Math.round(w / a / 16) * 16);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h);
+  return c;
+}
+// /prompt が断ったとき（ファイルがない・ノードがない など）を、わかる言葉に
+function qwPromptError(j, status) {
+  const names = { unet_name: '拡散モデル', clip_name: 'テキストエンコーダー', vae_name: 'VAE', lora_name: 'LoRA', image: '送った絵' };
+  const miss = [];
+  for (const ne of Object.values((j && j.node_errors) || {})) for (const e of ne.errors || []) {
+    const inp = e.extra_info && e.extra_info.input_name;
+    if (e.type === 'value_not_in_list' && inp) miss.push(`${names[inp] || inp}「${e.extra_info.received_value}」`);
+    else miss.push(`${ne.class_type || ''}：${e.message || e.type}${e.details ? '（' + e.details + '）' : ''}`);
+  }
+  const top = j && j.error;
+  if (top && top.type === 'missing_node_type') return 'ComfyUI に、必要なノードがありません（' + (top.message || '') + '）。ComfyUI を新しい版に更新してください';
+  if (miss.length) return 'ComfyUI が受け付けませんでした：' + [...new Set(miss)].join('、') + (miss.some(m => m.includes('「')) ? ' が ComfyUI にありません。設定の「つないで、モデルを調べる」で選び直してください' : '');
+  return `ComfyUI が受け付けませんでした（${status}${top && top.message ? '：' + top.message : ''}）`;
+}
+const sleep = (ms, signal) => new Promise((res, rej) => {
+  if (signal && signal.aborted) return rej(new DOMException('aborted', 'AbortError'));
+  const t = setTimeout(res, ms);
+  if (signal) signal.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('aborted', 'AbortError')); }, { once: true });
+});
+const QW_CLIENT = 'motioncheck-' + Math.random().toString(36).slice(2, 10);
+async function qwMake(ctx, signal, onProgress) {
+  const base = qwBase(), t0 = performance.now();
+  const p = ctx.promptOverride != null ? { prompt: ctx.promptOverride } : qwPrompt(ctx.orbit);
+  const prompt = ctx.promptOverride != null ? p.prompt : [p.prompt, (qw.prompt || '').trim()].filter(Boolean).join(' ');
+  if (!prompt) throw qwFail('指示（プロンプト）が空です');
+  ctx.prompt = prompt;
+  ctx.promptNote = ctx.promptOverride != null ? '書き直した指示で作りました。' : `伝えた動き：${p.parts.join('・')}（カメラの値を、LoRA が受け付ける段階に丸めています。首振り・平行移動・ロールは伝わりません）`;
+  // 1. 絵を送る
+  const input = qwInput(ctx.original);
+  const fd = new FormData();
+  fd.append('image', await toBlob(input), `motioncheck_layoutcamera_${Date.now()}.png`);
+  fd.append('type', 'input'); fd.append('overwrite', 'true');
+  let r = await qwFetch(base, '/upload/image', { method: 'POST', body: fd, signal });
+  if (!r.ok) throw qwFail(`ComfyUI に絵を送れませんでした（${r.status}）${r.status === 403 ? '。起動オプション --enable-cors-header を付けて、ComfyUI を起動し直してください' : ''}`);
+  const up = await r.json();
+  const image = (up.subfolder ? up.subfolder + '/' : '') + up.name;
+  // 2. ワークフローを順番待ちに入れる
+  r = await qwFetch(base, '/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: qwGraph(image, prompt, Math.floor(Math.random() * 2 ** 48)), client_id: QW_CLIENT }), signal });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.prompt_id) throw qwFail(qwPromptError(j, r.status));
+  const id = j.prompt_id;
+  // 中止・時間切れのときは、ComfyUI 側の処理も止める
+  const stop = () => {
+    qwFetch(base, '/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ delete: [id] }) }).catch(() => {});
+    qwFetch(base, '/interrupt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt_id: id }) }).catch(() => {});
+  };
+  try {
+    // 3. できあがるのを待つ（/history に載ったら終わり）
+    for (;;) {
+      await sleep(1000, signal);
+      if (onProgress) onProgress(Math.round((performance.now() - t0) / 1000));
+      r = await qwFetch(base, '/history/' + encodeURIComponent(id), { signal });
+      if (!r.ok) continue;
+      const h = (await r.json().catch(() => ({})))[id];
+      if (!h) continue;
+      const st = h.status || {};
+      if (st.status_str === 'error') {
+        const m = (st.messages || []).find(x => x[0] === 'execution_error'), d = (m && m[1]) || {};
+        if ((st.messages || []).some(x => x[0] === 'execution_interrupted')) throw qwFail('ComfyUI 側で中止されました');
+        const text = String(d.exception_message || '').trim().split('\n')[0].slice(0, 200);
+        throw qwFail(`ComfyUI で作れませんでした${d.node_type ? '（' + d.node_type + '）' : ''}${text ? '：' + text : ''}${/out of memory|OOM|CUDA|allocat/i.test(d.exception_message || '') ? '。GPU のメモリが足りない可能性があります（軽いモデル（fp8 / int8）に替えるか、ほかの処理を止めてください）' : ''}`);
+      }
+      const outs = h.outputs || {};
+      const img = (outs['16'] && outs['16'].images && outs['16'].images[0]) || Object.values(outs).flatMap(o => o.images || [])[0];
+      if (!img) { if (st.completed === false) continue; throw qwFail('ComfyUI の結果に、画像がありません'); }
+      // 4. 画像を受け取る
+      r = await qwFetch(base, '/view?' + new URLSearchParams({ filename: img.filename, subfolder: img.subfolder || '', type: img.type || 'output' }), { signal });
+      if (!r.ok) throw qwFail(`できた画像を受け取れませんでした（${r.status}）`);
+      return blobToCanvas(await r.blob(), ctx.outW, ctx.outH, .03);
+    }
+  } catch (err) { if (err.name === 'AbortError') stop(); throw err; }
+}
+PROVIDERS.qwen = {
+  name: 'Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）',
+  external: true,
+  promptEditable: true,
+  settingsLabel: 'ComfyUI の設定…',
+  busyText: 'ComfyUI（Qwen-Image-Edit）で修正案を作っています…',
+  timeout: () => qw.timeout,
+  notReady() {
+    if (!qwBase()) return 'ComfyUI の URL を入れてください。';
+    if (!qw.unet || !qw.clip || !qw.vae || !qw.lora) return '「つないで、モデルを調べる」を押して、モデル（拡散モデル・角度の LoRA・テキストエンコーダー・VAE）を選んでください。';
+    if (!isLoopback(qwBase()) && !qw.consent) return '「このパソコンの外に絵を送ることを確認しました」にチェックしてください。';
+    return '';
+  },
+  openSettings(msg) { openQwSettings(); if (msg) qwStatus(msg, true); },
+  // カメラがほとんど動いていないとき（伝える動きがない）は、送らない
+  check(ctx) { return qwPrompt(ctx.orbit).still ? 'カメラの動きが小さく、AI に伝える指示がありません。回り込み（約 25° 以上）・フカン／アオリ（約 20° 以上）・寄り／引きのどれかを、もう少し大きく動かしてください。' : ''; },
+  make: qwMake,
+  errText: qwErrText,
+};
+function qwStatus(msg, err = false) { const m = $('qwMsg'); m.textContent = msg || ''; m.classList.toggle('err', !!err); }
+const QW_FIELDS = { qwUrl: 'url', qwUnet: 'unet', qwLora: 'lora', qwClip: 'clip', qwVae: 'vae', qwLightning: 'lightning', qwStyle: 'style', qwStrength: 'strength', qwSteps: 'steps', qwCfg: 'cfg', qwPrompt: 'prompt', qwTimeout: 'timeout' };
+function syncQwConsent() { $('qwConsentBox').hidden = !qwBase($('qwUrl').value) || isLoopback(qwBase($('qwUrl').value)); }
+function openQwSettings() {
+  for (const [id, k] of Object.entries(QW_FIELDS)) $(id).value = qw[k];
+  $('qwFlip').checked = !!qw.flip; $('qwConsent').checked = !!qw.consent;
+  syncQwConsent(); qwStatus('');
+  $('qwDlg').showModal();
+}
+function readQwSettings() {
+  for (const [id, k] of Object.entries(QW_FIELDS)) qw[k] = typeof $(id).value === 'string' ? $(id).value.trim() : $(id).value;
+  qw.url = qwBase(qw.url); qw.strength = Math.min(2, Math.max(0, +qw.strength || 1)); qw.timeout = Math.min(3600, Math.max(30, +qw.timeout || 600));
+  qw.flip = $('qwFlip').checked; qw.consent = $('qwConsent').checked;
+}
+$('qwUrl').addEventListener('input', syncQwConsent);
+$('qwCancel').addEventListener('click', () => $('qwDlg').close());
+$('qwSave').addEventListener('click', () => { readQwSettings(); saveQw(); $('qwDlg').close(); });
+$('qwConnect').addEventListener('click', async () => {
+  const base = qwBase($('qwUrl').value);
+  if (!base) { qwStatus('ComfyUI の URL を入れてください', true); return; }
+  qwStatus('つないでいます…');
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const m = await qwProbe(base, ctl.signal);
+    const fill = (id, list) => { const d = $(id); d.textContent = ''; for (const n of list) d.append(new Option(n, n)); };
+    fill('qwUnetList', m.unet); fill('qwLoraList', m.lora); fill('qwClipList', m.clip); fill('qwVaeList', m.vae);
+    // 空欄と、ComfyUI にない名前の欄だけ、それらしいファイルを入れる（選んであるものは変えない）。
+    // Lightning は空欄も選択のうちなので、角度の LoRA がまだ決まっていないとき（はじめて／ファイルを入れ直したあと）だけ入れる
+    const g = qwGuess(m), lists = { qwUnet: m.unet, qwLora: m.lora, qwClip: m.clip, qwVae: m.vae, qwLightning: m.lora }, keys = { qwUnet: 'unet', qwLora: 'lora', qwClip: 'clip', qwVae: 'vae', qwLightning: 'lightning' };
+    const firstTime = !$('qwLora').value.trim() || !lists.qwLora.includes($('qwLora').value.trim());
+    for (const id of Object.keys(keys)) {
+      const v = $(id).value.trim();
+      if (id === 'qwLightning' ? (firstTime || (v && !lists[id].includes(v))) : (!v || !lists[id].includes(v))) $(id).value = g[keys[id]];
+    }
+    const sys = (m.stats && m.stats.system) || {}, dev = ((m.stats && m.stats.devices) || [])[0];
+    const need = [['qwUnet', '拡散モデル（models/diffusion_models）'], ['qwLora', '角度の LoRA（models/loras）'], ['qwClip', 'テキストエンコーダー（models/text_encoders）'], ['qwVae', 'VAE（models/vae）']].filter(([id]) => !$(id).value.trim()).map(x => x[1]);
+    const head = `つながりました${sys.comfyui_version ? '（ComfyUI ' + sys.comfyui_version + (dev && dev.vram_total ? '、' + String(dev.name || '').replace(/^cuda:\d+\s*/, '').slice(0, 40) + ' ' + Math.round(dev.vram_total / 2 ** 30) + 'GB' : '') + '）' : ''}。`;
+    if (need.length) qwStatus(head + '見つからないファイルがあります：' + need.join('、') + '。ComfyUI のフォルダに入れてから、もう一度押してください。', true);
+    else qwStatus(head + 'モデルを選びました（違うときは、選び直してください）。指示の書き方：' + (qwStyle({ style: $('qwStyle').value, lora: $('qwLora').value, unet: $('qwUnet').value }) === 'sks' ? '2511 用（<sks> …）' : '2509 用（カメラの動きの文）'));
+  } catch (err) { qwStatus(err.name === 'AbortError' ? 'つながりませんでした：時間切れ' : 'つながりませんでした：' + qwErrText(err), true); }
+  clearTimeout(tm);
+});
 const provider = () => PROVIDERS[aiConf.provider] || PROVIDERS.depth;
 // 通信の失敗をわかる言葉に
 const aiErrText = err => err.name === 'AbortError' ? '時間切れ' : err instanceof TypeError ? '接続できませんでした（URL、ネットワーク、API 側の CORS の許可を確認してください）' : (err.message || String(err));
@@ -838,6 +1165,7 @@ function syncAiUI() {
   if (!sel.options.length) for (const [id, p] of Object.entries(PROVIDERS)) sel.append(new Option(p.name, id));
   sel.value = PROVIDERS[aiConf.provider] ? aiConf.provider : 'depth';
   $('aiSettingsBtn').hidden = !provider().external;
+  $('aiSettingsBtn').textContent = provider().settingsLabel || '外部 AI の設定…';
 }
 function openAiSettings() {
   $('aiUrl').value = aiConf.url; $('aiHeader').value = aiConf.header; $('aiPrefix').value = aiConf.prefix;
@@ -851,9 +1179,9 @@ function readAiSettings() {
 }
 $('aiProvider').addEventListener('change', e => {
   aiConf.provider = e.target.value; saveAiConf(); syncAiUI();
-  if (provider().external && (!aiConf.url || !aiConf.consent)) openAiSettings();
+  if (provider().external && provider().notReady()) provider().openSettings();
 });
-$('aiSettingsBtn').addEventListener('click', openAiSettings);
+$('aiSettingsBtn').addEventListener('click', () => provider().openSettings());
 $('aiCancel').addEventListener('click', () => $('aiDlg').close());
 $('aiSave').addEventListener('click', () => { readAiSettings(); saveAiConf(); $('aiDlg').close(); });
 $('aiTest').addEventListener('click', async () => {
@@ -871,12 +1199,20 @@ $('aiTest').addEventListener('click', async () => {
 });
 syncAiUI();
 // 外部 AI の結果を見せて、使うかどうかを聞く
-function askAiResult(canvas) {
+function askAiResult(canvas, prov, ctx) {
   $('aiResultImg').src = canvas.toDataURL('image/png');
   $('aiResultMsg').textContent = '';
+  $('aiResultTitle').textContent = prov && prov.promptEditable ? prov.name + ' の結果' : '外部 AI の結果';
+  const edit = !!(prov && prov.promptEditable);
+  $('aiResultPromptBox').hidden = !edit;
+  if (edit) { $('aiResultPrompt').value = ctx.prompt || ''; $('aiResultMsg').textContent = ctx.promptNote || ''; }
   $('aiResultDlg').showModal();
   return new Promise(res => {
-    const done = v => { $('aiResultDlg').close(); $('aiAccept').onclick = $('aiRetry').onclick = $('aiReject').onclick = null; res(v); };
+    const done = v => {
+      // 書き直した指示は、「もう一度作る」のときに使う
+      if (edit && v === 'retry') { const t = $('aiResultPrompt').value.trim(); ctx.promptOverride = t && t !== ctx.prompt ? t : ctx.promptOverride; }
+      $('aiResultDlg').close(); $('aiAccept').onclick = $('aiRetry').onclick = $('aiReject').onclick = null; res(v);
+    };
     $('aiAccept').onclick = () => done('accept'); $('aiRetry').onclick = () => done('retry'); $('aiReject').onclick = () => done('reject');
   });
 }
@@ -917,34 +1253,42 @@ $('placeBack').addEventListener('click', async () => {
   // 選んだ方法で修正案を作る（外部 AI なら、送ってから結果を見て決める）
   const prov = provider();
   let out = guide;
+  let usedPrompt = '';
   if (prov.external) {
-    if (!aiConf.url || !aiConf.consent) { openAiSettings(); $('aiMsg').textContent = 'URL を入れて、「絵を外部に送ることを確認しました」にチェックしてください。'; return; }
+    const why = prov.notReady();
+    if (why) { prov.openSettings(why); return; }
     const i = info();
-    const ctx = { original: src.canvas, guide, camera: { yaw: i.yaw, pitch: i.pitch, roll: i.roll, mm: i.mm, origMM: S.origMM, x: i.x, y: i.y, z: i.z }, instruction: instruction(), outW: back.outW, outH: back.outH };
+    const ctx = { original: src.canvas, guide, camera: { yaw: i.yaw, pitch: i.pitch, roll: i.roll, mm: i.mm, origMM: S.origMM, x: i.x, y: i.y, z: i.z }, orbit: orbitInfo(), instruction: instruction(), outW: back.outW, outH: back.outH };
+    const bad = prov.check ? prov.check(ctx) : '';
+    if (bad) { $('backMsg').textContent = bad; $('backMsg').classList.add('err'); return; }
     for (;;) {
-      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), aiConf.timeout * 1000);
-      busy('外部の AI で修正案を作っています…'); await paint();
-      try { out = await prov.make(ctx, ctl.signal); }
+      const ctl = new AbortController(); let canceled = false;
+      const tm = setTimeout(() => ctl.abort(), prov.timeout() * 1000);
+      const cancel = () => { canceled = true; ctl.abort(); };
+      busy(prov.busyText, cancel); await paint();
+      try { out = await prov.make(ctx, ctl.signal, sec => busy(`${prov.busyText}（${sec} 秒）`, cancel)); }
       catch (err) {
         busy(''); clearTimeout(tm);
-        $('backMsg').textContent = '外部の AI で作れませんでした：' + aiErrText(err) + '（「立体化した絵」に切り替えると、いまの絵を置けます）';
+        if (canceled) { $('backMsg').textContent = '中止しました。'; $('backMsg').classList.remove('err'); return; }
+        $('backMsg').textContent = '外部の AI で作れませんでした：' + (prov.errText ? (err.name === 'AbortError' ? '時間切れ（設定の「待つ時間の上限」を延ばせます）' : prov.errText(err)) : aiErrText(err)) + '（「立体化した絵」に切り替えると、いまの絵を置けます）';
         $('backMsg').classList.add('err');
         return;
       }
       clearTimeout(tm); busy('');
-      const r = await askAiResult(out);
+      const r = await askAiResult(out, prov, ctx);
       if (r === 'accept') break;
       if (r === 'reject') return;
     }
+    usedPrompt = ctx.prompt || '';
   }
   const blob = await toBlob(out);
   const name = `layout-camera${prov.external ? '-ai' : ''}_${back.label}_${back.stamp}.png`;
   const file = new File([blob], name, { type: 'image/png' });
-  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / '));
+  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / ') + (usedPrompt ? ` / AI への指示：${usedPrompt}` : ''));
   host.ClipJoiner.closeLayoutCamera();
 });
 $('lcClose').addEventListener('click', () => { if (host) host.ClipJoiner.closeLayoutCamera(); });
-window.LayoutCamera = { open: openFromHost };
+window.LayoutCamera = { open: openFromHost, orbitInfo, qwPrompt, qwGraph, qwStyle, qwInput, qwGuess };
 
 /* ---------- start ---------- */
 if (!host) {
