@@ -822,6 +822,7 @@
     drawAnnotations();
   }
   function drawFrame(video) {
+    if (state.cachePlay && state.mode === 'program') { drawCacheFrame(); return; } // キャッシュ再生中は、作り置きの絵
     if (!video) { sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height); return; }
     const ready = !video.seeking && video.readyState >= 2 && video.videoWidth;
     const arrived = ready && seekArrived(video);
@@ -932,13 +933,13 @@
   function updateStageStatus(now) {
     const msgs = [];
     const c = state.mode === 'source' ? selectedClip() : (pieces[state.pieceIdx] || {}).clip;
-    const v = state.mode === 'source' ? (c && c.video) : activeVideo;
+    const v = state.mode === 'source' ? (c && c.video) : state.cachePlay ? pcache.video : activeVideo; // キャッシュ再生中は、作り置きの動画を見る
     let loading = false;
     // 早回しに処理が追いつけない区間（lagPiece）を映しているトラック：動画の待ちは「読み込み中」と見なさない（時計で進めて、おくれたら飛ばしている）
-    const lagTr = state.mode === 'program' && state.playing ? tracks.filter((tr) => tr.visible && tr.video && tr.idx >= 0 && lagPiece(tr.pieces[tr.idx])) : [];
+    const lagTr = state.mode === 'program' && state.playing && !state.cachePlay ? tracks.filter((tr) => tr.visible && tr.video && tr.idx >= 0 && lagPiece(tr.pieces[tr.idx])) : [];
     if (c && c.failed) msgs.push('この動画は読み込めません');
     else if (state.pendingPlay || (c && !c.ready)) loading = true;
-    else if (state.playing && v && !lagTr.some((tr) => tr.video === v) && (v.seeking || v.readyState < 3 || v.paused) && !(state.mode === 'program' && (pieces[state.pieceIdx] || {}).type === 'hold')) {
+    else if (state.playing && v && !lagTr.some((tr) => tr.video === v) && (v.seeking || v.readyState < 3 || v.paused) && !(state.mode === 'program' && !state.cachePlay && (pieces[state.pieceIdx] || {}).type === 'hold')) {
       if (!stallSince) stallSince = now;
       if (now - stallSince > 400) loading = true; // 一瞬の待ちは出さない
       // 2秒たっても進まなければ、キャッシュを解放して（メモリと、同時に開いている動画を減らす）、再生をかけ直す
@@ -1017,6 +1018,8 @@
   }
   // 再生・停止・スクラブに合わせて、元動画を元の速さで追従させる
   function updatePip() {
+    // キャッシュ再生中：小窓は作り置きに入っている。小窓用の動画は動かさない
+    if (state.cachePlay) { if (pipClip && pipClip.pipVideo && !pipClip.pipVideo.paused) pipClip.pipVideo.pause(); return; }
     const p = state.mode === 'program' && settings.pip && settings.pipTrack === 'orig' ? pieces[state.pieceIdx] : null;
     const c = p ? p.clip : null;
     if (pipClip && pipClip !== c && pipClip.pipVideo && !pipClip.pipVideo.paused) pipClip.pipVideo.pause();
@@ -2508,10 +2511,16 @@
         if (allClips().some((c) => !c.ready && !c.failed)) { state.pendingPlay = true; syncPlayBtn(); }
         return;
       }
-      if (state.progT >= playEnd() - 0.02) state.progT = 0;
-      state.playing = true;
-      state.lastTick = 0;
-      seekProgram(state.progT);
+      if (cacheWanted()) {
+        // キャッシュ再生：作り置きがなければ（編集して古くなっていれば）、先に作る。出来たら、再生を始める
+        if (!cacheValid()) { buildCache().then((ok) => { if (ok && cacheWanted() && !state.playing) play(); }); return; }
+        startCachePlay();
+      } else {
+        if (state.progT >= playEnd() - 0.02) state.progT = 0;
+        state.playing = true;
+        state.lastTick = 0;
+        seekProgram(state.progT);
+      }
     }
     state.playStartedAt = performance.now();
     if (DIAG) diagReset();
@@ -2519,8 +2528,11 @@
   }
   function stop() {
     if (!inStep) stepQueued = 0;
+    const wasCache = state.cachePlay;
     state.playing = false;
     state.pendingPlay = false;
+    // キャッシュ再生を止めた：元の動画を、止めた位置（フレームの頭）へ合わせる
+    if (wasCache) leaveCachePlay();
     // 再生の開始待ち（スマホなどで読み込みが遅いとき）の動画も含めて、必ず全部止める
     for (const c of allClips()) {
       c.video.pause();
@@ -2945,8 +2957,219 @@
     afterTracksMoved();
   }
 
+  /*
+   * キャッシュ再生
+   *   タイムラインの再生は、動画（video 要素）を、その場で伸び縮みさせ・重ね合わせて映す。重い編集（大きな早回し、逆再生、
+   *   何本も重ねる、大きい動画）では、処理が間に合わず、コマ落ちや引っかかりが出る。
+   *   キャッシュ再生をオンにすると、再生の前に、タイムライン全体を 1 本の動画に作り置きして（通常レンダリングと同じ作り方。
+   *   1 フレームずつ正確に作る）、再生では、その動画を映すだけにする。ふつうの速さの動画 1 本なので、軽い。
+   *   ・作り置きに入るもの：重ねた絵（不透明度・マスク・変形・キーイング）、右上の倍率・フレーム番号・小窓、テキスト、音声
+   *     （画面に出ているものと同じ）。鉛筆の書き込みは、作り置きの上に、いつもどおり重ねる
+   *   ・編集の内容（cacheSig）が変わったら、作り置きは捨てる。次に再生するとき、作り直す
+   *   ・止まっているとき・コマ送り・スクラブは、これまでどおり（元の動画から、その位置の絵を出す）
+   *   ・作り置きは、メモリの中だけ（ページを閉じると消える）。長いタイムラインでは、画質を下げて 600MB ほどに収める
+   *   ・チェック動画の録画の間は、使わない（録画は、音声を動画ごとに取り込んでいる）
+   */
+  const CACHE_MAX_BYTES = 600e6;
+  const pcache = { rateHd: 20e6, rate4k: 40e6, on: false, video: null, url: '', sig: '', frames: 0, dur: 0, bytes: 0, bitrate: 0, seconds: 0, building: false, checkAt: 0, builds: 0 };
+  const cacheCan = () => !!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported());
+  // 作り置きの中身を決めるもの全部（編集の内容・コンポジション設定・表示の設定）。これが変わったら、作り置きは使えない
+  function cacheSig() {
+    buildPieces();
+    return snapshot() + JSON.stringify([outputSize(), settings, playEnd(), allClips().map((c) => [c.id, !!c.ready, !!c.failed, c.hasAudio, !!c.frameTimes])]);
+  }
+  const cacheValid = () => !!pcache.video && pcache.sig === cacheSig();
+  // いまの再生で、キャッシュを使うか
+  const cacheWanted = () => pcache.on && state.mode === 'program' && cacheCan() && !state.exporting;
+  function dropCache() {
+    const v = pcache.video;
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* 手放せなくても続ける */ } }
+    if (pcache.url) URL.revokeObjectURL(pcache.url);
+    Object.assign(pcache, { video: null, url: '', sig: '', frames: 0, dur: 0, bytes: 0 });
+    syncCacheBtn();
+  }
+  function syncCacheBtn() {
+    const b = $('#cacheBtn');
+    if (!b) return;
+    const ready = pcache.on && !!pcache.video && !pcache.stale;
+    b.classList.toggle('on', pcache.on);
+    b.classList.toggle('ready', ready);
+    b.setAttribute('aria-pressed', pcache.on ? 'true' : 'false');
+    b.disabled = !cacheCan();
+    b.title = !cacheCan() ? 'キャッシュ再生：このブラウザでは使えません（パソコンの Chrome / Edge で使えます）'
+      : !pcache.on ? 'キャッシュ再生 (r)：オフ。オンにすると、再生の前にタイムラインを一度キャッシュに取り込み、それを再生します（重い編集でも、コマ落ち・引っかかりが出にくくなります）'
+        : ready ? `キャッシュ再生 (r)：オン（キャッシュ済み。${pcache.frames} フレーム・約 ${Math.max(1, Math.round(pcache.bytes / 1e6))}MB）。編集すると、次の再生で作り直します`
+          : 'キャッシュ再生 (r)：オン。次の再生の前に、タイムラインをキャッシュに取り込みます';
+  }
+  function setCacheMode(on, quiet) {
+    on = !!on && cacheCan();
+    if (pcache.on === on) { syncCacheBtn(); return; }
+    if (!on && state.cachePlay) leaveCachePlay();
+    pcache.on = on;
+    pcache.stale = false;
+    if (!on) dropCache();
+    syncCacheBtn();
+    if (!quiet) toast(on ? 'キャッシュ再生：オン（再生の前に、タイムラインをキャッシュに取り込みます）' : 'キャッシュ再生：オフ');
+  }
+  // 止まっている間：編集で作り置きが使えなくなったら、ボタンの「キャッシュ済み」を消す（作り置きも手放す）
+  setInterval(() => {
+    if (!pcache.on || !pcache.video || state.playing || state.exporting || pcache.building) return;
+    if (pcache.sig !== cacheSig()) dropCache();
+  }, 700);
+  // キャッシュ用の書き出しの内容：画面に出ているものと同じ（テキストは、表示していれば必ず重ねる）
+  function cacheJob(W, H, bitrate) {
+    const job = programJob(W, H);
+    job.bitrate = bitrate;
+    job.drawOver = texts.length ? (g, t, w, h) => drawTexts(g, w, h, t) : undefined;
+    return job;
+  }
+  // タイムラインを作り置きする。できたら true
+  async function buildCache() {
+    if (state.exporting || pcache.building) return false;
+    buildPieces();
+    if (!anyPieces()) return false;
+    dropCache();
+    applyOutputSize();
+    const [W, H] = outputSize();
+    const sig = cacheSig();
+    const dur = playEnd();
+    // 画質：選んでいる画質と、20 Mbps（4K 級は 40 Mbps）の高い方。長いタイムラインは、全体が 600MB ほどに収まるまで下げる
+    const want = Math.max(+$('#bitrate').value || 8e6, W * H > 2560 * 1440 ? pcache.rate4k : pcache.rateHd);
+    const bitrate = Math.round(clamp((CACHE_MAX_BYTES * 8) / Math.max(1, dur), 4e6, want));
+    const controller = new AbortController();
+    state.exporting = { offline: true, controller, running: false, cache: true };
+    pcache.building = true;
+    setExportBusy(true);
+    renderVeil(true, 0, '準備中…', 'キャッシュ作成中');
+    try {
+      const res = await window.ClipJoinerOffline.render(cacheJob(W, H, bitrate), ({ ratio, text }) => renderVeil(true, ratio, text, 'キャッシュ作成中'), controller.signal);
+      const url = URL.createObjectURL(res.blob);
+      const v = document.createElement('video');
+      v.preload = 'auto';
+      v.playsInline = true;
+      try {
+        await new Promise((ok, ng) => {
+          v.addEventListener('loadeddata', ok, { once: true });
+          v.addEventListener('error', () => ng(new Error('作ったキャッシュを読み込めません')), { once: true });
+          v.src = url;
+        });
+      } catch (e) { URL.revokeObjectURL(url); throw e; }
+      if (controller.signal.aborted) { URL.revokeObjectURL(url); throw Object.assign(new Error('aborted'), { name: 'AbortError' }); }
+      Object.assign(pcache, { video: v, url, sig, frames: res.frames, dur: res.frames / settings.fps, bytes: res.blob.size, bitrate, seconds: res.seconds, stale: false });
+      pcache.builds++;
+      cacheWatchFrames(v);
+      return true;
+    } catch (e) {
+      if (e && e.name === 'AbortError') toast('キャッシュの作成を中止しました');
+      else {
+        console.error(e);
+        setCacheMode(false, true);
+        showMessage('キャッシュを作れませんでした: ' + ((e && e.message) || e) + '\nキャッシュ再生をオフにしました（ふつうの再生は使えます）。');
+      }
+      return false;
+    } finally {
+      state.exporting = null;
+      pcache.building = false;
+      setExportBusy(false);
+      renderVeil(false);
+      syncCacheBtn();
+    }
+  }
+  // 作り置きの動画が出した絵で、コマ落ちを数える（作り置きのフレーム = 完成動画のフレーム）
+  function cacheWatchFrames(v) {
+    if (!DROP_OK) return;
+    let id = 0;
+    const cb = (now, md) => {
+      id = v.paused || pcache.video !== v ? 0 : v.requestVideoFrameCallback(cb);
+      if (md) cacheDropFeed(v, now, md.mediaTime, md.presentedFrames);
+    };
+    v.addEventListener('play', () => { if (!id && pcache.video === v) id = v.requestVideoFrameCallback(cb); });
+    v.addEventListener('pause', () => { if (id) { v.cancelVideoFrameCallback(id); id = 0; } });
+  }
+  function cacheDropFeed(v, now, mt, pf) {
+    if (!state.playing || !state.cachePlay || document.hidden || v.seeking || !(mt >= 0)) return;
+    const fps = settings.fps, n = Math.floor(mt * fps + 0.5);
+    const d = v._dp;
+    // 再生を始めた時・位置を動かした時の最初の 1 枚は、動き出すまでの待ちを含む：そこから数え直す（引っかかりと数えない）
+    if (!d || d.gen !== dropGen) { v._dp = { gen: dropGen, n, wall: now, pf, seq: drawSeq, first: true }; drop.fed++; dropTotal.fed++; return; }
+    if (n <= d.n) { if (n < d.n) Object.assign(d, { n, wall: now, pf, seq: drawSeq }); return; }
+    drop.fed++; dropTotal.fed++;
+    const gap = now - d.wall;
+    if (!d.first && gap > Math.max(STALL_MS, 2500 / fps)) {
+      drop.stalls++; dropTotal.stalls++; drop.events++;
+      if (drop.at.length < 200) drop.at.push({ t: d.n / fps, f: d.n + 1, stall: true, ms: Math.round(gap), who: [{ id: '', why: v.readyState < 3 || (dropJank.at > d.wall && dropJank.ms > 80) ? 'busy' : 'video' }] });
+      if (gap > drop.maxStall) drop.maxStall = gap;
+    }
+    if (n > d.n + 1) {
+      const shown = Math.max(0, Math.min(pf - d.pf - 1, drawSeq - d.seq)) || 0; // 知らせは飛んだが、絵は出ていたぶん
+      let ev = null;
+      for (let k = d.n + 1 + shown; k < n; k++) ev = dropLose(k, k / fps, k + 1, ev, '');
+    }
+    Object.assign(d, { n, wall: now, pf, seq: drawSeq, first: false });
+  }
+  // 作り置きの動画の位置を、完成動画の時刻 t（フレームの頭）へ。フレームの境目ちょうどは、前後どちらの絵にもなりうるので、少し中へ入れる
+  function cacheSeek(t) {
+    const v = pcache.video, fps = settings.fps;
+    const end = Math.min(playEnd(), pcache.dur);
+    state.progT = clamp(Math.floor(clamp(t, 0, end) * fps + 1e-6) / fps, 0, Math.max(0, end - 1 / fps));
+    v.currentTime = state.progT + 0.25 / fps;
+    state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
+    dropCut();
+  }
+  function startCachePlay() {
+    const v = pcache.video;
+    const end = Math.min(playEnd(), pcache.dur);
+    if (state.progT >= end - 0.02) state.progT = 0;
+    // 映していた動画・小窓の動画は止める（位置はそのまま。止めたあと、いつもどおり合わせ直す）
+    for (const c of allClips()) { if (!c.video.paused) c.video.pause(); c.video._hold = false; if (c.pipVideo && !c.pipVideo.paused) c.pipVideo.pause(); }
+    state.cachePlay = true;
+    state.playing = true;
+    state.lastTick = 0;
+    pcache.checkAt = performance.now();
+    v.playbackRate = 1;
+    v.muted = false;
+    cacheSeek(state.progT);
+    const p = v.play();
+    if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError' && state.cachePlay) { v.muted = true; v.play().catch(() => {}); } });
+  }
+  // キャッシュ再生をやめる。resume：再生中なら、同じ位置から、ふつうの再生で続ける（編集で、作り置きが使えなくなった）
+  function leaveCachePlay(resume) {
+    if (!state.cachePlay) return;
+    state.cachePlay = false;
+    if (pcache.video) pcache.video.pause();
+    if (state.mode !== 'program') return;
+    if (resume && state.playing) { state.lastTick = 0; dropStart(); }
+    seekProgram(state.playing ? state.progT : Math.floor(state.progT * settings.fps + 1e-6) / settings.fps);
+  }
+  function tickCache(now) {
+    const v = pcache.video, fps = settings.fps;
+    // 再生中に編集した：作り置きは古い。ふつうの再生に切り替える
+    if (now - pcache.checkAt > 500) {
+      pcache.checkAt = now;
+      if (pcache.sig !== cacheSig()) { pcache.stale = true; leaveCachePlay(true); syncCacheBtn(); return; }
+    }
+    const end = Math.min(playEnd(), pcache.dur);
+    if (!v.seeking) state.progT = clamp(v.currentTime, 0, end);
+    if (!v.seeking && (v.ended || v.currentTime >= end - 0.002)) {
+      if (loopOn && end > 2 / fps) { state.playStartedAt = now; cacheSeek(0); if (v.paused) v.play().catch(() => {}); return; }
+      state.progT = end;
+      stop();
+      return;
+    }
+    if (v.paused && !v.seeking) v.play().catch(() => {}); // 端末に止められた
+    state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
+  }
+  function drawCacheFrame() {
+    const v = pcache.video;
+    if (!v || v.seeking || v.readyState < 2) { if (anno.dirty) drawAnnotations(); return; } // 届くまで、前の絵のまま
+    sctx.drawImage(v, 0, 0, screen.width, screen.height);
+    drawAnnotations();
+  }
+
   function seekProgram(t) {
     if (!inStep) stepQueued = 0;
+    // キャッシュ再生の最中に位置を動かした：作り置きの動画を、その位置へ（元の動画は、止めたまま）
+    if (state.cachePlay && state.playing && pcache.video) { cacheSeek(t); return; }
     buildPieces();
     // 止まっているときの位置は、必ず完成動画のフレームの境目（見えている絵 = 書き出されるフレーム）
     state.progT = clamp(snapOut(clamp(t, 0, totalDur)), 0, totalDur);
@@ -3095,8 +3318,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210o'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-08 08:49:50'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210p'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-08 09:26:10'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -3187,7 +3410,7 @@
       renderDrop();
     }
     if (state.mode === 'program') {
-      if (state.playing) tickProgram(now);
+      if (state.playing) { if (state.cachePlay) tickCache(now); else tickProgram(now); }
       updatePip();
       // スマホ・タブレット：再生中の描き直しは、完成動画のフレームレートまでにする
       //   （60fps の素材を 30fps の完成動画で見るとき、画面を 1 秒に 60 回描き直しても、見える絵は書き出しと違うだけで負担が倍になる）
@@ -3202,11 +3425,12 @@
       if (!draw) { drawSeq--; if (DIAG) diagTick(now, false); }
       else if (DIAG) {
         const t0 = performance.now();
-        drawComposite();
+        if (state.cachePlay) drawCacheFrame(); else drawComposite();
         const d = performance.now() - t0;
         diag.drawMs += d; diag.drawMax = Math.max(diag.drawMax, d);
         diagTick(now, true);
-      } else drawComposite();
+      } else if (state.cachePlay) drawCacheFrame();
+      else drawComposite();
     } else {
       const c = selectedClip();
       activeVideo = c ? c.video : null;
@@ -6420,9 +6644,11 @@
     document.body.classList.toggle('export-busy', busy);
   }
   // レンダリング中の知らせ（動画ビューの上）：画面にフィット中は上のバーが見えないので、進み具合をここにも出す（録画では出さない）
-  function renderVeil(on, ratio = 0, text = '') {
+  function renderVeil(on, ratio = 0, text = '', title = 'レンダリング中') {
     $('#renderVeil').classList.toggle('on', !!on);
     if (!on) return;
+    $('#renderVeilTitle').textContent = title;
+    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : 'キャッシュの作成をやめます';
     const r = clamp(ratio, 0, 1);
     $('#renderVeilBar').style.width = (r * 100).toFixed(1) + '%';
     $('#renderVeilPct').textContent = Math.floor(r * 100) + '%';
@@ -7691,7 +7917,8 @@
     stackOrder = TRACK_IDS.slice();
     activeTid = 'A';
     clips = activeTrack().clips;
-    Object.assign(state, { selectedId: null, selectedKeyId: null, selectedSeg: 0, progT: 0, pieceIdx: -1, pendingPlay: false });
+    Object.assign(state, { selectedId: null, selectedKeyId: null, selectedSeg: 0, progT: 0, pieceIdx: -1, pendingPlay: false, cachePlay: false });
+    dropCache(); // キャッシュ再生の作り置きも手放す
     activeVideo = null;
     pipClip = null;
     if (anno.hasInk) clearAnnotations();
@@ -7864,9 +8091,12 @@
   // キャッシュを解放（環境設定の「一般」）
   $('#releaseCacheBtn').addEventListener('click', () => {
     const r = releaseCaches();
-    $('#releaseCacheNote').textContent = `解放しました（スクラブ用の画像 ${r.images} 枚、先読みした動画 ${r.videos} 本）`;
+    // キャッシュ再生の作り置きも手放す（再生に使っている最中は、そのまま）
+    const pc = !!pcache.video && !state.cachePlay;
+    if (pc) dropCache();
+    $('#releaseCacheNote').textContent = `解放しました（スクラブ用の画像 ${r.images} 枚、先読みした動画 ${r.videos} 本${pc ? '、キャッシュ再生の作り置き' : ''}）`;
     // 再生が止まっていたら、かけ直す
-    if (state.playing && activeVideo && (activeVideo.paused || activeVideo.readyState < 3)) playEl(activeVideo);
+    if (state.playing && !state.cachePlay && activeVideo && (activeVideo.paused || activeVideo.readyState < 3)) playEl(activeVideo);
   });
 
   /*
@@ -7916,6 +8146,8 @@
   const fitViewOn = () => document.body.classList.contains('fit-view');
   onTap($('#fitBtn'), () => setFitView(!fitViewOn()));
   onTap($('#loopBtn'), () => setLoop(!loopOn));
+  onTap($('#cacheBtn'), () => { if (blockedWhileRec()) return; setCacheMode(!pcache.on); });
+  syncCacheBtn();
   setLoop((() => { try { return localStorage.getItem('checkEditor.loop') === '1'; } catch { return false; } })(), true);
   /*
    * 押し続けると繰り返すボタン（フレーム送り）
@@ -8699,7 +8931,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', KeyL: 'l', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', KeyL: 'l', KeyR: 'r', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -8753,6 +8985,7 @@
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
       case 'l': e.preventDefault(); if (!e.repeat) setLoop(!loopOn); break;
+      case 'r': e.preventDefault(); if (!e.repeat && !document.body.classList.contains('mobile')) setCacheMode(!pcache.on); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
       case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
@@ -8800,7 +9033,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
