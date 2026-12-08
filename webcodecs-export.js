@@ -45,6 +45,96 @@
   // ==================================================================
   // MP4 / MOV：moov だけ読み、サンプルのデータは必要な分だけファイルから読む
   // ==================================================================
+  /*
+   * 色の情報がない、小さい動画（高さ 720 未満）
+   *   Chrome の動画の再生（video 要素）は、色の情報が入っていない動画を、高さ 720 未満なら BT.601、それ以上なら BT.709 として映す。
+   *   WebCodecs のデコーダーは、色の情報がないと、大きさに関係なく BT.709 として絵を返す。そのため、小さい動画だけ、
+   *   書き出し・キャッシュ再生・逆再生のプレビュー・スクラブ用の画像の色が、画面で見ている色と少し違っていた（赤が朱色寄りになる、など）。
+   *   動画に色の情報が入っているかを調べて（H.264：SPS の VUI と MP4 の colr。VP9：キーフレームの頭。WebM：Colour 要素）、
+   *   入っていない小さい動画は、デコーダーに「BT.601」と伝える。調べられない形式（H.265・AV1 など）は、これまでどおり。
+   *   colorTagged：true = 入っている、false = 入っていない、null = 分からない
+   */
+  const COLOR_601 = { primaries: 'smpte170m', transfer: 'smpte170m', matrix: 'smpte170m', fullRange: false };
+  // ビットを先頭から読む道具（足りなくなったら例外）
+  function bitReader(bytes) {
+    let bp = 0;
+    const u = (n) => {
+      let v = 0;
+      for (let i = 0; i < n; i++, bp++) {
+        if ((bp >> 3) >= bytes.length) throw new Error('short');
+        v = v * 2 + ((bytes[bp >> 3] >> (7 - (bp & 7))) & 1);
+      }
+      return v;
+    };
+    const ue = () => { let z = 0; while (!u(1)) { if (++z > 31) throw new Error('bad'); } return 2 ** z - 1 + (z ? u(z) : 0); };
+    const se = () => { const k = ue(); return k & 1 ? (k + 1) / 2 : -(k / 2); };
+    return { u, ue, se };
+  }
+  // H.264：avcC（デコーダーに渡す設定）の中の SPS に、色の情報（colour_description）が入っているか
+  function avcColorTagged(desc) {
+    try {
+      if (!desc || desc.length < 9 || desc[0] !== 1 || !(desc[5] & 31)) return null;
+      const len = (desc[6] << 8) | desc[7];
+      const nal = desc.subarray(8, 8 + len);
+      if (nal.length < 4 || (nal[0] & 31) !== 7) return null;
+      const raw = []; // エミュレーション防止バイト（00 00 03 の 03）を除く
+      for (let i = 1; i < nal.length; i++) { if (i >= 3 && nal[i] === 3 && nal[i - 1] === 0 && nal[i - 2] === 0) continue; raw.push(nal[i]); }
+      const { u, ue, se } = bitReader(raw);
+      const profile = u(8);
+      u(16); ue();
+      if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profile)) {
+        const chroma = ue();
+        if (chroma === 3) u(1);
+        ue(); ue(); u(1);
+        if (u(1)) {
+          for (let i = 0; i < (chroma !== 3 ? 8 : 12); i++) {
+            if (!u(1)) continue;
+            let last = 8, next = 8;
+            for (let j = 0, n = i < 6 ? 16 : 64; j < n; j++) { if (next !== 0) next = (last + se() + 256) % 256; last = next === 0 ? last : next; }
+          }
+        }
+      }
+      ue();
+      const poc = ue();
+      if (poc === 0) ue();
+      else if (poc === 1) { u(1); se(); se(); for (let i = 0, n = ue(); i < n; i++) se(); }
+      ue(); u(1); ue(); ue();
+      if (!u(1)) u(1);
+      u(1);
+      if (u(1)) { ue(); ue(); ue(); ue(); }
+      if (!u(1)) return false;                              // VUI がない
+      if (u(1) && u(8) === 255) { u(16); u(16); }           // 画素の縦横比
+      if (u(1)) u(1);
+      if (!u(1)) return false;                              // video_signal_type がない
+      u(3); u(1);
+      if (!u(1)) return false;                              // colour_description がない
+      u(8); u(8);
+      return u(8) !== 2;                                    // matrix_coefficients：2 = 指定なし
+    } catch { return null; }
+  }
+  // VP9：キーフレームの頭（uncompressed header）に、色の情報が入っているか
+  function vp9ColorTagged(data) {
+    try {
+      const { u } = bitReader(data);
+      if (u(2) !== 2) return null;
+      const lo = u(1), profile = u(1) * 2 + lo;
+      if (profile === 3) u(1);
+      if (u(1)) return null;                                // show_existing_frame
+      if (u(1) !== 0) return null;                          // キーフレームではない
+      u(2);
+      if (u(8) !== 0x49 || u(8) !== 0x83 || u(8) !== 0x42) return null;
+      if (profile >= 2) u(1);
+      return u(3) !== 0;                                    // color_space：0 = 指定なし
+    } catch { return null; }
+  }
+  // デコーダーの設定
+  function decoderConfig(d) {
+    const cfg = { codec: d.codec, codedWidth: d.width, codedHeight: d.height };
+    if (d.description) cfg.description = d.description;
+    if (d.colorTagged === false && (d.naturalHeight || d.height) < 720) cfg.colorSpace = COLOR_601;
+    return cfg;
+  }
+
   async function demuxMp4(file) {
     if (typeof MP4Box === 'undefined') throw new Error('mp4box.js がありません');
     const mp4 = MP4Box.createFile();
@@ -79,13 +169,20 @@
     const track = info.videoTracks && info.videoTracks[0];
     if (!track) throw new Error('映像トラックがありません');
     const trak = mp4.getTrackById(track.id);
-    let description;
+    let description, colorTagged = null, tall = 1;
     for (const entry of trak.mdia.minf.stbl.stsd.entries) {
       const box = entry.avcC || entry.hvcC || entry.vpcC || entry.av1C;
       if (box) {
         const stream = new DataStream(undefined, 0, DataStream.BIG_ENDIAN);
         box.write(stream);
         description = new Uint8Array(stream.buffer, 8); // ボックスのヘッダ（8バイト）を除く
+        // 色の情報が入っているか（colr ボックス、または H.264 の SPS・VP9 の vpcC）
+        const pasp = entry.pasp || (entry.boxes || []).find((x) => x && x.type === 'pasp');
+        if (pasp && pasp.hSpacing > 0 && pasp.vSpacing > pasp.hSpacing) tall = pasp.vSpacing / pasp.hSpacing; // 画素が縦長：表示の高さは、そのぶん大きい
+        const colr = entry.colr || (entry.boxes || []).find((x) => x && x.type === 'colr');
+        if (colr) colorTagged = colr.matrix_coefficients == null || colr.matrix_coefficients !== 2;
+        else if (entry.avcC) colorTagged = avcColorTagged(description);
+        else if (entry.vpcC) colorTagged = description.length > 9 ? description[9] !== 2 : null;
         break;
       }
     }
@@ -112,6 +209,8 @@
       height: track.video ? track.video.height : track.track_height,
       rotation,
       samples,
+      colorTagged,
+      naturalHeight: Math.round((track.video ? track.video.height : track.track_height) * tall),
       reader: makeRangeReader(file),
     };
   }
@@ -139,7 +238,7 @@
     PixelHeight: 0xba, Cluster: 0x1f43b675, Timecode: 0xe7, SimpleBlock: 0xa3, BlockGroup: 0xa0, Block: 0xa1,
     ReferenceBlock: 0xfb, EBML: 0x1a45dfa3,
   };
-  const FLATTEN = new Set([ID.Segment, ID.Info, ID.Tracks, ID.TrackEntry, ID.Video, ID.Cluster]);
+  const FLATTEN = new Set([ID.Segment, ID.Info, ID.Tracks, ID.TrackEntry, ID.Video, ID.Cluster, 0x55b0]); // 0x55b0 = Colour（色の情報）
 
   async function demuxWebm(file) {
     if (file.size > 1.5 * 1024 * 1024 * 1024) throw new Error('WebM が大きすぎます');
@@ -214,6 +313,7 @@
         case ID.CodecPrivate: if (cur) cur.priv = b.slice(dataStart, end); break;
         case ID.PixelWidth: if (cur) cur.width = readUint(dataStart, size); break;
         case ID.PixelHeight: if (cur) cur.height = readUint(dataStart, size); break;
+        case 0x55b1: if (cur) cur.matrix = readUint(dataStart, size); break; // Colour > MatrixCoefficients（2 = 指定なし）
         case ID.Timecode: clusterTime = readUint(dataStart, size); break;
         case ID.SimpleBlock: pushBlock(dataStart, end); break;
         case ID.BlockGroup: {
@@ -258,7 +358,9 @@
     for (const s of samples) s.ts -= t0;
     for (let i = 0; i < samples.length; i++) samples[i].dur = i + 1 < samples.length ? samples[i + 1].ts - samples[i].ts : 1 / 30;
     if (!samples[0].key) samples[0].key = true;
-    return { codec, description, width: vt.width, height: vt.height, rotation: 0, samples, reader: async (s) => s.data };
+    // 色の情報が入っているか（Colour 要素の MatrixCoefficients。なければ、VP8 は入れる場所がない。VP9・H.264 は、フレームの頭・SPS を見る）
+    const colorTagged = vt.matrix != null && vt.matrix !== 2 ? true : vt.codec === 'V_VP8' ? false : vt.codec === 'V_VP9' ? vp9ColorTagged(samples[0].data) : vt.codec === 'V_MPEG4/ISO/AVC' ? avcColorTagged(description) : null;
+    return { codec, description, width: vt.width, height: vt.height, rotation: 0, samples, colorTagged, reader: async (s) => s.data };
   }
   function readUintAt(b, start, len) { let v = 0; for (let i = 0; i < len; i++) v = v * 256 + b[start + i]; return v; }
 
@@ -288,8 +390,7 @@
     }
     async init(startTime) {
       const d = this.d;
-      const cfg = { codec: d.codec, codedWidth: d.width, codedHeight: d.height };
-      if (d.description) cfg.description = d.description;
+      const cfg = decoderConfig(d);
       const sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
       if (!sup.supported) throw new Error(`このブラウザでは ${d.codec} をデコードできません`);
       this.decoder = new VideoDecoder({
@@ -425,8 +526,7 @@
     scale(w, h) { return this.maxW && (w > this.maxW || h > this.maxH) ? Math.min(this.maxW / w, this.maxH / h) : 1; }
     async init() {
       const d = this.d;
-      const cfg = { codec: d.codec, codedWidth: d.width, codedHeight: d.height };
-      if (d.description) cfg.description = d.description;
+      const cfg = decoderConfig(d);
       const sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
       if (!sup.supported) throw new Error(`このブラウザでは ${d.codec} をデコードできません`);
       if (!this.pts.length) throw new Error('フレームがありません');
@@ -1347,8 +1447,7 @@
   async function keyframeImages(file, times, onImage) {
     if (typeof VideoDecoder === 'undefined') return false;
     const d = await demux(file);
-    const cfg = { codec: d.codec, codedWidth: d.width, codedHeight: d.height };
-    if (d.description) cfg.description = d.description;
+    const cfg = decoderConfig(d);
     const sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
     if (!sup.supported) return false;
     const keyOf = (t) => {
