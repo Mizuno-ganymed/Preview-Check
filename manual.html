@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210r の画面で説明しています</span>
+    <span class="ver">版 1210s の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -840,7 +840,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
       <h3>レイアウトカメラ</h3>
       <p><span class="ui">📷 レイアウトカメラで開く…</span> を押すと、いまのフレームを AI の奥行き推定で簡易的に立体にして、カメラの向き・位置・レンズを動かしながら見え方を確かめられます。「レンズ 28mm・右へ 13°・フカン 7°」のような指示文が出て、修正案をタイムラインに参考画として戻せます。完成の絵を作るものではなく、カメラの意図を伝えるための機能です。絵は外に送らず、ブラウザの中で処理します。</p>
-      <p><b>修正案の作り方</b> で <span class="ui long">Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）</span> を選ぶと、手元のパソコンで動いている ComfyUI につないで、元の絵を、動かしたカメラの角度から AI に描き直させた絵を参考画にできます（回り込み・高さ・距離を、LoRA が受け付ける段階に丸めて伝えます）。ComfyUI（GPU のあるパソコン）とモデルの用意が要ります。用意するものは、選んだときに開く設定画面の <span class="ui">用意するもの</span> に出ます。できるのは静止画 1 枚で、AI が描き直すため、細部は元の絵と変わることがあります。</p>
+      <p><b>修正案の作り方</b> で <span class="ui long">Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）</span> を選ぶと、手元のパソコンで動いている ComfyUI につないで、元の絵を、動かしたカメラの角度から AI に描き直させた絵を参考画にできます（回り込み・高さ・距離を、LoRA が受け付ける段階に丸めて伝えます）。ComfyUI（GPU のあるパソコン）とモデルの用意が要ります。準備の手順は、<a href="qwen-guide.html">Qwen-Image-Edit＋Multiple-Angles LoRA 導入ガイド</a>（図入り）にまとめています。できるのは静止画 1 枚で、AI が描き直すため、細部は元の絵と変わることがあります。</p>
 
       <h3>字幕エディタ</h3>
       <p><span class="ui">💬 字幕エディタで開く…</span> を押すと、動画の音声から字幕を自動で作り（音声認識の AI をブラウザの中で動かします）、文字を直して、字幕入りの動画や SRT / WebVTT に書き出せます。<b>渡す動画</b> で、動画ファイルを選ぶ・選んでいるクリップ・コンポジション（いまの編集結果）から選びます。字幕入りの動画は、クリップとして戻せます。</p>
@@ -1030,9 +1030,9 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>使用許諾</b>：MotionCheck Video は MIT License で公開しています。無償で使えます。ツールは「現状のまま」提供するもので、動作や結果についての保証はありません。くわしくは、同じタブの <span class="ui">使用許諾・免責</span> を見てください。</li>
     <li><b>使っているライブラリ</b>：同じタブの <span class="ui">依存ライブラリのライセンス</span> に、一覧とそれぞれのライセンスがあります。</li>
   </ul>
-  <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
+  <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210r）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210s）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

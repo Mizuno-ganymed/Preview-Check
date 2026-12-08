@@ -201,6 +201,8 @@
 
 ### Qwen-Image-Edit＋Multiple-Angles LoRA につなぐ（ComfyUI）
 
+はじめての人向けの、図入りの手順は `qwen-guide.html`（[導入ガイド](qwen-guide.html)）にあります。
+
 「Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）」は、このパソコン（または社内のパソコン）で動いている [ComfyUI](https://github.com/comfyanonymous/ComfyUI) に直接つなぎます。ComfyUI に最初から入っているノードだけを使うので、カスタムノードは要りません。GPU と、下のモデルが動くだけのメモリが要ります（重いときは、拡散モデルを軽い版に替えてください）。
 
 **1. ComfyUI にモデルを入れる**
@@ -625,6 +627,7 @@ PNG の連番（アルファチャンネル付きも可）を、動画と同じ�
 - `shortcuts.html` — キーボードショートカット一覧（環境設定や `?` キーから別ウインドウで開く）
 - `manual.html` — 説明書（使う人向け。画面の上の「？ ヘルプ」から別のタブで開く。録画中は開けない。印刷・PDF 保存もできる）。画面写真は `manual-img/`（WebP）。画面の文言やボタンの場所を変えたときは、説明書の文と画面写真、冒頭と末尾の「版」の表記も直す
 - `layout-camera.html` — レイアウトカメラ（奥行き推定・立体化・カメラ操作・修正指示シート）
+- `qwen-guide.html` — レイアウトカメラの「Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）」の導入ガイド（図は `manual-img/qwen_*.webp`）
 - `subtitle.html` — 字幕エディタ（音声認識・字幕の編集・字幕入りの動画や SRT / WebVTT の書き出し）
 - `subtitle-worker.js` — 字幕エディタの音声認識（Whisper をワーカーで動かす）
 - `models/` — レイアウトカメラの AI モデル（Depth Anything V2 Small、int8。2つに分割）とライセンス
