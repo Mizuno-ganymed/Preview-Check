@@ -216,7 +216,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
 <dialog id="qwDlg">
   <div class="dlg">
     <h2 style="margin:0">Qwen-Image-Edit＋Multiple-Angles LoRA の設定（ComfyUI）</h2>
-    <p class="keys" style="margin:0">このパソコン（または社内のパソコン）で動いている ComfyUI に、元の絵と、カメラの動きを表す指示（プロンプト）を送り、別の角度から描き直した絵を受け取ります。ComfyUI は、起動オプション <code>--enable-cors-header</code> を付けて起動しておいてください（付けないと、このページからの接続を ComfyUI が断ります）。はじめてつなぐとき、ブラウザが「このデバイスのほかのアプリやサービスへのアクセス」の許可を聞くことがあります。</p>
+    <p class="keys" style="margin:0">このパソコン（または社内のパソコン）で動いている ComfyUI に、元の絵と、カメラの動きを表す指示（プロンプト）を送り、別の角度から描き直した絵を受け取ります。ComfyUI は、起動オプション <code>--enable-cors-header</code> を付けて起動しておいてください（付けないと、このページからの接続を ComfyUI が断ります）。<a href="qwen-guide.html" target="_blank" rel="noopener" id="qwGuideLink">導入ガイド（図入り）</a> に、準備の手順があります。はじめてつなぐとき、ブラウザが「このデバイスのほかのアプリやサービスへのアクセス」の許可を聞くことがあります。</p>
     <label class="field"><span>ComfyUI の URL</span><span class="inline"><input type="url" id="qwUrl" placeholder="http://127.0.0.1:8188" spellcheck="false"><button class="btn" id="qwConnect" type="button">つないで、モデルを調べる</button></span></label>
     <p class="status" id="qwMsg" style="margin:0"></p>
     <div class="grid2">
@@ -250,7 +250,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
         <li>2509 で使うとき：拡散モデル <code>qwen_image_edit_2509_fp8_e4m3fn.safetensors</code>、角度の LoRA <code>Qwen-Edit-2509-Multiple-angles.safetensors</code>（<code>dx8152/Qwen-Edit-2509-Multiple-angles</code>）、Lightning は <code>lightx2v/Qwen-Image-Lightning</code>。拡散モデルと角度の LoRA は、同じ版どうしで組み合わせます</li>
         <li>起動：ポータブル版は <code>run_nvidia_gpu.bat</code> の <code>main.py</code> の行の終わりに <code>--enable-cors-header</code> を足します。デスクトップ版は、設定の起動オプションに足します</li>
       </ul>
-      <p style="margin:4px 0 0">カスタムノードは要りません。モデルはいずれも Apache-2.0 です（このツールには入っていません）。くわしくは、README の「Qwen-Image-Edit＋Multiple-Angles LoRA につなぐ」に書いてあります。</p>
+      <p style="margin:4px 0 0">カスタムノードは要りません。モデルはいずれも Apache-2.0 です（このツールには入っていません）。図入りの手順は、<a href="qwen-guide.html" target="_blank" rel="noopener" id="qwGuideLink2">導入ガイド</a> にあります。</p>
     </details>
     <div class="bar"><button class="btn main" id="qwSave" type="button">保存</button><button class="btn" id="qwCancel" type="button">閉じる</button></div>
   </div>
