@@ -74,7 +74,9 @@ input[type=text],input[type=password],input[type=url]{font:inherit;font-size:14p
 .read{margin:0;padding:10px 12px;background:var(--soft);border-radius:5px;font-size:14px;line-height:1.6;white-space:pre-line}
 .keys{font-size:13px;color:var(--mute);margin:6px 0 0}
 .keys ul{margin:6px 0 0;padding-left:1.3em}.keys li{margin:3px 0;overflow-wrap:anywhere}details.keys summary{cursor:pointer;color:var(--ink,inherit)}
-.keys code,.warn code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--soft);padding:1px 5px;border-radius:3px;user-select:all;-webkit-user-select:all}
+.keys code,.warn code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--soft);padding:1px 5px;border-radius:3px}
+/* ファイル名などは、押すだけで全体を選べる（マウスの機器だけ。指が主な機器では、下の「文字を選べない」設定に合わせる） */
+@media (hover:hover) and (pointer:fine){.keys code,.warn code{user-select:all;-webkit-user-select:all}}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 14px}
 .inline{display:flex;gap:8px;align-items:center}.inline input{flex:1;min-width:0}.inline .btn{flex:none;white-space:nowrap}
 input[type=number].num,select.sel{font:inherit;font-size:14px;min-height:38px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);padding:0 8px;width:100%}
