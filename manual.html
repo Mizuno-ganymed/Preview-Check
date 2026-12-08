@@ -166,7 +166,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210n の画面で説明しています</span>
+    <span class="ver">版 1210p の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -244,7 +244,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt><span class="n">2</span></dt><dd><b>クリップ一覧</b>動画の追加、タイムライン A・B・C の切り替え、クリップの並べ替えをします。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
-    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、再生・フレーム送り、繰り返し再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
+    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、再生・フレーム送り、繰り返し再生、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
     <dt><span class="n">6</span></dt><dd><b>右のパネル</b><span class="ui">プロパティ</span>（選んだクリップや道具の設定）、<span class="ui">構図ガイド</span>、<span class="ui">実験機能</span> の 3 つのタブです。</dd>
     <dt><span class="n">7</span></dt><dd><b>タイムライン</b>画面の下にあります。見出しの左端のスイッチ <span class="ui">ソース / コンポジション</span> で、中身を切り替えます（動画ビューも一緒に切り替わります）。<b>ソース</b>は、選んだクリップの元の動画です。黄色い IN / OUT のつまみで、頭とお尻を切ります。<b>コンポジション</b>は、完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。スイッチの隣の <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</dd>
   </dl>
@@ -376,6 +376,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td>タイムラインをクリック・ドラッグ</td><td>その位置へ移動します。</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd>（先頭へ・末尾へのボタン）</td><td>先頭／末尾へ。</td></tr>
     <tr><td><kbd>l</kbd>（輪になった矢印のボタン）</td><td>繰り返し再生のオン／オフ。オンの間は、最後まで再生すると、先頭に戻って再生を続けます（コンポジション表示は全体、ソース表示は選んでいるクリップの元の動画）。オン／オフは、次に開いた時も覚えています。</td></tr>
+    <tr><td><kbd>r</kbd>（稲妻のボタン）</td><td><a href="#cacheplay">キャッシュ再生</a>のオン／オフ。オンの間は、再生の前にタイムラインを一度キャッシュに取り込み、それを再生します（パソコン）。</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選びます。</td></tr>
   </table></div>
   <p>フレーム送りは、ソース表示では元の動画の 1 フレーム、コンポジション表示では完成動画の 1 フレームずつ動きます。速く連打しても、間のフレームを飛ばしません。</p>
@@ -406,6 +407,20 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>再生中に、自分で位置を動かしたぶんは数えません（そこから数え直します）。</li>
     <li>計っているのは、<b>この画面での再生</b>です。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、再生の調子に関係なく、フレームが落ちません。<span class="ui">● チェック動画の録画</span> は、再生している画面をそのまま録るので、再生でコマが落ちると、録画でも落ちます（録画が終わると、録画中のコマ落ちの数が結果に出ます）。</li>
     <li>iPhone・iPad では計れないので、この表示は出ません。PNG 連番と静止画は計りません。</li>
+  </ul>
+
+  <h3 id="cacheplay">キャッシュ再生（コマ落ち・引っかかりを避けて再生する）</h3>
+  <p>ふつうの再生は、動画を、その場で伸び縮みさせ、重ね合わせながら映します。大きく早回しにしたクリップ、逆再生、何本も重ねたタイムライン、大きい動画（4K など）では、処理が間に合わず、コマ落ちや引っかかりが出ることがあります。</p>
+  <p>再生ボタンの並びの<b>稲妻のボタン</b>（または <kbd>r</kbd>）で <b>キャッシュ再生</b> をオンにすると、再生の前に、タイムライン全体を一度キャッシュ（メモリ）に取り込み、再生では、それを映すだけにします。重い編集でも、なめらかに再生できます。</p>
+  <ul>
+    <li>オンにして再生（<kbd>Space</kbd>）を押すと、動画ビューに「キャッシュ作成中」と進み具合が出て、出来しだい再生が始まります。<span class="ui">中止</span> で、やめられます。</li>
+    <li>ボタンの色：<b>黄</b> = オン（まだ取り込んでいない）、<b>緑</b> = キャッシュ済み。緑の間は、再生を押すと、すぐ始まります。</li>
+    <li><b>編集すると、キャッシュは使えなくなります</b>（ボタンが黄に戻ります）。次に再生を押した時に、取り込み直します。編集を続ける間は、オフにしておくと、待たずに再生できます。</li>
+    <li>キャッシュに入るのは、画面に出ている絵そのもの（重ね合わせ、マスク、スライド、キー、クリップ尺の倍率表示・フレーム番号・サムネイル表示、テキスト）と音声です。鉛筆の書き込みは、キャッシュの上に、いつもどおり重なります。</li>
+    <li>止めているとき・フレーム送り・スクラブは、これまでどおり、元の動画から、その位置の絵を出します（キャッシュは使いません）。</li>
+    <li>取り込みには、<span class="ui">▶ 通常レンダリング</span> と同じくらいの時間がかかります（短いカットなら数秒）。キャッシュは、いったん圧縮して持つので、元の絵よりわずかに粗くなります（書き出す動画には影響しません）。</li>
+    <li>キャッシュはメモリの中だけに持ちます（ページを閉じると消えます）。長いタイムラインでは、全体が 600MB ほどに収まるように、画質を下げて取り込みます。<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> でも、手放せます。</li>
+    <li>パソコンの Chrome / Edge で使えます（スマホ用の画面には、ボタンが出ません）。ソース表示と、<span class="ui">● チェック動画の録画</span> の間は、キャッシュを使わず、ふつうに再生します。</li>
   </ul>
 
   <h3>画面を広げる</h3>
@@ -450,6 +465,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><b>0.5倍</b>＝長さが半分（2 倍の速さ・早送り）</li>
       </ul>
       <p>つまみを動かすか、<span class="ui">0.25倍</span>〜<span class="ui">8倍</span> のボタンを押すか、<span class="ui">完成時の長さ</span> にフレーム数を入れます。<kbd>[</kbd> <kbd>]</kbd> キーでも、段階的に縮める／伸ばすことができます。<span class="ui">1倍に戻す</span> で元の速さに戻ります。</p>
+      <p class="note"><b>大きく縮めた（早回しにした）クリップ</b>は、再生のとき、動画の処理が追いつかないことがあります（60fps の素材を 0.28倍にすると、1 秒に 214 枚の絵が要ります）。追いつかないときは、止まって待たずに、<b>間に合わない絵を飛ばして、時間どおりに進めます</b>。そのあいだ、画面に「早回しに処理が追いつかないため、絵を飛ばしています」と出ます（パソコン。0.67倍以下に縮めたクリップ）。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。絵を飛ばさずに見たいときは、<a href="#cacheplay">キャッシュ再生</a>をオンにしてください。</p>
 
       <h3>絵を止める（静止）</h3>
       <p><span class="ui">静止（フリーズフレーム）</span> の欄で、クリップの頭（イン点）やお尻（アウト点）の絵を、入れたフレーム数だけ止めたままにします。カットの終わりの絵を少し長く見せたいときなどに使います。</p>
@@ -835,7 +851,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">13</span>環境設定</h2>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_general.webp" width="520" height="508" alt="環境設定の一般のタブ。画面の種類、キャッシュ、キーボードショートカットの欄がある">
+      <img src="manual-img/prefs_general.webp" width="520" height="524" alt="環境設定の一般のタブ。画面の種類、キャッシュ、キーボードショートカットの欄がある">
       <figcaption>⚙ 環境設定 → 一般</figcaption>
     </figure>
     <div class="split-text">
@@ -905,6 +921,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1 フレーム戻る／進む（<kbd>Shift</kbd> を押しながらで 1 秒）</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭／末尾へ</td></tr>
     <tr><td><kbd>l</kbd></td><td>繰り返し再生のオン／オフ</td></tr>
+    <tr><td><kbd>r</kbd></td><td>キャッシュ再生のオン／オフ（パソコン）</td></tr>
     <tr><td><kbd>m</kbd></td><td>ソース／コンポジションの切り替え</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選ぶ</td></tr>
   </table></div>
@@ -954,13 +971,16 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dd>次のどちらかです。<b>（1）動画の形式</b>が、QuickTime Player の対応していないもの（WebM、映像 VP9、音声 Opus など）になっている。<b>（2）色の記録のしかた</b>が、QuickTime Player の開けない形（フルレンジ・sRGB）になっている（版 1210c までの <span class="ui">▶ 通常レンダリング</span> の動画と、Chrome・Edge の <span class="ui">● チェック動画の録画</span> の動画）。<b>（3）入れ物の形</b>が、録画用の特殊な形（断片化 MP4）になっている（<span class="ui">● チェック動画の録画</span> の動画。Windows 版の QuickTime Player では「不正なパブリック・ムービー・アトムが見つかりました」というエラーになります）。いまの版では、どれも、書き出したときに、結果のパネルに黄色の注意書きが出ます。パソコン（Windows・Mac）の Chrome か Edge で、いまの版の <span class="ui">▶ 通常レンダリング</span> を使って書き出し直すと、QuickTime Player でも再生できる動画（MP4：映像 H.264 / 音声 AAC、色は BT.709）になります。すでにある動画は、VLC やブラウザ（Chrome・Edge）で再生できます。→ <a href="#export">10 章</a></dd>
 
     <dt>再生がカクつく。コマ落ちしているのか知りたい</dt>
-    <dd>再生ボタンの左の<a href="#droplamp">コマ落ちの表示</a>を見てください。再生して緑の「なし」なら、その再生では絵は飛んでいません。橙で数が出たら、表示を押すと、落ちた位置（何フレーム目か）が分かります。コマ落ちが出るときは、ほかのタブやアプリを閉じる、重ねているタイムラインの表示を減らす、<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押す、を試してください。それでも出るときは、その機器には動画が重すぎます。動きを正確に確かめたいときは、<span class="ui">▶ 通常レンダリング</span> で書き出した動画を見てください（書き出しでは、フレームは落ちません）。</dd>
+    <dd>再生ボタンの左の<a href="#droplamp">コマ落ちの表示</a>を見てください。再生して緑の「なし」なら、その再生では絵は飛んでいません。橙で数が出たら、表示を押すと、落ちた位置（何フレーム目か）が分かります。コマ落ちが出るときは、ほかのタブやアプリを閉じる、重ねているタイムラインの表示を減らす、<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押す、を試してください。それでも出るときは、<a href="#cacheplay">キャッシュ再生</a>（稲妻のボタン、または <kbd>r</kbd>）をオンにすると、タイムラインを一度取り込んでから再生するので、重い編集でも、なめらかに再生できます。それでも出るときは、その機器には動画が重すぎます。動きを正確に確かめたいときは、<span class="ui">▶ 通常レンダリング</span> で書き出した動画を見てください（書き出しでは、フレームは落ちません）。</dd>
 
     <dt>動画が読み込めない・絵が出ない</dt>
     <dd>そのブラウザで再生できない形式の動画かもしれません。MP4（H.264）に変換すると、ほとんどの環境で読み込めます。連番は PNG だけに対応しています。</dd>
 
     <dt>再生が「読み込み中…」のまま進まない</dt>
     <dd><span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押してみてください。編集内容は変わりません。スマホ・タブレットで、たくさんの動画や大きな動画を開いているときに起きやすい症状です。</dd>
+
+    <dt>早回しにしたクリップで、絵が飛ぶ（「早回しに処理が追いつかないため、絵を飛ばしています」と出る）</dt>
+    <dd>大きく縮めた（早回しにした）クリップは、1 秒に作る絵の数が増えるので、動画の処理が追いつかないことがあります。そのときは、止まって待たずに、間に合わない絵を飛ばして、時間どおりに進めます。大きい動画（4K など）・60fps の動画ほど起きやすくなります。<a href="#cacheplay">キャッシュ再生</a>をオンにすると、絵を飛ばさずに再生できます。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。</dd>
 
     <dt>同じ絵が 2 回出る・フレームが飛ぶ</dt>
     <dd>素材と完成動画のフレームレートが違うと起こります（例：24fps の素材を 30fps で見ている）。<span class="ui">⚙ 環境設定</span> → <span class="ui">コンポジション設定</span> の <b>フレームレート</b> を、素材と同じにしてください。</dd>
@@ -1007,7 +1027,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210n）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210p）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

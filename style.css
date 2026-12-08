@@ -247,10 +247,18 @@ body.dragover .drop-veil { display: flex; }
   .timecode { justify-self: center; }
   .tp-center { justify-self: center; }
   .tp-right { justify-content: center; }
+  /* 再生ボタンの段：ボタンの間と左右の余白を詰めて、1 段に収める。それでも入りきらない幅では、はみ出さずに折り返す */
+  body:not(.mobile) .transport { padding-left: 8px; padding-right: 8px; }
+  body:not(.mobile) .tp-center { gap: 3px; flex-wrap: wrap; justify-content: center; }
+  body:not(.mobile) .mem-btns { margin-left: 3px; }
 }
 /* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
-#fitBtn, #loopBtn { display: inline-flex; align-items: center; justify-content: center; }
+#fitBtn, #loopBtn, #cacheBtn { display: inline-flex; align-items: center; justify-content: center; }
 #loopBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
+/* キャッシュ再生：オン = 黄、キャッシュ済み = 緑 */
+#cacheBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
+#cacheBtn.on.ready { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
+body.mobile #cacheBtn { display: none; }
 #fitBtn .fit-off { display: none; }
 #fitBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #fitBtn.on .fit-on { display: none; }
@@ -265,11 +273,21 @@ body.fit-view .mode-bar { flex-wrap: nowrap; overflow-x: auto; padding-top: 6px;
 body.fit-view .mode-bar > * { flex: none; }
 body.fit-view .mode-info { display: none; }
 body.fit-view .transport { padding-top: 6px; padding-bottom: 6px; }
+/* 少し狭いとき：ボタンの間と左右の余白を詰めて、時間・フレーム数の欄を広く取る */
+@container (min-width: 781px) and (max-width: 1240px) {
+  body.fit-view:not(.mobile) .transport { padding-left: 6px; padding-right: 6px; column-gap: 6px; }
+  body.fit-view:not(.mobile) .tp-center { gap: 3px; }
+  body.fit-view:not(.mobile) .mem-btns { margin-left: 3px; }
+}
 @container (max-width: 780px) {
   /* 狭い画面では、編集のボタンをしまって1段にする（画面を広く使う） */
   body.fit-view .transport { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tc center"; }
   body.fit-view .tp-right { display: none; }
   body.fit-view .tp-center { justify-self: end; }
+  /* ボタンの間と左右の余白を詰めて、時間・フレーム数の欄を広く取る */
+  body.fit-view:not(.mobile) .transport { padding-left: 10px; padding-right: 10px; }
+  body.fit-view:not(.mobile) .tp-center { gap: 3px; }
+  body.fit-view:not(.mobile) .mem-btns { margin-left: 3px; }
 }
 @container (max-width: 500px) {
   /* スマホの縦持ち：フレーム数の行と、ボタンの行の2段 */
@@ -671,7 +689,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .render-veil.on { display: flex; }
 .rv-box { width: min(420px, 88%); padding: 14px 16px 12px; background: #1b1e26f5; border: 1px solid #4a5164; border-radius: 10px; box-shadow: 0 8px 28px #000c; text-align: center; }
 .rv-title { font-size: 16px; font-weight: 700; color: #fff; }
-.rv-title span { margin-left: 10px; color: #9fd0ff; font-variant-numeric: tabular-nums; }
+.rv-title #renderVeilPct { margin-left: 10px; color: #9fd0ff; font-variant-numeric: tabular-nums; }
 .rv-bar { height: 8px; margin: 10px 0 8px; background: #0b0d12; border: 1px solid #343a47; border-radius: 5px; overflow: hidden; }
 .rv-bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .rv-text { min-height: 1.5em; font-size: 12px; color: #c5cbd8; }
