@@ -166,7 +166,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210p の画面で説明しています</span>
+    <span class="ver">版 1210q の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -297,6 +297,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     </figure>
     <div class="split-text">
       <p>クリップを押すと、そのクリップが選ばれます。各クリップには、長さ（フレーム数と時間）、元の動画のフレームレート、音声の状態（音声on / 音声off / 音声none＝音声の入っていない動画）が出ます。</p>
+      <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、<span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
       <p>クリップにマウスを乗せると出るボタンの意味は、次のとおりです。</p>
       <div class="tbl"><table>
         <tr><td>↑ ↓</td><td>順番を 1 つ前へ／後ろへ</td></tr>
@@ -482,7 +483,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <h3>反転と音声</h3>
       <ul>
         <li><span class="ui">クリップ反転</span>：左右反転・上下反転（デッサンの確認などに）。</li>
-        <li><span class="ui">音声on/off</span>：そのクリップの音を消す、音量を変える。全部のクリップをまとめて切り替えるボタンもあります。</li>
+        <li><span class="ui">音声on/off</span>：そのクリップの音を出す／消す、音量を変える（読み込んだクリップは、はじめは音声off）。全部のクリップをまとめて切り替えるボタンもあります。</li>
       </ul>
       <p>色抜き（<span class="ui">キーイング</span>）は <a href="#layers">7 章</a>、<span class="ui">スライド</span> は <a href="#slide">8 章</a> で説明します。</p>
     </div>
@@ -778,7 +779,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>書き出しの設定は、<span class="ui">⚙ 環境設定</span> の <span class="ui">コンポジション設定</span> タブにまとまっています。コンポジションタイムラインの見出しの、<span class="ui">フレーム / 秒</span> の隣にある歯車（<span class="ui">⚙</span>）を押しても、このタブが開きます。ここの設定は、ブラウザが覚えています（次に開いたときも同じです）。</p>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_record.webp" width="520" height="1086" alt="環境設定のコンポジション設定のタブ。コンポジション設定（出力）、チェック動画の録画、通常レンダリングの 3 つの欄がある">
+      <img src="manual-img/prefs_record.webp" width="520" height="1190" alt="環境設定のコンポジション設定のタブ。コンポジション設定（出力）、チェック動画の録画、通常レンダリングの 3 つの欄がある">
       <figcaption>⚙ 環境設定 → コンポジション設定（Chrome / Edge の場合）</figcaption>
     </figure>
     <div class="split-text">
@@ -788,7 +789,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><b>出力サイズ</b>：最初は「1本目の動画に合わせる」。FHD・HD・4K・縦 9:16・1:1・4:5、または数値で指定できます。</li>
         <li><b>はめ込み</b>：大きさの違う動画を、全体が見えるように入れる（余白は黒）か、画面を埋める（はみ出しは切り抜き）か。</li>
         <li><b>フレームレート</b>：完成動画の 24 / 30 / 60 fps。ふつうは、素材と同じにします。</li>
-        <li><b>音声</b>：<span class="ui">完成動画の音声off</span> にすると、音のない動画になります。</li>
+        <li><b>音声</b>：<span class="ui">完成動画の音声off</span> にすると、音のない動画になります。<span class="ui">読み込んだクリップの音声は、はじめは off にする</span>（はじめはオン）を外すと、これから読み込むクリップが音声on で並びます。</li>
       </ul>
       <p>録画・レンダリングの間は、出力の設定は変えられません。</p>
 
@@ -979,6 +980,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt>再生が「読み込み中…」のまま進まない</dt>
     <dd><span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押してみてください。編集内容は変わりません。スマホ・タブレットで、たくさんの動画や大きな動画を開いているときに起きやすい症状です。</dd>
 
+    <dt>音が出ない</dt>
+    <dd>読み込んだクリップの音声は、はじめは off です。クリップ一覧の <span class="ui">♪</span> ボタンで、音を出すクリップを on にします（表示が「音声on」に変わります）。まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span> を押します。それでも出ないときは、タイムラインの左の <span class="ui">♪</span>（そのタイムラインの音声）と、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">完成動画の音声off</span> を見ます。「音声none」は、音声の入っていない動画です。</dd>
     <dt>早回しにしたクリップで、絵が飛ぶ（「早回しに処理が追いつかないため、絵を飛ばしています」と出る）</dt>
     <dd>大きく縮めた（早回しにした）クリップは、1 秒に作る絵の数が増えるので、動画の処理が追いつかないことがあります。そのときは、止まって待たずに、間に合わない絵を飛ばして、時間どおりに進めます。大きい動画（4K など）・60fps の動画ほど起きやすくなります。<a href="#cacheplay">キャッシュ再生</a>をオンにすると、絵を飛ばさずに再生できます。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。</dd>
 
@@ -1027,7 +1030,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210p）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210q）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
