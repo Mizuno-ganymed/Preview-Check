@@ -3003,6 +3003,7 @@
   }
   function setCacheMode(on, quiet) {
     on = !!on && cacheCan();
+    if (pcache.building) return; // 作っている最中は、切り替えない（「中止」でやめられる）
     if (pcache.on === on) { syncCacheBtn(); return; }
     if (!on && state.cachePlay) leaveCachePlay();
     pcache.on = on;
