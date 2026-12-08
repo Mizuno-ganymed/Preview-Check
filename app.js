@@ -182,6 +182,7 @@
     customW: recPrefs.customW >= 16 ? Math.round(recPrefs.customW) : 1920, customH: recPrefs.customH >= 16 ? Math.round(recPrefs.customH) : 1080,
     fit: recPrefs.fit === 'cover' ? 'cover' : 'contain', fps: [24, 30, 60].includes(recPrefs.fps) ? recPrefs.fps : 30,
     noAudio: recPrefs.noAudio === true, // 完成動画から音声をすべて削除
+    clipMuted: recPrefs.clipMuted !== false, // 読み込んだクリップの音声を、はじめは off にしておく（♪ で on にする）
     badge: true,               // クリップ尺の倍率を表示（最初は右上）
     frameNo: true,             // クリップのフレーム番号を表示（最初は左下）
     // 重ねて表示を置く隅（'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下）。環境設定の「重ねて表示」で選び、このブラウザに覚えておく
@@ -235,7 +236,7 @@
       seq: seq || null,          // PNG 連番：{ files, fps, ... }（動画なら null）
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
-      muted: false, volume: 1,
+      muted: !!settings.clipMuted, volume: 1, // 音声は、はじめは off（環境設定で変えられる）。プロジェクトを開いたときは、保存した値に戻す
       flipH: false, flipV: false, // 左右反転・上下反転
       reverse: false,            // 逆再生（後ろから前へ映す。音声は出さない）
       tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
@@ -3319,8 +3320,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210p'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-08 09:54:22'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210q'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-08 11:12:56'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6895,6 +6896,7 @@
         autoStop: $('#recAutoStop').checked, mic: $('#recMic').checked, monitor: $('#exportMonitor').checked,
         bitrate: +$('#bitrate').value, micVol: +$('#micVol').value, srcVol: +$('#srcVol').value,
         res: settings.res, customW: settings.customW, customH: settings.customH, fit: settings.fit, fps: settings.fps, noAudio: !!settings.noAudio,
+        clipMuted: !!settings.clipMuted,
       }));
     } catch { /* 覚えられない環境 */ }
   }
@@ -8239,6 +8241,11 @@
     toast(settings.noAudio ? '完成動画：音声off' : '完成動画：音声on');
     refreshAll();
   });
+  // これから読み込むクリップの音声の、はじめの状態（いま並んでいるクリップは変えない）
+  $('#clipMutedPref').addEventListener('change', (e) => {
+    settings.clipMuted = e.target.checked;
+    toast(settings.clipMuted ? 'これから読み込むクリップ：音声off で読み込みます' : 'これから読み込むクリップ：音声on で読み込みます');
+  });
   $('#fitMode').addEventListener('change', (e) => { settings.fit = e.target.value; });
   // 完成動画のフレームレート（24 / 30 / 60）。区間のフレーム数・位置を、新しい fps で数え直す
   $('#fps').addEventListener('change', (e) => {
@@ -8259,6 +8266,7 @@
     $('#fitMode').value = settings.fit;
     $('#fps').value = String(settings.fps);
     $('#removeAllAudio').checked = !!settings.noAudio;
+    $('#clipMutedPref').checked = !!settings.clipMuted;
     syncOvBtns();
     placeToolMenus();
     syncOvPosUI();
