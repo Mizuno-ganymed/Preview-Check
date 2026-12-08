@@ -247,6 +247,10 @@ body.dragover .drop-veil { display: flex; }
   .timecode { justify-self: center; }
   .tp-center { justify-self: center; }
   .tp-right { justify-content: center; }
+  /* 再生ボタンの段：ボタンの間と左右の余白を詰めて、1 段に収める。それでも入りきらない幅では、はみ出さずに折り返す */
+  body:not(.mobile) .transport { padding-left: 8px; padding-right: 8px; }
+  body:not(.mobile) .tp-center { gap: 3px; flex-wrap: wrap; justify-content: center; }
+  body:not(.mobile) .mem-btns { margin-left: 3px; }
 }
 /* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
 #fitBtn, #loopBtn, #cacheBtn { display: inline-flex; align-items: center; justify-content: center; }
@@ -269,11 +273,21 @@ body.fit-view .mode-bar { flex-wrap: nowrap; overflow-x: auto; padding-top: 6px;
 body.fit-view .mode-bar > * { flex: none; }
 body.fit-view .mode-info { display: none; }
 body.fit-view .transport { padding-top: 6px; padding-bottom: 6px; }
+/* 少し狭いとき：ボタンの間と左右の余白を詰めて、時間・フレーム数の欄を広く取る */
+@container (min-width: 781px) and (max-width: 1240px) {
+  body.fit-view:not(.mobile) .transport { padding-left: 6px; padding-right: 6px; column-gap: 6px; }
+  body.fit-view:not(.mobile) .tp-center { gap: 3px; }
+  body.fit-view:not(.mobile) .mem-btns { margin-left: 3px; }
+}
 @container (max-width: 780px) {
   /* 狭い画面では、編集のボタンをしまって1段にする（画面を広く使う） */
   body.fit-view .transport { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tc center"; }
   body.fit-view .tp-right { display: none; }
   body.fit-view .tp-center { justify-self: end; }
+  /* ボタンの間と左右の余白を詰めて、時間・フレーム数の欄を広く取る */
+  body.fit-view:not(.mobile) .transport { padding-left: 10px; padding-right: 10px; }
+  body.fit-view:not(.mobile) .tp-center { gap: 3px; }
+  body.fit-view:not(.mobile) .mem-btns { margin-left: 3px; }
 }
 @container (max-width: 500px) {
   /* スマホの縦持ち：フレーム数の行と、ボタンの行の2段 */
