@@ -82,6 +82,7 @@ li > ul, li > ol { margin: 4px 0 6px; }
 b, strong { font-weight: 700; }
 a { color: var(--accent); }
 .ui { font-weight: 700; white-space: nowrap; }
+.ui.long { white-space: normal; } /* 長い名前は、狭い画面で折り返す */
 /* コマ落ちの表示の見本（灰・緑・橙の丸） */
 .lamp { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap; }
 .lamp::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #8a929c; flex: none; }
@@ -297,7 +298,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     </figure>
     <div class="split-text">
       <p>クリップを押すと、そのクリップが選ばれます。各クリップには、長さ（フレーム数と時間）、元の動画のフレームレート、音声の状態（音声on / 音声off / 音声none＝音声の入っていない動画）が出ます。</p>
-      <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、<span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
+      <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、<span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui long">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
       <p>クリップにマウスを乗せると出るボタンの意味は、次のとおりです。</p>
       <div class="tbl"><table>
         <tr><td>↑ ↓</td><td>順番を 1 つ前へ／後ろへ</td></tr>
@@ -789,7 +790,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><b>出力サイズ</b>：最初は「1本目の動画に合わせる」。FHD・HD・4K・縦 9:16・1:1・4:5、または数値で指定できます。</li>
         <li><b>はめ込み</b>：大きさの違う動画を、全体が見えるように入れる（余白は黒）か、画面を埋める（はみ出しは切り抜き）か。</li>
         <li><b>フレームレート</b>：完成動画の 24 / 30 / 60 fps。ふつうは、素材と同じにします。</li>
-        <li><b>音声</b>：<span class="ui">完成動画の音声off</span> にすると、音のない動画になります。<span class="ui">読み込んだクリップの音声は、はじめは off にする</span>（はじめはオン）を外すと、これから読み込むクリップが音声on で並びます。</li>
+        <li><b>音声</b>：<span class="ui">完成動画の音声off</span> にすると、音のない動画になります。<span class="ui long">読み込んだクリップの音声は、はじめは off にする</span>（はじめはオン）を外すと、これから読み込むクリップが音声on で並びます。</li>
       </ul>
       <p>録画・レンダリングの間は、出力の設定は変えられません。</p>
 
