@@ -188,19 +188,71 @@
 4. **修正案をタイムラインに置く** で、いまのカメラで撮った絵を、出力と同じ大きさで、受け取ったフレームと同じ位置に参考画として置きます（タイムラインは最初 C、長さはそのカットの終わりまで、不透明度 50%）。絵のない所（大きく回り込んだときの裏側など）は透明なので、元の絵が透けて見えます。指示文は、クリップ一覧の名前にマウスを乗せると出ます。
 5. **修正指示シートを作る** で、元の絵と修正案を並べて指示文を入れた PNG を保存できます。カメラワーク（A→B）の確認もできます。
 
-- 絵は外部に送りません。奥行き推定も描画も、このパソコンのブラウザの中で行います。
+- 絵は外部に送りません。奥行き推定も描画も、このパソコンのブラウザの中で行います（下の「修正案の作り方」で、外部の生成 AI や ComfyUI を選んだときは、そこへ絵を送ります）。
 - 公開サイト（Cloudflare）と、ウェブサーバーから開いた `index.html` で使えます。claude.ai のページでは、AI モデルのファイルを置けないため使えません（ボタンを出しません）。`index.html` をファイルとして直接開いた場合も、ブラウザの制限で使えないことがあります。
 - 推定中（数秒）は画面が止まります。線画やラフでは奥行きがうまく出ないことがあります。そのときは「深度マップを開く」で、白＝手前のグレースケール画像を使えます。
 - **修正案の作り方（使う AI の切り替え）**：レイアウトカメラの「MotionCheck Video に戻す」欄で選べます。
   - **立体化した絵（ブラウザ内・すぐ）**：いまのカメラで撮った絵をそのまま使います（最初はこちら）。
   - **外部の生成 AI（カスタム API）**：元の絵と、いまのカメラで撮った下絵・カメラの値・指示文を、指定した URL に送り、返ってきた絵を使います（画像生成 AI で角度を変えて描き直す「清書」用）。結果を見てから、置く・作り直す・やめるを選べます。**絵を外部に送るので、作品の契約上、出してよい絵だけに使ってください**（設定画面で確認のチェックが必要です）。URL・API キーなどの設定は、そのパソコンのブラウザにだけ保存します。
-  - AI を足すときは、`layout-camera.html` の `PROVIDERS` に1つ加えます（例：ComfyUI に直接つなぐ、各社の API につなぐ）。
+  - **Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）**：手元のパソコンで動いている ComfyUI に直接つなぎ、元の絵を、動かしたカメラの角度から描き直します（橋渡し役のサーバーは要りません）。カメラの動きは、LoRA が受け付ける指示（プロンプト）に直して渡します。用意するものと使い方は、下の「Qwen-Image-Edit＋Multiple-Angles LoRA につなぐ」を見てください。
+  - AI を足すときは、`layout-camera.html` の `PROVIDERS` に1つ加えます（例：各社の API に直接つなぐ）。
 - 単独で `layout-camera.html` を開くと、見本の絵で試したり、好きな画像を開いたりできます。
 - 使っているもの：three.js 0.170.0（MIT）、ONNX Runtime Web 1.31.1（MIT、wasm）、Depth Anything V2 Small（Apache-2.0、int8 量子化して 35MB。配信先の1ファイル 25MB の制限のため `models/` に2つに分けて置き、読み込むときにつなげています）。
 
+### Qwen-Image-Edit＋Multiple-Angles LoRA につなぐ（ComfyUI）
+
+はじめての人向けの、図入りの手順は `qwen-guide.html`（[導入ガイド](qwen-guide.html)）にあります。
+
+「Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）」は、このパソコン（または社内のパソコン）で動いている [ComfyUI](https://github.com/comfyanonymous/ComfyUI) に直接つなぎます。ComfyUI に最初から入っているノードだけを使うので、カスタムノードは要りません。GPU と、下のモデルが動くだけのメモリが要ります（重いときは、拡散モデルを軽い版に替えてください）。
+
+**1. ComfyUI にモデルを入れる**
+
+| 置き場所（ComfyUI のフォルダ） | ファイル | 入手先（Hugging Face） |
+| --- | --- | --- |
+| `models/diffusion_models/` | `qwen_image_edit_2511_bf16.safetensors`（軽い版：`qwen_image_edit_2511_fp8mixed.safetensors`・`qwen_image_edit_2511_int8_convrot.safetensors`）。2509 を使うときは `qwen_image_edit_2509_fp8_e4m3fn.safetensors` | `Comfy-Org/Qwen-Image-Edit_ComfyUI` |
+| `models/text_encoders/` | `qwen_2.5_vl_7b_fp8_scaled.safetensors` | `Comfy-Org/Qwen-Image_ComfyUI` |
+| `models/vae/` | `qwen_image_vae.safetensors` | `Comfy-Org/Qwen-Image_ComfyUI` |
+| `models/loras/` | 角度の LoRA（どちらか）。2511 用：`qwen-image-edit-2511-multiple-angles-lora.safetensors`／2509 用：`Qwen-Edit-2509-Multiple-angles.safetensors`（`镜头转换.safetensors` と同じもの） | 2511 用：`fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA`／2509 用：`dx8152/Qwen-Edit-2509-Multiple-angles`（`Comfy-Org/Qwen-Image-Edit_ComfyUI` にもあります） |
+| `models/loras/` | （任意・速くする）Lightning LoRA。2511 用：`Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors`／2509 用：`Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors` | 2511 用：`lightx2v/Qwen-Image-Edit-2511-Lightning`／2509 用：`lightx2v/Qwen-Image-Lightning` |
+
+拡散モデルと角度の LoRA は、同じ版（2511 どうし、2509 どうし）で組み合わせます。ComfyUI のテンプレート「Qwen Image Edit 2511」「Qwen Image Edit 2509」が動く状態なら、足すのは角度の LoRA だけです。
+
+**2. ComfyUI を、起動オプション `--enable-cors-header` を付けて起動する**
+
+ComfyUI は、ほかのページ（MotionCheck Video）からの接続を、そのままでは断ります。次のどちらかで、起動オプションを足してください。
+
+- ポータブル版（Windows）：`run_nvidia_gpu.bat` をメモ帳で開き、`main.py` のある行の終わりに ` --enable-cors-header` を足して保存し、その .bat で起動します。
+- デスクトップ版：設定の起動オプション（Startup arguments）に `--enable-cors-header` を足して、起動し直します。
+
+**3. レイアウトカメラで選ぶ**
+
+1. レイアウトカメラの「修正案の作り方」で **Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）** を選びます。設定画面が開きます。
+2. ComfyUI の URL（最初は `http://127.0.0.1:8188`）を確かめて、**つないで、モデルを調べる** を押します。ComfyUI にあるファイルから、それらしいものを自動で選びます（違うときは、欄を押して選び直せます）。足りないファイルがあるときは、どれを、どのフォルダに入れるかが出ます。
+   - Chrome が「このデバイスのほかのアプリやサービスへのアクセス」の許可を聞いたときは、許可してください（公開サイトから、このパソコンの ComfyUI につなぐための許可です）。
+   - パソコンの Chrome / Edge で使う想定です。ほかのブラウザでは、公開サイト（https）から、このパソコンの ComfyUI（http）への接続を、ブラウザが止めることがあります。
+3. **保存** して、カメラをドラッグで動かし、**修正案をタイムラインに置く** を押します。待っている間は、経過の秒数と **中止** ボタンが出ます（中止・時間切れのときは、ComfyUI 側の処理も止めます）。はじめの 1 回は、モデルの読み込みに数分かかることがあります。
+4. 結果の画面に、できた絵と、AI に渡した指示（プロンプト）が出ます。**この絵をタイムラインに置く**・**もう一度作る**・**やめる** を選べます。指示を書き直してから「もう一度作る」を押すと、その指示で作り直します。置いた参考画のメモ（クリップ一覧の名前にマウスを乗せると出ます）に、指示が残ります。
+
+**カメラの動きの伝え方（丸め方）**
+
+この LoRA は、決まった言葉の指示しか受け付けません。レイアウトカメラの細かい値は、次のように、いちばん近い段階に丸めて伝えます（結果の画面に、伝えた動きが出ます）。
+
+| | 2511 用の LoRA（`<sks> 方向 高さ 距離`） | 2509 用の LoRA（カメラの動きの文） |
+| --- | --- | --- |
+| 回り込み | 45° 単位の 8 方向（`front view`・`front-right quarter view`・`right side view` … ）。元の絵を正面（`front view`）とみなします | 約 23° 以上で `Rotate the camera 45 degrees to the right.`（左は left）、約 68° 以上で 90 degrees |
+| 高さ | −15° より下：`low-angle shot`（アオリ）／15° まで：`eye-level shot`／45° まで：`elevated shot`（フカン）／それより上：`high-angle shot` | フカン 20° 以上：`Turn the camera to an aerial view.`／50° 以上：`… a top-down view.`／アオリ 15° 以上：`… a low-angle view.` |
+| 距離・レンズ | 距離÷レンズの比が 0.8 より小さい：`close-up`／1.35 より大きい：`wide shot`／その間：`medium shot` | 寄り：`Move the camera forward.`（大きく寄ると `Turn the camera to a close-up.`）／引き：`Move the camera backward.`／広角：`Turn the camera to a wide-angle lens.` |
+
+- 伝わるのは、**回り込み・高さ・距離（レンズ）** だけです。首振り・平行移動・ロールは伝わりません。動きが小さくて、どの段階にもならないときは、送らずに知らせます。
+- 指示の書き方は、角度の LoRA のファイル名（2511 / 2509）から自動で決めます。合わないときは、設定の「指示の書き方」で選べます。左右が逆に出るときは、「回り込みの左右を逆にして伝える」にチェックを入れてください。
+- 送る絵は、約 100 万画素（縦横は 16 の倍数）に縮め、返ってきた絵は出力の大きさに合わせます。ステップ数と CFG は、空欄なら自動です（Lightning あり：4 ステップ・CFG 1、なし：20 ステップ・CFG 4（2509 は 2.5））。
+- できるのは **静止画 1 枚** です。AI が描き直した絵なので、キャラクターや背景の細部が元と変わることがあります。カメラの意図を伝える参考画として使ってください。
+- このパソコンの ComfyUI（`127.0.0.1`・`localhost`）につなぐときは、絵はパソコンの外に出ません。ほかのパソコンの URL を入れたときは、そのパソコンに絵を送るので、設定画面で確認のチェックが要ります。設定（URL・ファイル名など）は、そのパソコンのブラウザにだけ保存します。
+- モデルのライセンス：Qwen-Image-Edit-2509 / 2511、Multiple-Angles LoRA（2509 用・2511 用）、Lightning LoRA は、いずれも Apache-2.0 です（このツールには同梱していません。使う前に、それぞれの配布ページで確かめてください）。
+
 ### 外部の生成 AI につなぐ（カスタム API の形）
 
-「外部の生成 AI（カスタム API）」は、次の形で受け答えする API につなぎます。ComfyUI（例：Qwen-Image-Edit と Multiple-Angles LoRA のワークフロー）や各社の画像生成 API につなぐときは、この形に合わせる小さな橋渡し役（API サーバー）を用意してください。ブラウザから直接呼ぶので、API 側で CORS（`Access-Control-Allow-Origin` と、`Content-Type`・認証ヘッダーの許可）が必要です。
+「外部の生成 AI（カスタム API）」は、次の形で受け答えする API につなぎます。各社の画像生成 API や、自分で組んだ ComfyUI のワークフローにつなぐときは、この形に合わせる小さな橋渡し役（API サーバー）を用意してください。ブラウザから直接呼ぶので、API 側で CORS（`Access-Control-Allow-Origin` と、`Content-Type`・認証ヘッダーの許可）が必要です。
 
 - **送るもの**：`POST`、`Content-Type: application/json`。API キーを設定したときは、指定したヘッダー（最初は `Authorization: Bearer キー`）も付けます。
   ```json
@@ -575,6 +627,7 @@ PNG の連番（アルファチャンネル付きも可）を、動画と同じ�
 - `shortcuts.html` — キーボードショートカット一覧（環境設定や `?` キーから別ウインドウで開く）
 - `manual.html` — 説明書（使う人向け。画面の上の「？ ヘルプ」から別のタブで開く。録画中は開けない。印刷・PDF 保存もできる）。画面写真は `manual-img/`（WebP）。画面の文言やボタンの場所を変えたときは、説明書の文と画面写真、冒頭と末尾の「版」の表記も直す
 - `layout-camera.html` — レイアウトカメラ（奥行き推定・立体化・カメラ操作・修正指示シート）
+- `qwen-guide.html` — レイアウトカメラの「Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）」の導入ガイド（図は `manual-img/qwen_*.webp`）
 - `subtitle.html` — 字幕エディタ（音声認識・字幕の編集・字幕入りの動画や SRT / WebVTT の書き出し）
 - `subtitle-worker.js` — 字幕エディタの音声認識（Whisper をワーカーで動かす）
 - `models/` — レイアウトカメラの AI モデル（Depth Anything V2 Small、int8。2つに分割）とライセンス
