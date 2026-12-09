@@ -269,7 +269,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
     <p class="status" id="nbMsg" style="margin:0"></p>
     <div class="grid2">
       <label class="field"><span>奥行きの絵の大きさ</span><select class="sel" id="nbSize"><option value="1K">1K（ふつう）</option><option value="2K">2K（細かい。料金は約 1.5 倍）</option></select></label>
-      <label class="field"><span>考える深さ（深いほど、時間がかかります）</span><select class="sel" id="nbThinking"><option value="high">深い（おすすめ）</option><option value="medium">ふつう</option><option value="minimal">浅い（速い）</option></select></label>
+      <label class="field"><span>考える深さ（深いほど、時間がかかります）</span><select class="sel" id="nbThinking"><option value="medium">ふつう（おすすめ。めやす 30 秒）</option><option value="high">深い（少しきれい。めやす 50 秒）</option><option value="minimal">浅い（速い）</option></select></label>
       <label class="field"><span>ガラスなど、透明なもの</span><select class="sel" id="nbGlass"><option value="through">向こう側の景色の奥行きを測る</option><option value="surface">ガラスの面の奥行きを測る</option></select></label>
       <label class="field"><span>待つ時間の上限（秒）</span><input class="num" type="number" id="nbTimeout" min="30" max="1800" step="30" value="300"></label>
     </div>
@@ -742,7 +742,7 @@ async function runAI() {
        s = 1 − (1 + d/10)^−2     （黒 0m・暗い赤 0.38m・赤 0.80m … マゼンタ 16.5m・ピンク 27.4m・薄いピンク 50m・白 無限遠。指示文の値は、どれもこの式に合う）
    ブラウザから直接呼ぶ。ヘッダーは Content-Type と x-goog-api-key だけ（Api-Revision は、Google の CORS が受け付けない。付けなくてよい、と公式の文書にある）。 */
 const NB_KEY = 'checkEditor.layoutCamera.nanoBanana';
-const NB_DEFAULT = { key: '', size: '1K', thinking: 'high', glass: 'through', prompt: '', api: 'interactions', model: 'gemini-nano-banana-3', url: 'https://generativelanguage.googleapis.com', timeout: 300, consent: false };
+const NB_DEFAULT = { key: '', size: '1K', thinking: 'medium', glass: 'through', prompt: '', api: 'interactions', model: 'gemini-nano-banana-3', url: 'https://generativelanguage.googleapis.com', timeout: 300, consent: false };
 const nb = (() => { try { return { ...NB_DEFAULT, ...JSON.parse(localStorage.getItem(NB_KEY) || '{}') }; } catch { return { ...NB_DEFAULT }; } })();
 const saveNb = () => { try { localStorage.setItem(NB_KEY, JSON.stringify(nb)); } catch { /* 保存できない環境 */ } };
 const NB_PROMPT = 'Produce a metric depth map of this image using a continuous rainbow gradient: black at 0m, dark red at 0.38m, red at 0.80m, orange at 1.28m, yellow at 1.83m, yellow-green at 2.47m, green at 3.23m, aquamarine at 4.14m, cyan at 5.28m, sky blue at 6.73m, blue at 8.71m, violet at 11.6m, magenta at 16.5m, pink at 27.4m, pale pink at 50m, and white at infinity. Blend depth smoothly without original colors, textures, or shadows.';
@@ -912,7 +912,7 @@ function readNbSettings() {
   for (const [id, k] of Object.entries(NB_FIELDS)) c[k] = String($(id).value).trim();
   c.url = nbBase(c.url); c.model = nbModel(c); c.timeout = Math.min(1800, Math.max(30, +c.timeout || 300));
   if (!['1K', '2K'].includes(c.size)) c.size = '1K';
-  if (!['minimal', 'medium', 'high'].includes(c.thinking)) c.thinking = 'high';
+  if (!['minimal', 'medium', 'high'].includes(c.thinking)) c.thinking = 'medium';
   if (!NB_GLASS[c.glass]) c.glass = 'through';
   if (c.api !== 'generate') c.api = 'interactions';
   c.consent = $('nbConsent').checked;
