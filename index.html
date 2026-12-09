@@ -221,7 +221,7 @@
           <svg class="fit-off" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <span class="mem-btns">
-          <button class="btn" id="memStoreBtn" title="いま表示している絵を、一時的に記憶します (s)。記憶できるのは 1 枚です（もう一度押すと入れ替わります）。ページを閉じる・読み込み直すと消えます">記憶</button>
+          <button class="btn" id="memStoreBtn" title="いま表示している絵を、一時的に記憶します (s)。記憶できるのは 1 枚です（もう一度押すと入れ替わります）。ページを閉じる・読み込み直すと消えます。ファイルに残すときは、「実験機能」タブの「記憶した絵を PNG で保存」">記憶</button>
           <button class="btn" id="memShowBtn" aria-pressed="false" disabled title="記憶した絵を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります"><span><span class="mem-long">記憶を</span>表示</span></button>
         </span>
       </div>
@@ -363,9 +363,12 @@
           </select>
         </div>
         <button class="btn block" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）">いまのフレームを PNG で保存</button>
+        <button class="btn block" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません">記憶した絵を PNG で保存</button>
+        <button class="btn block" id="openSavedBtn" title="絵（フレーム・記憶した絵）を最後に保存したフォルダを開きます。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（見終わったら「キャンセル」で閉じます）">保存したフォルダを開く…</button>
         <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
         <button class="btn block primary" id="layoutCamBtn" title="いまのフレーム（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
         <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
+        <p class="note" id="openSavedNote">「記憶した絵を PNG で保存」は、再生ボタンの横の「記憶」（s キー）で覚えた絵を、そのまま保存します。「保存したフォルダを開く」は、絵を最後に保存したフォルダを表示します（Chrome / Edge では、ファイルを選ぶ画面で表示します。そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）。</p>
         <p class="note">保存したフレームを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
       </div>
 

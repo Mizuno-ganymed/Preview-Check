@@ -876,6 +876,9 @@
     mem.canvas.getContext('2d').drawImage(screen, 0, 0);
     const n = parseInt($('#tcFrames').textContent, 10);
     mem.label = (state.mode === 'program' ? 'コンポジション' : 'ソース') + (n ? ` ${n} フレーム目` : '');
+    mem.stamp = frameStamp(); // 保存するときのファイル名用（記憶したときの 分-秒-フレーム）
+    mem.where = state.mode === 'program' ? 'コンポジション' : 'ソース';
+    $('#memSaveBtn').disabled = false;
     const b = $('#memShowBtn');
     b.disabled = false;
     b.title = `記憶した絵（${mem.label}）を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります`;
@@ -3320,8 +3323,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210w'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-09 19:47:24'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-09 20:21:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6157,6 +6160,7 @@
   const canPickDir = () => saveMode() === 'picker' && !!window.showDirectoryPicker;
   function syncSaveDirUI() {
     const mode = saveMode();
+    $('#openSavedBtn').hidden = mode === 'download' || (mode === 'picker' && !window.showOpenFilePicker); // 保存先を選べない環境では、フォルダを開けない
     for (const key of ['rec', 'render']) {
       const box = $(`[data-save-dir="${key}"]`), note = $(`[data-save-note="${key}"]`);
       const d = saveDirs[key];
@@ -6381,21 +6385,56 @@
     }
     return { canvas: cv, label: what === 'all' ? 'コンポジション' : what };
   }
+  let lastPngSave = null; // 絵を最後に保存した先（「保存したフォルダを開く」用。このページを開いている間だけ）
+  async function savePngCanvas(canvas, name) {
+    const target = await chooseSaveTarget('png', name); // 保存ダイアログは押した直後に開く
+    if (!target) return false;
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+    try {
+      const ok = await saveToTarget(target, blob);
+      if (ok !== false) { lastPngSave = target; toast(`保存しました: ${target.label}`); }
+      return ok !== false;
+    } catch (e) {
+      if (target.kind === 'path') showPermissionHelp(e);
+      showMessage('保存できませんでした: ' + (target.kind === 'path' ? explainDesktopError(e) : ((e && e.message) || e)));
+      return false;
+    }
+  }
   async function saveCurrentFrame() {
     stop();
     const r = renderFrame($('#frameWhat').value);
     if (r.error) { showMessage(r.error); return; }
-    const name = `frame_${r.label}_${frameStamp()}.png`;
-    const target = await chooseSaveTarget('png', name); // 保存ダイアログは押した直後に開く
-    if (!target) return;
-    const blob = await new Promise((res) => r.canvas.toBlob(res, 'image/png'));
-    try {
-      const ok = await saveToTarget(target, blob);
-      if (ok !== false) toast(`保存しました: ${target.label}`);
-    } catch (e) {
-      if (target.kind === 'path') showPermissionHelp(e);
-      showMessage('保存できませんでした: ' + (target.kind === 'path' ? explainDesktopError(e) : ((e && e.message) || e)));
+    return savePngCanvas(r.canvas, `frame_${r.label}_${frameStamp()}.png`);
+  }
+  // 「記憶」で覚えた絵を、そのまま PNG で保存する（動画ビューに出ていた絵。小窓・鉛筆の書き込みも入る）
+  async function saveMemImage() {
+    if (!mem.canvas) { toast('まだ絵を記憶していません（「記憶」ボタン、または s キー）'); return false; }
+    return savePngCanvas(mem.canvas, `memory_${mem.where}_${mem.stamp}.png`);
+  }
+  // 絵を最後に保存したフォルダを開く
+  //   デスクトップアプリ：エクスプローラー（Finder）で、保存したファイルを選んだ状態で開く（まだ保存していなければ、前回のフォルダ）
+  //   Chrome / Edge：ブラウザからはフォルダを直接は開けないので、ファイルを選ぶ画面で、そのフォルダを表示する（絵の保存と同じ id なので、最後に保存したフォルダから始まる）。選んでも何もしない
+  async function openSavedFolder() {
+    if (desktop && desktop.fs) {
+      try {
+        if (!desktop.shell) throw new Error('このアプリでは、フォルダを開けません');
+        if (lastPngSave && lastPngSave.kind === 'path') { await desktop.shell.showItemInFolder(lastPngSave.path); return true; }
+        let dir = '';
+        try { dir = localStorage.getItem(SAVE_DIR_KEY) || ''; } catch { /* 覚えられない環境 */ }
+        await desktop.shell.openPath(await expandHome(dir || '~/Downloads'));
+        return true;
+      } catch (e) { toast(explainDesktopError(e)); return false; }
     }
+    if (saveMode() === 'picker' && window.showOpenFilePicker) {
+      try {
+        await window.showOpenFilePicker({ id: 'checkeditor-frame', startIn: lastPngSave && lastPngSave.handle ? lastPngSave.handle : 'pictures', multiple: true });
+      } catch (e) {
+        if (!(e && e.name === 'AbortError')) showMessage('フォルダを開けませんでした: ' + ((e && e.message) || e));
+      }
+      return true;
+    }
+    showMessage('このブラウザでは、保存したフォルダを開けません。保存した絵は、ブラウザの保存先（通常は「ダウンロード」フォルダ）にあります。');
+    return false;
   }
 
   // 静止画のクリップ（参考画・空白）。1フレームの連番に「静止」を付けて長さを決める（タイムラインの右端ドラッグで伸縮できる）
@@ -8222,6 +8261,8 @@
   }
   // 絵の記憶
   $('#memStoreBtn').addEventListener('click', () => memStore());
+  $('#memSaveBtn').addEventListener('click', saveMemImage);
+  $('#openSavedBtn').addEventListener('click', openSavedFolder);
   {
     const b = $('#memShowBtn');
     b.addEventListener('pointerdown', (e) => {
@@ -9077,7 +9118,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, saveMemImage, openSavedFolder, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
