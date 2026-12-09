@@ -7,7 +7,8 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- レイアウトカメラ：1枚の絵を奥行き推定で簡易的に立体化し、カメラの向き・位置・レンズを動かして見え方を確かめる。
      MotionCheck Video の中（iframe）で開くと、いまのフレームを受け取り、修正案をタイムラインに戻せる。単独でも使える。
-     奥行き推定：Depth Anything V2 Small（Apache-2.0）を ONNX Runtime Web でブラウザ内実行（絵は外に送らない）。描画：three.js -->
+     奥行き推定：Depth Anything V2 Small（Apache-2.0）を ONNX Runtime Web でブラウザ内実行（絵は外に送らない）。描画：three.js
+     実験：ボタンを押したときだけ、Google の Nano Banana 3（Gemini API）に絵を送って、奥行きを作らせることもできる -->
 <style>
 /* VOICE: 作画打ち合わせの道具。静かで正確、操作が主役
    IDEA: 撮影台のファインダーと、レイアウト用紙に赤鉛筆で入れる撮影枠
@@ -151,6 +152,11 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <label class="chk"><input type="checkbox" id="invDepth"> 深度マップの白黒を反転（白＝遠い場合）</label>
       <p class="status" id="status">サンプル（自動で描いた簡易レイアウト）を表示中。画像を開くと、ブラウザ内のAIで奥行きを推定します。</p>
       <p class="keys">AI モデルは初回だけ読み込みます（約35MB）。2回目からはブラウザに保存したものを使います。</p>
+      <div id="nbBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+        <div class="btns" style="grid-template-columns:minmax(0,1fr) auto"><button class="btn" id="nbRun" type="button">Nano Banana 3 で奥行きを作る</button><button class="btn" id="nbSettingsBtn" type="button">設定…</button></div>
+        <div class="row" id="nbPickRow" style="margin-top:6px" hidden><label for="depthPick">使う奥行き</label><select id="depthPick" style="grid-column:2/4"><option value="base">もとの奥行き（このパソコン）</option><option value="nb">Nano Banana 3</option></select></div>
+        <p class="keys">実験：奥行きを、Google の Nano Banana 3（Gemini API・有料）で作ります。<b>ボタンを押したときだけ、いまの絵を Google に送ります</b>。カメラは、これまでどおり数値のまま動かせます。</p>
+      </div>
     </div>
 
     <div class="grp">
@@ -194,7 +200,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <h2>書き出し</h2>
       <button class="btn main" id="export" type="button" style="width:100%">修正指示シートを作る</button>
     </div>
-    <div class="credit">奥行き推定：Depth Anything V2 Small（Apache-2.0、<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a>）を ONNX Runtime Web（MIT）でブラウザ内実行。画像はサーバーに送信されません。描画：three.js（MIT）</div>
+    <div class="credit">奥行き推定：Depth Anything V2 Small（Apache-2.0、<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a>）を ONNX Runtime Web（MIT）でブラウザ内実行。画像は、このパソコンの中だけで処理します（「Nano Banana 3 で奥行きを作る」や外部の AI を使ったときだけ、その相手に送ります）。描画：three.js（MIT）</div>
   </aside>
 </main>
 
@@ -255,6 +261,32 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
     <div class="bar"><button class="btn main" id="qwSave" type="button">保存</button><button class="btn" id="qwCancel" type="button">閉じる</button></div>
   </div>
 </dialog>
+<dialog id="nbDlg">
+  <div class="dlg">
+    <h2 style="margin:0">Nano Banana 3 の設定（奥行き・実験）</h2>
+    <p class="warn">「Nano Banana 3 で奥行きを作る」を押すと、<b>いまの絵を Google（Gemini API）に送ります</b>。作品の契約上、外部に出してよい絵だけに使ってください。Gemini API の有料枠のキーが必要で、1 回ごとに料金がかかります（めやす：1K で約 0.03 ドル、2K で約 0.05 ドル）。</p>
+    <label class="field"><span>Gemini API キー（このパソコンのブラウザにだけ保存します。Google の API のほかには送りません）</span><span class="inline"><input type="password" id="nbKey" autocomplete="off" spellcheck="false"><button class="btn" id="nbTest" type="button">キーを確かめる</button></span></label>
+    <p class="status" id="nbMsg" style="margin:0"></p>
+    <div class="grid2">
+      <label class="field"><span>奥行きの絵の大きさ</span><select class="sel" id="nbSize"><option value="1K">1K（ふつう）</option><option value="2K">2K（細かい。料金は約 1.5 倍）</option></select></label>
+      <label class="field"><span>考える深さ（深いほど、時間がかかります）</span><select class="sel" id="nbThinking"><option value="high">深い（おすすめ）</option><option value="medium">ふつう</option><option value="minimal">浅い（速い）</option></select></label>
+      <label class="field"><span>ガラスなど、透明なもの</span><select class="sel" id="nbGlass"><option value="through">向こう側の景色の奥行きを測る</option><option value="surface">ガラスの面の奥行きを測る</option></select></label>
+      <label class="field"><span>待つ時間の上限（秒）</span><input class="num" type="number" id="nbTimeout" min="30" max="1800" step="30" value="300"></label>
+    </div>
+    <label class="field"><span>追加の指示（任意。英語がおすすめです。奥行きの指示の後ろに付けます）</span><textarea id="nbPrompt" spellcheck="false" placeholder="例：This is a hand-drawn animation layout. Estimate the depth of the scene it depicts, not of the flat drawing."></textarea></label>
+    <details class="keys" id="nbAdv">
+      <summary>くわしい設定（ふつうは、そのままで使えます）</summary>
+      <div class="grid2">
+        <label class="field"><span>つなぎ方</span><select class="sel" id="nbApi"><option value="interactions">Interactions API（おすすめ）</option><option value="generate">generateContent API（うまくいかないときに）</option></select></label>
+        <label class="field"><span>モデル名</span><input type="text" id="nbModel" placeholder="gemini-nano-banana-3" spellcheck="false"></label>
+        <label class="field"><span>API の URL</span><input type="url" id="nbUrl" placeholder="https://generativelanguage.googleapis.com" spellcheck="false"></label>
+      </div>
+    </details>
+    <label class="chk"><input type="checkbox" id="nbConsent"> 絵を Google に送ることを確認しました</label>
+    <p class="keys">送るのは、いまの絵 1 枚と、「距離を色で描いてください」という指示だけです。カメラの値やメモは送りません。Google 側に履歴を残さない形で送ります。有料枠では、送った内容は Google の製品の改善には使われないとされています（Google の利用規約によります）。使い方は README の「Nano Banana 3 で奥行きを作る」に書いてあります。</p>
+    <div class="bar"><button class="btn main" id="nbSave" type="button">保存</button><button class="btn" id="nbCancel" type="button">閉じる</button></div>
+  </div>
+</dialog>
 <dialog id="aiResultDlg">
   <div class="dlg">
     <h2 style="margin:0" id="aiResultTitle">外部 AI の結果</h2>
@@ -293,6 +325,8 @@ const ZFAR = 10, D2R = Math.PI / 180;
 
 const S = { strength: .6, cut: 65, origMM: 35, mm: 35, roll: 0, frame: 'src', thirds: true, ghost: 0, showDepth: false, mode: 'orbit' };
 let src = null, depth = null, mesh = null, colorTex = null, depthTex = null, zPivot = 6;
+// Nano Banana 3 の奥行き：いまの絵について、もとの奥行き（base）と Nano Banana 3 の奥行き（nb）を両方持っておく。絵が替わったら捨てる
+let nbStore = null, nbCtl = null, srcSeq = 0;
 const P = new THREE.Vector3(), T = new THREE.Vector3();
 let keyA = null, keyB = null, anim = null;
 
@@ -373,6 +407,7 @@ function makeDepthTex() {
 }
 function applyMap() { mat.map = S.showDepth && depthTex ? depthTex : colorTex; mat.needsUpdate = true; request(); }
 function setSource(canvas, url) {
+  srcSeq++; nbStore = null; if (nbCtl) nbCtl.abort(); syncNbUI();
   if (colorTex) colorTex.dispose();
   if (src && src.url && src.url.startsWith('blob:')) URL.revokeObjectURL(src.url);
   src = { canvas, w: canvas.width, h: canvas.height, url };
@@ -629,6 +664,7 @@ async function openDepth(file) {
     const c = await fileToCanvas(file, 1024), g = c.getContext('2d'), px = g.getImageData(0, 0, c.width, c.height).data;
     const n = c.width * c.height, data = new Float32Array(n), inv = $('invDepth').checked;
     for (let i = 0; i < n; i++) { const l = (px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114) / 255; data[i] = inv ? 1 - l : l; }
+    nbStore = null; syncNbUI();
     setDepth({ w: c.width, h: c.height, data }); resetCam();
     status('深度マップを読み込みました（白＝手前として扱います）。');
   } catch (err) { status('深度マップを開けませんでした：' + (err.message || err), true); }
@@ -699,6 +735,213 @@ async function runAI() {
     busy(''); status('AIでの奥行き推定に失敗しました：' + (err.message || err) + '。「深度マップを開く」で別途用意した深度マップも使えます。', true);
   }
 }
+/* ---------- Nano Banana 3 の奥行き（実験） ----------
+   Google の Nano Banana 3（Gemini API）に、いまの絵の「距離を色で描いた絵」を作らせて、Depth Anything の奥行きの代わりに使う。
+   作らせるのは奥行きだけ。カメラは、これまでどおりこのツールの中で動かす（数値どおりに動く）。
+   色の決まり（公式の指示文のとおり）：RGB の立方体の辺を 黒→赤→黄→緑→シアン→青→マゼンタ→白 とたどる道の上の位置 s（0〜1）と、距離 d（m）が
+       s = 1 − (1 + d/10)^−2     （黒 0m・暗い赤 0.38m・赤 0.80m … マゼンタ 16.5m・ピンク 27.4m・薄いピンク 50m・白 無限遠。指示文の値は、どれもこの式に合う）
+   ブラウザから直接呼ぶ。ヘッダーは Content-Type と x-goog-api-key だけ（Api-Revision は、Google の CORS が受け付けない。付けなくてよい、と公式の文書にある）。 */
+const NB_KEY = 'checkEditor.layoutCamera.nanoBanana';
+const NB_DEFAULT = { key: '', size: '1K', thinking: 'high', glass: 'through', prompt: '', api: 'interactions', model: 'gemini-nano-banana-3', url: 'https://generativelanguage.googleapis.com', timeout: 300, consent: false };
+const nb = (() => { try { return { ...NB_DEFAULT, ...JSON.parse(localStorage.getItem(NB_KEY) || '{}') }; } catch { return { ...NB_DEFAULT }; } })();
+const saveNb = () => { try { localStorage.setItem(NB_KEY, JSON.stringify(nb)); } catch { /* 保存できない環境 */ } };
+const NB_PROMPT = 'Produce a metric depth map of this image using a continuous rainbow gradient: black at 0m, dark red at 0.38m, red at 0.80m, orange at 1.28m, yellow at 1.83m, yellow-green at 2.47m, green at 3.23m, aquamarine at 4.14m, cyan at 5.28m, sky blue at 6.73m, blue at 8.71m, violet at 11.6m, magenta at 16.5m, pink at 27.4m, pale pink at 50m, and white at infinity. Blend depth smoothly without original colors, textures, or shadows.';
+const NB_GLASS = {
+  through: 'For transparent surfaces like glass, ignore them and predict the depth of the scene behind them.',
+  surface: 'For transparent surfaces like glass, treat the glass as opaque and predict the depth of the glass surface itself, ignoring what is behind it.',
+};
+const nbPromptText = (c = nb) => [NB_PROMPT, NB_GLASS[c.glass] || NB_GLASS.through, (c.prompt || '').trim()].filter(Boolean).join(' ');
+const nbBase = (u = nb.url) => String(u || '').trim().replace(/\/+$/, '') || NB_DEFAULT.url;
+const nbModel = (c = nb) => String(c.model || '').trim() || NB_DEFAULT.model;
+// 色 → 道の上の位置 s（0〜1）と、道からのずれ（0〜255 の色の距離）
+const NB_PATH = [[0, 0, 0], [255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 255, 255]];
+function nbDecode(r, g, b) {
+  let best = Infinity, at = 0;
+  for (let i = 0; i < 7; i++) {
+    const p = NB_PATH[i], q = NB_PATH[i + 1], dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+    let t = ((r - p[0]) * dx + (g - p[1]) * dy + (b - p[2]) * dz) / 65025; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = r - p[0] - dx * t, ey = g - p[1] - dy * t, ez = b - p[2] - dz * t, d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 < best) { best = d2; at = i + t; }
+  }
+  return { s: at / 7, off: Math.sqrt(best) };
+}
+const nbMetres = s => s >= 1 ? Infinity : 10 * (1 / Math.sqrt(1 - s) - 1);
+// 送る内容（つなぎ方ごと）
+function nbRequest(b64, c = nb) {
+  const text = nbPromptText(c), base = nbBase(c.url), model = nbModel(c);
+  if (c.api === 'generate') return { url: `${base}/v1/models/${encodeURIComponent(model)}:generateContent`,
+    body: { contents: [{ parts: [{ inlineData: { mimeType: 'image/png', data: b64 } }, { text }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], thinkingConfig: { thinkingLevel: String(c.thinking).toUpperCase() }, imageConfig: { imageSize: c.size } } } };
+  // store:false＝Google 側に、やりとりの履歴を残さない
+  return { url: `${base}/v1beta/interactions`,
+    body: { model, input: [{ type: 'image', mime_type: 'image/png', data: b64 }, { type: 'text', text }], generation_config: { thinking_level: c.thinking }, response_format: { type: 'image', mime_type: 'image/png', image_size: c.size }, store: false } };
+}
+const nbFetch = (url, init) => fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', ...init });
+const nbFail = msg => Object.assign(new Error(msg), { nb: true });
+const nbErrText = err => err && err.nb ? err.message : err instanceof TypeError ? 'Google の API につながりませんでした（ネットワークと、くわしい設定の「API の URL」を確認してください）' : (err && err.message) || String(err);
+// Google からのエラーを、わかる言葉に（キーそのものは、出さない）
+function nbApiError(j, status, c = nb) {
+  const e = (Array.isArray(j) ? j[0] : j) || {}, er = e.error || {};
+  let raw = String(er.message || '').replace(/\s+/g, ' ').trim();
+  if (c.key) raw = raw.split(c.key).join('（キー）');
+  const tail = raw ? `（Google からの返事：${raw.slice(0, 220)}）` : `（${status}）`;
+  if (/api key not valid|API_KEY_INVALID/i.test(raw + ' ' + JSON.stringify(er.details || ''))) return 'API キーが正しくありません' + tail;
+  if (status === 401 || status === 403) return 'この API キーでは使えませんでした。キーが正しいか、Gemini API の有料枠（課金）が有効かを確認してください' + tail;
+  if (status === 404) return `モデル「${nbModel(c)}」が見つかりませんでした。くわしい設定の「モデル名」「つなぎ方」を確認してください` + tail;
+  if (status === 429) return '利用の上限に達しています。少し待つか、Google AI Studio で有料枠（課金）の設定を確認してください' + tail;
+  if (status >= 500) return 'Google 側でエラーが起きました。少し待って、もう一度お試しください' + tail;
+  return 'Google の API が受け付けませんでした' + tail;
+}
+// 返事の中から、できた絵（base64）と文章を取り出す。考えている途中の絵（thought）は使わない
+function nbParse(j) {
+  const imgs = [], texts = [];
+  const put = (o) => {
+    if (!o || typeof o !== 'object') return;
+    const d = o.inlineData || o.inline_data;
+    if (d && typeof d.data === 'string') imgs.push({ data: d.data, mime: d.mimeType || d.mime_type || 'image/png' });
+    else if (o.type === 'image' && typeof o.data === 'string') imgs.push({ data: o.data, mime: o.mime_type || o.mimeType || 'image/png' });
+    else if (typeof o.text === 'string' && o.text.trim()) texts.push(o.text.trim());
+  };
+  const root = (Array.isArray(j) ? j[0] : j) || {};
+  for (const st of root.steps || []) if (st && st.type === 'model_output') for (const c of st.content || []) put(c);
+  for (const o of root.outputs || []) put(o);
+  if (root.output_image) put({ type: 'image', ...root.output_image });
+  for (const cand of root.candidates || []) for (const p of (cand.content && cand.content.parts) || []) if (!p.thought) put(p);
+  return { image: imgs[0] || null, text: texts.join(' ') };
+}
+// 送る絵：長辺 2048 まで
+function nbInput(canvas) {
+  const k = Math.min(1, 2048 / Math.max(canvas.width, canvas.height));
+  if (k >= 1) return canvas;
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(canvas.width * k)); c.height = Math.max(1, Math.round(canvas.height * k));
+  c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+  return c;
+}
+// 色分けの絵 → 奥行き（1＝手前）。色を混ぜると別の距離になってしまうので、縮めるときは、にじませずに点で拾う
+async function nbDecodeImage(blob) {
+  const bmp = await createImageBitmap(blob), W = bmp.width, H = bmp.height;
+  const k = Math.min(1, 1024 / Math.max(W, H)), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; g.drawImage(bmp, 0, 0, w, h);
+  bmp.close && bmp.close();
+  const px = g.getImageData(0, 0, w, h).data, n = w * h, disp = new Float32Array(n), ms = [];
+  let off = 0;
+  for (let i = 0; i < n; i++) {
+    const o = nbDecode(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]), m = nbMetres(o.s);
+    off += o.off; disp[i] = 1 / Math.max(.05, m); // 無限遠は 0
+    if (i % 7 === 0) ms.push(m);
+  }
+  off /= n;
+  if (off > 30) throw nbFail('返ってきた絵が、距離の色分け（虹色）になっていませんでした。もう一度押すか、設定の「考える深さ」を深くしてお試しください');
+  // 3×3 の中央値で、細い線や粒を消す
+  const med = new Float32Array(n), v = new Float32Array(9);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let m = 0;
+    for (let dy = -1; dy <= 1; dy++) { const yy = Math.min(h - 1, Math.max(0, y + dy)) * w; for (let dx = -1; dx <= 1; dx++) v[m++] = disp[yy + Math.min(w - 1, Math.max(0, x + dx))]; }
+    v.sort(); med[y * w + x] = v[4];
+  }
+  ms.sort((a, b) => a - b);
+  return { depth: normalize(med, w, h), w: W, h: H, near: ms[Math.floor(ms.length * .02)], far: ms[Math.floor(ms.length * .98)], off };
+}
+async function nbFetchDepth(canvas, signal, c = nb) {
+  const rq = nbRequest(nbInput(canvas).toDataURL('image/png').split(',')[1], c);
+  const res = await nbFetch(rq.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify(rq.body), signal });
+  const text = await res.text();
+  let j = null; try { j = JSON.parse(text); } catch { /* JSON ではない返事 */ }
+  if (!res.ok) throw nbFail(nbApiError(j, res.status, c));
+  const out = nbParse(j);
+  if (!out.image) throw nbFail('絵が返ってきませんでした' + (out.text ? `（Google からの返事：${out.text.slice(0, 220)}）` : ''));
+  const bin = atob(out.image.data.replace(/\s+/g, '')), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  let r;
+  try { r = await nbDecodeImage(new Blob([buf], { type: out.image.mime })); }
+  catch (err) { throw err && err.nb ? err : nbFail('返ってきた絵を読めませんでした'); }
+  return r;
+}
+function nbNotReady() {
+  if (!String(nb.key || '').trim()) return 'Gemini API キーを入れてください。';
+  if (!nb.consent) return '「絵を Google に送ることを確認しました」にチェックしてください。';
+  return '';
+}
+const metresText = m => !isFinite(m) ? '無限遠' : `約 ${m < 10 ? fmt(m, 1) : fmt(m)} m`;
+function syncNbUI() {
+  $('nbPickRow').hidden = !nbStore;
+  $('nbRun').textContent = nbStore ? 'Nano Banana 3 で作り直す' : 'Nano Banana 3 で奥行きを作る';
+  if (!nbStore) $('depthPick').value = 'base';
+}
+async function nbRun() {
+  if (!src || !depth) return;
+  if (!$('busy').hidden) { status('いまの作業が終わってから、もう一度押してください。', true); return; }
+  const why = nbNotReady();
+  if (why) { openNbSettings(why); return; }
+  stopAnim();
+  const seq = srcSeq, base = nbStore ? nbStore.base : depth, t0 = performance.now(), ctl = nbCtl = new AbortController();
+  let canceled = false, timedOut = false;
+  const sec = () => Math.round((performance.now() - t0) / 1000);
+  const cancel = () => { canceled = true; ctl.abort(); };
+  const tm = setTimeout(() => { timedOut = true; ctl.abort(); }, nb.timeout * 1000);
+  const tick = setInterval(() => { if (seq === srcSeq) busy(`Nano Banana 3 で奥行きを作っています…（${sec()} 秒）`, cancel); }, 1000);
+  busy('Nano Banana 3 で奥行きを作っています…', cancel); await paint();
+  try {
+    const r = await nbFetchDepth(src.canvas, ctl.signal);
+    if (seq !== srcSeq) return; // 待っている間に、絵が替わった
+    nbStore = { base, nb: r.depth, w: r.w, h: r.h, near: r.near, far: r.far, off: r.off };
+    syncNbUI(); $('depthPick').value = 'nb'; setDepth(r.depth);
+    const skew = Math.abs((r.w / r.h) / (src.w / src.h) - 1) > .03;
+    status(`Nano Banana 3 の奥行きに替えました（${sec()} 秒・${r.w}×${r.h}・手前 ${metresText(r.near)} 〜 奥 ${metresText(r.far)}）。「使う奥行き」で、もとの奥行きと見比べられます。` + (skew ? '返ってきた絵の縦横比が元の絵と違うので、位置がずれているかもしれません。' : ''), skew);
+  } catch (err) {
+    if (seq !== srcSeq) return;
+    if (canceled) status('Nano Banana 3 で奥行きを作るのを、中止しました。');
+    else status('Nano Banana 3 で奥行きを作れませんでした：' + (timedOut ? '時間切れ（設定の「待つ時間の上限」を延ばせます）' : nbErrText(err)) + '。いまの奥行きのまま使えます。', true);
+  } finally {
+    clearTimeout(tm); clearInterval(tick); if (nbCtl === ctl) nbCtl = null;
+    if (seq === srcSeq) busy('');
+  }
+}
+function nbStatus(msg, err = false) { const m = $('nbMsg'); m.textContent = msg || ''; m.classList.toggle('err', !!err); }
+const NB_FIELDS = { nbKey: 'key', nbSize: 'size', nbThinking: 'thinking', nbGlass: 'glass', nbTimeout: 'timeout', nbPrompt: 'prompt', nbApi: 'api', nbModel: 'model', nbUrl: 'url' };
+function openNbSettings(msg) {
+  for (const [id, k] of Object.entries(NB_FIELDS)) $(id).value = nb[k];
+  $('nbConsent').checked = !!nb.consent;
+  $('nbAdv').open = nb.api !== NB_DEFAULT.api || nbModel() !== NB_DEFAULT.model || nbBase() !== NB_DEFAULT.url;
+  nbStatus(msg || '', !!msg);
+  $('nbDlg').showModal();
+}
+// 設定画面の中身を読む（保存するまでは、いまの設定を変えない）
+function readNbSettings() {
+  const c = { ...nb };
+  for (const [id, k] of Object.entries(NB_FIELDS)) c[k] = String($(id).value).trim();
+  c.url = nbBase(c.url); c.model = nbModel(c); c.timeout = Math.min(1800, Math.max(30, +c.timeout || 300));
+  if (!['1K', '2K'].includes(c.size)) c.size = '1K';
+  if (!['minimal', 'medium', 'high'].includes(c.thinking)) c.thinking = 'high';
+  if (!NB_GLASS[c.glass]) c.glass = 'through';
+  if (c.api !== 'generate') c.api = 'interactions';
+  c.consent = $('nbConsent').checked;
+  return c;
+}
+$('nbRun').addEventListener('click', nbRun);
+$('nbSettingsBtn').addEventListener('click', () => openNbSettings());
+$('nbCancel').addEventListener('click', () => $('nbDlg').close());
+$('nbSave').addEventListener('click', () => { Object.assign(nb, readNbSettings()); saveNb(); $('nbDlg').close(); });
+// キーを確かめる：絵は送らず、モデルの情報だけを読む（料金はかからない）
+$('nbTest').addEventListener('click', async () => {
+  const c = readNbSettings();
+  if (!c.key) { nbStatus('Gemini API キーを入れてください。', true); return; }
+  nbStatus('確かめています…（絵は送りません）');
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const res = await nbFetch(`${nbBase(c.url)}/v1beta/models/${encodeURIComponent(nbModel(c))}`, { headers: { 'x-goog-api-key': c.key }, signal: ctl.signal });
+    let j = null; try { j = await res.json(); } catch { /* JSON ではない返事 */ }
+    if (!res.ok) { nbStatus(nbApiError(j, res.status, c), true); return; }
+    nbStatus(`キーを確かめました。モデル「${nbModel(c)}」が使えます（有料枠が有効かどうかは、実際に奥行きを作るときにわかります）。`);
+  } catch (err) { nbStatus(err.name === 'AbortError' ? '時間切れでした。もう一度お試しください。' : nbErrText(err), true); }
+  finally { clearTimeout(tm); }
+});
+$('depthPick').addEventListener('change', e => {
+  if (!nbStore) return;
+  const useNb = e.target.value === 'nb';
+  setDepth(useNb ? nbStore.nb : nbStore.base);
+  status(useNb ? 'Nano Banana 3 の奥行きを使っています。' : 'もとの奥行き（このパソコンで作ったもの）を使っています。');
+});
 $('openImg').addEventListener('click', () => $('fImg').click());
 $('openDepth').addEventListener('click', () => $('fDepth').click());
 $('fImg').addEventListener('change', e => { openImage(e.target.files[0]); e.target.value = ''; });
@@ -1284,11 +1527,12 @@ $('placeBack').addEventListener('click', async () => {
   const blob = await toBlob(out);
   const name = `layout-camera${prov.external ? '-ai' : ''}_${back.label}_${back.stamp}.png`;
   const file = new File([blob], name, { type: 'image/png' });
-  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / ') + (usedPrompt ? ` / AI への指示：${usedPrompt}` : ''));
+  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / ') + (usedPrompt ? ` / AI への指示：${usedPrompt}` : '') + (!prov.external && nbStore && $('depthPick').value === 'nb' ? ' / 奥行き：Nano Banana 3' : ''));
   host.ClipJoiner.closeLayoutCamera();
 });
 $('lcClose').addEventListener('click', () => { if (host) host.ClipJoiner.closeLayoutCamera(); });
-window.LayoutCamera = { open: openFromHost, orbitInfo, qwPrompt, qwGraph, qwStyle, qwInput, qwGuess };
+window.LayoutCamera = { open: openFromHost, orbitInfo, qwPrompt, qwGraph, qwStyle, qwInput, qwGuess,
+  nb: { decode: nbDecode, metres: nbMetres, request: nbRequest, parse: nbParse, apiError: nbApiError, state: () => nbStore && { w: nbStore.w, h: nbStore.h, near: nbStore.near, far: nbStore.far, off: nbStore.off, pick: $('depthPick').value }, depth: () => depth } };
 
 /* ---------- start ---------- */
 if (!host) {
