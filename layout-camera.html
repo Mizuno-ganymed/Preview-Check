@@ -155,7 +155,10 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       <div id="nbBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
         <div class="btns" style="grid-template-columns:minmax(0,1fr) auto"><button class="btn" id="nbRun" type="button">Nano Banana 3 で奥行きを作る</button><button class="btn" id="nbSettingsBtn" type="button">設定…</button></div>
         <div class="row" id="nbPickRow" style="margin-top:6px" hidden><label for="depthPick">使う奥行き</label><select id="depthPick" style="grid-column:2/4"><option value="base">もとの奥行き（このパソコン）</option><option value="nb">Nano Banana 3</option></select></div>
-        <p class="keys">実験：奥行きを、Google の Nano Banana 3（Gemini API・有料）で作ります。<b>ボタンを押したときだけ、いまの絵を Google に送ります</b>。カメラは、これまでどおり数値のまま動かせます。</p>
+        <button class="btn" id="nbLayerRun" type="button" style="width:100%;margin-top:8px">Nano Banana 3 で隠れた所を描き足す</button>
+        <label class="chk" id="nbLayerOnRow" hidden><input type="checkbox" id="nbLayerOn" checked> 描き足したレイヤーを使う</label>
+        <label class="chk" id="nbLayerKeepRow" hidden><input type="checkbox" id="nbLayerKeep" checked> 見えていた所は、元の絵のまま使う</label>
+        <p class="keys">実験：Google の Nano Banana 3（Gemini API・有料）で、奥行きを作ったり、物の後ろに隠れた所を描き足したりします。<b>ボタンを押したときだけ、いまの絵を Google に送ります</b>。カメラは、これまでどおり数値のまま動かせます。</p>
       </div>
     </div>
 
@@ -263,17 +266,22 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
 </dialog>
 <dialog id="nbDlg">
   <div class="dlg">
-    <h2 style="margin:0">Nano Banana 3 の設定（奥行き・実験）</h2>
-    <p class="warn">「Nano Banana 3 で奥行きを作る」を押すと、<b>いまの絵を Google（Gemini API）に送ります</b>。作品の契約上、外部に出してよい絵だけに使ってください。Gemini API の有料枠のキーが必要で、1 回ごとに料金がかかります（めやす：1K で約 0.03 ドル、2K で約 0.05 ドル）。</p>
+    <h2 style="margin:0">Nano Banana 3 の設定（奥行き・隠れた所の描き足し・実験）</h2>
+    <p class="warn">「Nano Banana 3 で奥行きを作る」「Nano Banana 3 で隠れた所を描き足す」を押すと、<b>いまの絵を Google（Gemini API）に送ります</b>。作品の契約上、外部に出してよい絵だけに使ってください。Gemini API の有料枠のキーが必要で、1 回ごとに料金がかかります（めやす：奥行きは 1K で約 0.03 ドル、2K で約 0.05 ドル。隠れた所の描き足しは、返ってくるレイヤーの枚数分で、3 枚なら 1K で約 0.10 ドル）。</p>
     <label class="field"><span>Gemini API キー（このパソコンのブラウザにだけ保存します。Google の API のほかには送りません）</span><span class="inline"><input type="password" id="nbKey" autocomplete="off" spellcheck="false"><button class="btn" id="nbTest" type="button">キーを確かめる</button></span></label>
     <p class="status" id="nbMsg" style="margin:0"></p>
     <div class="grid2">
-      <label class="field"><span>奥行きの絵の大きさ</span><select class="sel" id="nbSize"><option value="1K">1K（ふつう）</option><option value="2K">2K（細かい。料金は約 1.5 倍）</option></select></label>
+      <label class="field"><span>返ってくる絵の大きさ（奥行き・レイヤー）</span><select class="sel" id="nbSize"><option value="1K">1K（ふつう）</option><option value="2K">2K（細かい。料金は約 1.5 倍）</option></select></label>
       <label class="field"><span>考える深さ（深いほど、時間がかかります）</span><select class="sel" id="nbThinking"><option value="medium">ふつう（おすすめ。めやす 30 秒）</option><option value="high">深い（少しきれい。めやす 50 秒）</option><option value="minimal">浅い（速い）</option></select></label>
       <label class="field"><span>ガラスなど、透明なもの</span><select class="sel" id="nbGlass"><option value="through">向こう側の景色の奥行きを測る</option><option value="surface">ガラスの面の奥行きを測る</option></select></label>
       <label class="field"><span>待つ時間の上限（秒）</span><input class="num" type="number" id="nbTimeout" min="30" max="1800" step="30" value="300"></label>
     </div>
-    <label class="field"><span>追加の指示（任意。英語がおすすめです。奥行きの指示の後ろに付けます）</span><textarea id="nbPrompt" spellcheck="false" placeholder="例：This is a hand-drawn animation layout. Estimate the depth of the scene it depicts, not of the flat drawing."></textarea></label>
+    <label class="field"><span>奥行き：追加の指示（任意。英語がおすすめです。奥行きの指示の後ろに付けます）</span><textarea id="nbPrompt" spellcheck="false" placeholder="例：This is a hand-drawn animation layout. Estimate the depth of the scene it depicts, not of the flat drawing."></textarea></label>
+    <div class="grid2">
+      <label class="field"><span>隠れた所の描き足し：分け方</span><select class="sel" id="nbLayerMode"><option value="three">背景と、前景 2 枚（奥と手前）の 3 枚（おすすめ）</option><option value="two">背景と前景の 2 枚（料金が少ない。うまく分かれないことがあるかもしれません）</option><option value="multi">前景を 2〜4 枚に分ける（物どうしの重なりに強い。料金は枚数分）</option></select></label>
+      <label class="field"><span>隠れた所の描き足し：考える深さ</span><select class="sel" id="nbLayerThinking"><option value="high">深い（おすすめ。位置がずれにくい。時間はかかります）</option><option value="medium">ふつう（速い）</option><option value="minimal">浅い</option></select></label>
+      <label class="field"><span>隠れた所の描き足し：前景として分けるもの（任意。英語で、1 行に 1 つ。書くと、そのとおりに 1 つずつ分けます）</span><textarea id="nbLayerItems" spellcheck="false" placeholder="例：the girl in the foreground&#10;the desk and the chair"></textarea></label>
+    </div>
     <details class="keys" id="nbAdv">
       <summary>くわしい設定（ふつうは、そのままで使えます）</summary>
       <div class="grid2">
@@ -283,7 +291,7 @@ dialog::backdrop{background:rgba(10,10,12,.65)}
       </div>
     </details>
     <label class="chk"><input type="checkbox" id="nbConsent"> 絵を Google に送ることを確認しました</label>
-    <p class="keys">送るのは、いまの絵 1 枚と、「距離を色で描いてください」という指示だけです。カメラの値やメモは送りません。Google 側に履歴を残さない形で送ります。有料枠では、送った内容は Google の製品の改善には使われないとされています（Google の利用規約によります）。使い方は README の「Nano Banana 3 で奥行きを作る」に書いてあります。</p>
+    <p class="keys">送るのは、いまの絵 1 枚と、「距離を色で描いてください」「背景と前景に分けてください」という指示だけです。カメラの値やメモは送りません。Google 側に履歴を残さない形で送ります。有料枠では、送った内容は Google の製品の改善には使われないとされています（Google の利用規約によります）。使い方は README の「Nano Banana 3 で奥行きを作る」に書いてあります。</p>
     <div class="bar"><button class="btn main" id="nbSave" type="button">保存</button><button class="btn" id="nbCancel" type="button">閉じる</button></div>
   </div>
 </dialog>
@@ -327,6 +335,8 @@ const S = { strength: .6, cut: 65, origMM: 35, mm: 35, roll: 0, frame: 'src', th
 let src = null, depth = null, mesh = null, colorTex = null, depthTex = null, zPivot = 6;
 // Nano Banana 3 の奥行き：いまの絵について、もとの奥行き（base）と Nano Banana 3 の奥行き（nb）を両方持っておく。絵が替わったら捨てる
 let nbStore = null, nbCtl = null, srcSeq = 0;
+// Nano Banana 3 のレイヤー（背景＝隠れた所を描き足した絵、前景＝切り抜いた絵）。絵が替わったら捨てる
+let nbLayers = null, layerMeshes = [];
 const P = new THREE.Vector3(), T = new THREE.Vector3();
 let keyA = null, keyB = null, anim = null;
 
@@ -346,8 +356,8 @@ const hfov = mm => 2 * Math.atan(36 / (2 * mm));
 const fmt = (n, d = 0) => (Math.round(n * 10 ** d) / 10 ** d).toFixed(d);
 
 /* ---------- depth → mesh ---------- */
-function sampleD(u, v) {
-  const { w, h, data } = depth;
+function sampleD(u, v, dp = depth) {
+  const { w, h, data } = dp;
   const x = u * (w - 1), y = v * (h - 1), x0 = Math.floor(x), y0 = Math.floor(y);
   const x1 = Math.min(x0 + 1, w - 1), y1 = Math.min(y0 + 1, h - 1), fx = x - x0, fy = y - y0;
   const a = data[y0 * w + x0], b = data[y0 * w + x1], c = data[y1 * w + x0], d = data[y1 * w + x1];
@@ -357,8 +367,8 @@ function zOf(d) {
   const zn = ZFAR * (1 - .95 * S.strength);
   return 1 / (1 / ZFAR + d * (1 / zn - 1 / ZFAR));
 }
-function build() {
-  if (!src || !depth) return;
+// 奥行き dp から、網（ジオメトリ）を作る。alpha（dp と同じ大きさの、絵のある所）を渡すと、絵のないマスは張らない
+function meshGeo(dp, alpha) {
   const asp = src.w / src.h, R = 300;
   const nx = asp >= 1 ? R : Math.max(8, Math.round(R * asp)), ny = asp >= 1 ? Math.max(8, Math.round(R / asp)) : R;
   const th = Math.tan(hfov(S.origMM) / 2), tv = th / asp, n = (nx + 1) * (ny + 1);
@@ -367,7 +377,7 @@ function build() {
   for (let j = 0; j <= ny; j++) {
     const v = j / ny;
     for (let i = 0; i <= nx; i++) {
-      const u = i / nx, z = zOf(sampleD(u, v));
+      const u = i / nx, z = zOf(sampleD(u, v, dp));
       zs[k] = z;
       pos[k * 3] = (u * 2 - 1) * th * z; pos[k * 3 + 1] = (1 - v * 2) * tv * z; pos[k * 3 + 2] = -z;
       uv[k * 2] = u; uv[k * 2 + 1] = 1 - v; k++;
@@ -379,7 +389,16 @@ function build() {
     const hi = Math.max(zs[a], zs[b], zs[c]), lo = Math.min(zs[a], zs[b], zs[c]);
     return hi / lo < thr;
   };
+  // マス（i, j）に、絵があるか（まわり 1 画素ぶん広めに見る）
+  const { w: aw, h: ah } = dp;
+  const has = (i, j) => {
+    const x0 = Math.max(0, Math.floor(i / nx * (aw - 1)) - 1), x1 = Math.min(aw - 1, Math.ceil((i + 1) / nx * (aw - 1)) + 1);
+    const y0 = Math.max(0, Math.floor(j / ny * (ah - 1)) - 1), y1 = Math.min(ah - 1, Math.ceil((j + 1) / ny * (ah - 1)) + 1);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (alpha[y * aw + x] > 5) return true;
+    return false;
+  };
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (alpha && !has(i, j)) continue;
     const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
     if (ok(a, c, b)) idx.push(a, c, b);
     if (ok(b, c, d)) idx.push(b, c, d);
@@ -388,10 +407,25 @@ function build() {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setIndex(idx);
+  return { geo, zs };
+}
+const layersOn = () => !!(nbLayers && nbLayers.mats && nbLayers.deps && $('nbLayerOn').checked && !S.showDepth);
+function build() {
+  if (!src || !depth) return;
+  const { geo, zs } = meshGeo(depth);
   if (mesh) { mesh.geometry.dispose(); mesh.geometry = geo; }
   else { mesh = new THREE.Mesh(geo, mat); scene.add(mesh); }
   const sorted = Array.from(zs.filter((_, i) => i % 13 === 0)).sort((a, b) => a - b);
   zPivot = sorted[Math.floor(sorted.length / 2)] || 6;
+  // レイヤーがあるときは、1 枚の網の代わりに、レイヤーごとの網を出す（奥から順に描く）
+  for (const m of layerMeshes) { scene.remove(m); m.geometry.dispose(); }
+  layerMeshes = [];
+  const useL = layersOn();
+  mesh.visible = !useL;
+  if (useL) nbLayers.deps.forEach((d, k) => {
+    const m = new THREE.Mesh(meshGeo(d.depth, d.alpha).geo, nbLayers.mats[k]);
+    m.renderOrder = k; scene.add(m); layerMeshes.push(m);
+  });
   request();
 }
 function makeDepthTex() {
@@ -407,7 +441,7 @@ function makeDepthTex() {
 }
 function applyMap() { mat.map = S.showDepth && depthTex ? depthTex : colorTex; mat.needsUpdate = true; request(); }
 function setSource(canvas, url) {
-  srcSeq++; nbStore = null; if (nbCtl) nbCtl.abort(); syncNbUI();
+  srcSeq++; nbStore = null; clearLayers(); if (nbCtl) nbCtl.abort(); syncNbUI();
   if (colorTex) colorTex.dispose();
   if (src && src.url && src.url.startsWith('blob:')) URL.revokeObjectURL(src.url);
   src = { canvas, w: canvas.width, h: canvas.height, url };
@@ -417,7 +451,7 @@ function setSource(canvas, url) {
   ghost.src = url;
   applyMap();
 }
-function setDepth(d) { depth = d; makeDepthTex(); build(); }
+function setDepth(d) { depth = d; makeDepthTex(); if (nbLayers) prepLayerDepths(); build(); }
 
 /* ---------- camera ---------- */
 const frameAspect = () => S.frame === 'src' ? (src ? src.w / src.h : 16 / 9) : +S.frame;
@@ -585,7 +619,7 @@ $('str').addEventListener('input', e => {
 });
 $('cut').addEventListener('input', e => { S.cut = +e.target.value; build(); syncUI(); });
 $('omm').addEventListener('input', e => { S.origMM = mmFromSlider(+e.target.value); build(); resetCam(); });
-$('showDepth').addEventListener('change', e => { S.showDepth = e.target.checked; applyMap(); });
+$('showDepth').addEventListener('change', e => { S.showDepth = e.target.checked; applyMap(); build(); });
 $('frame').addEventListener('change', e => { S.frame = e.target.value; request(); });
 $('ghostR').addEventListener('input', e => { S.ghost = +e.target.value; syncUI(); request(); });
 $('thirds').addEventListener('change', e => { S.thirds = e.target.checked; request(); });
@@ -742,7 +776,7 @@ async function runAI() {
        s = 1 − (1 + d/10)^−2     （黒 0m・暗い赤 0.38m・赤 0.80m … マゼンタ 16.5m・ピンク 27.4m・薄いピンク 50m・白 無限遠。指示文の値は、どれもこの式に合う）
    ブラウザから直接呼ぶ。ヘッダーは Content-Type と x-goog-api-key だけ（Api-Revision は、Google の CORS が受け付けない。付けなくてよい、と公式の文書にある）。 */
 const NB_KEY = 'checkEditor.layoutCamera.nanoBanana';
-const NB_DEFAULT = { key: '', size: '1K', thinking: 'medium', glass: 'through', prompt: '', api: 'interactions', model: 'gemini-nano-banana-3', url: 'https://generativelanguage.googleapis.com', timeout: 300, consent: false };
+const NB_DEFAULT = { key: '', size: '1K', thinking: 'medium', glass: 'through', prompt: '', layerMode: 'three', layerThinking: 'high', layerItems: '', api: 'interactions', model: 'gemini-nano-banana-3', url: 'https://generativelanguage.googleapis.com', timeout: 300, consent: false };
 const nb = (() => { try { return { ...NB_DEFAULT, ...JSON.parse(localStorage.getItem(NB_KEY) || '{}') }; } catch { return { ...NB_DEFAULT }; } })();
 const saveNb = () => { try { localStorage.setItem(NB_KEY, JSON.stringify(nb)); } catch { /* 保存できない環境 */ } };
 const NB_PROMPT = 'Produce a metric depth map of this image using a continuous rainbow gradient: black at 0m, dark red at 0.38m, red at 0.80m, orange at 1.28m, yellow at 1.83m, yellow-green at 2.47m, green at 3.23m, aquamarine at 4.14m, cyan at 5.28m, sky blue at 6.73m, blue at 8.71m, violet at 11.6m, magenta at 16.5m, pink at 27.4m, pale pink at 50m, and white at infinity. Blend depth smoothly without original colors, textures, or shadows.';
@@ -766,14 +800,29 @@ function nbDecode(r, g, b) {
   return { s: at / 7, off: Math.sqrt(best) };
 }
 const nbMetres = s => s >= 1 ? Infinity : 10 * (1 / Math.sqrt(1 - s) - 1);
-// 送る内容（つなぎ方ごと）
-function nbRequest(b64, c = nb) {
-  const text = nbPromptText(c), base = nbBase(c.url), model = nbModel(c);
-  if (c.api === 'generate') return { url: `${base}/v1/models/${encodeURIComponent(model)}:generateContent`,
-    body: { contents: [{ parts: [{ inlineData: { mimeType: 'image/png', data: b64 } }, { text }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], thinkingConfig: { thinkingLevel: String(c.thinking).toUpperCase() }, imageConfig: { imageSize: c.size } } } };
+// 隠れた所の描き足し（レイヤー分解）の指示。公式の例と同じ書き方：背景（前景を消して描き足したもの）＋前景（透明の上に切り抜いたもの）
+function nbLayerPrompt(c = nb) {
+  const head = n => `Decompose this image into ${n} separate full-canvas registered layers, keeping every element at its EXACT original pixel coordinates and scale (do not re-center, enlarge, or crop any layer): `;
+  const iso = 'isolated at its exact original position and size on a transparent background';
+  const items = String(c.layerItems || '').split(/[\n;]+/).map(t => t.trim().replace(/[.,]+$/, '')).filter(Boolean).slice(0, 5);
+  if (items.length) return head(items.length + 1) + `(1) the clean, fully inpainted background with ${items.join(', ')} removed` + items.map((it, i) => `${i === items.length - 1 ? ', and' : ','} (${i + 2}) ${it} ${iso}`).join('') + '.';
+  if (c.layerMode === 'multi') return head('3 to 5') + `(1) the clean, fully inpainted background with all foreground characters and foreground objects removed, and then each main foreground character or foreground object ${iso}, one element per layer, ordered from the farthest to the nearest.`;
+  if (c.layerMode === 'two') return head(2) + '(1) the clean, fully inpainted background with all foreground characters and foreground objects removed, and (2) all foreground characters and foreground objects together, isolated at their exact original position and size on a transparent background.';
+  // はじめの設定：3 枚（Google の文書では、レイヤー分解は 3〜6 枚）
+  return head(3) + '(1) the clean, fully inpainted background with all foreground characters and foreground objects removed, (2) the foreground characters and foreground objects that are farther from the camera, isolated at their exact original position and size on a transparent background, and (3) the foreground characters and foreground objects that are nearest to the camera, isolated at their exact original position and size on a transparent background.';
+}
+const nbThink = (c, layers) => { const t = layers ? c.layerThinking || 'high' : c.thinking; return ['minimal', 'medium', 'high'].includes(t) ? t : layers ? 'high' : 'medium'; };
+// Nano Banana 3 が受け付ける縦横比。元の絵がどれかに合うときだけ、指定する（レイヤーの位置がずれにくくなる）
+const NB_RATIOS = ['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'];
+function nbRatio(w, h) { for (const r of NB_RATIOS) { const [a, b] = r.split(':').map(Number); if (Math.abs((w / h) / (a / b) - 1) < .015) return r; } return ''; }
+// 送る内容（つなぎ方ごと）。kind：'depth'＝奥行き、'layers'＝隠れた所の描き足し
+function nbRequest(b64, c = nb, kind = 'depth', ratio = '') {
+  const layers = kind === 'layers', text = layers ? nbLayerPrompt(c) : nbPromptText(c), base = nbBase(c.url), model = nbModel(c);
+  if (c.api === 'generate') return { url: `${base}/${layers ? 'v1beta' : 'v1'}/models/${encodeURIComponent(model)}:generateContent`,
+    body: { contents: [{ parts: [{ inlineData: { mimeType: 'image/png', data: b64 } }, { text }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], thinkingConfig: { thinkingLevel: nbThink(c, layers).toUpperCase() }, imageConfig: layers ? { background: 'AUTO', ...(ratio ? { aspectRatio: ratio } : {}), imageSize: c.size } : { imageSize: c.size } } } };
   // store:false＝Google 側に、やりとりの履歴を残さない
   return { url: `${base}/v1beta/interactions`,
-    body: { model, input: [{ type: 'image', mime_type: 'image/png', data: b64 }, { type: 'text', text }], generation_config: { thinking_level: c.thinking }, response_format: { type: 'image', mime_type: 'image/png', image_size: c.size }, store: false } };
+    body: { model, input: [{ type: 'image', mime_type: 'image/png', data: b64 }, { type: 'text', text }], generation_config: { thinking_level: nbThink(c, layers) }, response_format: { type: 'image', ...(layers && ratio ? { aspect_ratio: ratio } : {}), mime_type: 'image/png', image_size: c.size }, store: false } };
 }
 const nbFetch = (url, init) => fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', ...init });
 const nbFail = msg => Object.assign(new Error(msg), { nb: true });
@@ -806,7 +855,7 @@ function nbParse(j) {
   for (const o of root.outputs || []) put(o);
   if (root.output_image) put({ type: 'image', ...root.output_image });
   for (const cand of root.candidates || []) for (const p of (cand.content && cand.content.parts) || []) if (!p.thought) put(p);
-  return { image: imgs[0] || null, text: texts.join(' ') };
+  return { image: imgs[0] || null, images: imgs, text: texts.join(' ') };
 }
 // 送る絵：長辺 2048 まで
 function nbInput(canvas) {
@@ -842,20 +891,161 @@ async function nbDecodeImage(blob) {
   ms.sort((a, b) => a - b);
   return { depth: normalize(med, w, h), w: W, h: H, near: ms[Math.floor(ms.length * .02)], far: ms[Math.floor(ms.length * .98)], off };
 }
-async function nbFetchDepth(canvas, signal, c = nb) {
-  const rq = nbRequest(nbInput(canvas).toDataURL('image/png').split(',')[1], c);
+// 絵を送って、返ってきた絵（1 枚または何枚か）を受け取る
+async function nbCall(canvas, signal, kind, c = nb) {
+  const input = nbInput(canvas), rq = nbRequest(input.toDataURL('image/png').split(',')[1], c, kind, nbRatio(input.width, input.height));
   const res = await nbFetch(rq.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify(rq.body), signal });
   const text = await res.text();
   let j = null; try { j = JSON.parse(text); } catch { /* JSON ではない返事 */ }
   if (!res.ok) throw nbFail(nbApiError(j, res.status, c));
-  const out = nbParse(j);
-  if (!out.image) throw nbFail('絵が返ってきませんでした' + (out.text ? `（Google からの返事：${out.text.slice(0, 220)}）` : ''));
-  const bin = atob(out.image.data.replace(/\s+/g, '')), buf = new Uint8Array(bin.length);
+  return nbParse(j);
+}
+function nbBlob(im) {
+  const bin = atob(im.data.replace(/\s+/g, '')), buf = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Blob([buf], { type: im.mime });
+}
+async function nbFetchDepth(canvas, signal, c = nb) {
+  const out = await nbCall(canvas, signal, 'depth', c);
+  if (!out.image) throw nbFail('絵が返ってきませんでした' + (out.text ? `（Google からの返事：${out.text.slice(0, 220)}）` : ''));
   let r;
-  try { r = await nbDecodeImage(new Blob([buf], { type: out.image.mime })); }
+  try { r = await nbDecodeImage(nbBlob(out.image)); }
   catch (err) { throw err && err.nb ? err : nbFail('返ってきた絵を読めませんでした'); }
   return r;
+}
+// 隠れた所の描き足し：1 枚目＝背景（前景を消して、描き足したもの）、2 枚目から＝前景（透明の上に切り抜いたもの。後ろの番号ほど手前）
+async function nbFetchLayers(canvas, signal, c = nb) {
+  const out = await nbCall(canvas, signal, 'layers', c);
+  const said = out.text ? `（Google からの返事：${out.text.slice(0, 220)}）` : '';
+  if (out.images.length < 2) throw nbFail(`レイヤーが ${out.images.length} 枚しか返ってきませんでした（背景と前景の 2 枚以上が要ります）。設定の「分け方」を変えるか、「前景として分けるもの」に、分けたい物を英語で書くと、うまくいくことがあります` + said);
+  const raw = [];
+  for (const im of out.images.slice(0, 6)) {
+    let bmp; try { bmp = await createImageBitmap(nbBlob(im)); } catch { throw nbFail('返ってきたレイヤーの絵を読めませんでした'); }
+    const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+    cv.getContext('2d').drawImage(bmp, 0, 0); bmp.close && bmp.close();
+    raw.push(cv);
+  }
+  // 前景のうち、切り抜かれていないもの（透明な所がない）・中身のないものは、使わない
+  const part = cv => {
+    const t = document.createElement('canvas'); t.width = 160; t.height = Math.max(2, Math.round(160 * cv.height / cv.width));
+    const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, t.width, t.height);
+    const d = g.getImageData(0, 0, t.width, t.height).data; let op = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 127) op++;
+    return op / (d.length / 4);
+  };
+  // 背景は 1 枚目（Google の文書のとおり）。1 枚目が切り抜きで、ほかに全面を塗った絵があるときだけ、そちらを背景にする
+  const ops = raw.map(part);
+  let bi = 0; if (ops[0] < .98) { const k = ops.findIndex(op => op >= .98); if (k > 0) bi = k; }
+  const fg = raw.filter((cv, k) => k !== bi && ops[k] > .002 && ops[k] < .98);
+  if (!fg.length) throw nbFail('前景を切り抜いたレイヤーが返ってきませんでした（切り抜く物が見つからなかったか、透明になっていません）。設定の「前景として分けるもの」に、分けたい物を英語で書くと、うまくいくことがあります' + said);
+  return { raw: [raw[bi], ...fg], w: raw[bi].width, h: raw[bi].height, dropped: raw.length - 1 - fg.length };
+}
+
+/* ---------- レイヤーを、立体化に使える形にする ----------
+   背景：物の後ろに隠れていた所を、Nano Banana 3 が描き足した絵。前景：切り抜いた絵。それぞれを、別々の網にして奥行きの位置に置く。
+   「見えていた所は、元の絵のまま使う」がオンのときは、元の絵で見えていた所は元の絵をそのまま使い、隠れていた所にだけ、描き足した絵を使う。 */
+function clearLayers() {
+  for (const m of layerMeshes) { scene.remove(m); m.geometry.dispose(); }
+  layerMeshes = [];
+  if (nbLayers && nbLayers.mats) for (const m of nbLayers.mats) { m.map && m.map.dispose(); m.dispose(); }
+  nbLayers = null;
+  if (mesh) mesh.visible = true;
+}
+// 1 次元ずつの最大・平均（半径 r）
+function spread(a, w, h, r, avg) {
+  const pass = (srcA, dstA, n, step, len) => { // n 本の列（長さ len、間隔 step）
+    for (let q = 0; q < n; q++) {
+      const o = step === 1 ? q * len : q;
+      for (let p = 0; p < len; p++) {
+        let v = 0, c = 0;
+        for (let d = -r; d <= r; d++) { const t = p + d; if (t < 0 || t >= len) continue; const x = srcA[o + t * step]; if (avg) { v += x; c++; } else if (x > v) v = x; }
+        dstA[o + p * step] = avg ? v / c : v;
+      }
+    }
+  };
+  const t = new Float32Array(a.length), out = new Float32Array(a.length);
+  pass(a, t, h, 1, w); pass(t, out, w, w, h);
+  return out;
+}
+// 奥行きのうち、使える所（valid）だけを残し、ほかは、まわりの値からなめらかに埋める（粗い絵に落として戻す）
+function fillDepth(data, valid, w, h) {
+  let any = false; for (let i = 0; i < valid.length; i++) if (valid[i]) { any = true; break; }
+  if (!any) return Float32Array.from(data);
+  const lv = [{ w, h, d: Float32Array.from(data), m: Uint8Array.from(valid) }];
+  while (lv[lv.length - 1].w > 1 || lv[lv.length - 1].h > 1) {
+    const a = lv[lv.length - 1], nw = Math.max(1, (a.w + 1) >> 1), nh = Math.max(1, (a.h + 1) >> 1), d = new Float32Array(nw * nh), m = new Uint8Array(nw * nh);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      let sum = 0, c = 0;
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const xx = x * 2 + dx, yy = y * 2 + dy; if (xx < a.w && yy < a.h && a.m[yy * a.w + xx]) { sum += a.d[yy * a.w + xx]; c++; } }
+      if (c) { d[y * nw + x] = sum / c; m[y * nw + x] = 1; }
+    }
+    lv.push({ w: nw, h: nh, d, m });
+  }
+  for (let l = lv.length - 2; l >= 0; l--) {
+    const a = lv[l], b = lv[l + 1];
+    for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+      if (a.m[y * a.w + x]) continue;
+      const fx = Math.min(b.w - 1, Math.max(0, (x + .5) / 2 - .5)), fy = Math.min(b.h - 1, Math.max(0, (y + .5) / 2 - .5));
+      const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(b.w - 1, x0 + 1), y1 = Math.min(b.h - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
+      a.d[y * a.w + x] = (b.d[y0 * b.w + x0] * (1 - tx) + b.d[y0 * b.w + x1] * tx) * (1 - ty) + (b.d[y1 * b.w + x0] * (1 - tx) + b.d[y1 * b.w + x1] * tx) * ty;
+    }
+  }
+  return lv[0].d;
+}
+const layerPixels = (cv, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, w, h); return g.getImageData(0, 0, w, h); };
+// レイヤーごとの絵（テクスチャ）を作る
+function prepLayerTextures() {
+  const L = nbLayers; if (!L || !src) return;
+  const k = Math.min(1, 2560 / Math.max(src.w, src.h)), W = Math.max(2, Math.round(src.w * k)), H = Math.max(2, Math.round(src.h * k)), n = W * H;
+  const keep = $('nbLayerKeep').checked, orig = layerPixels(src.canvas, W, H).data, imgs = L.raw.map(cv => layerPixels(cv, W, H));
+  const cover = new Float32Array(n); // これより手前のレイヤーの絵がある度合い（0〜255）
+  for (let q = imgs.length - 1; q >= 1; q--) {
+    const d = imgs[q].data;
+    for (let i = 0; i < n; i++) {
+      const a = d[i * 4 + 3];
+      if (keep) { // 見えていた所の内側は元の絵。ふち（半透明）と、手前の物に隠れていた所は、レイヤーの絵
+        const wo = Math.min(1, Math.max(0, (a / 255 - .6) / .35)) * (1 - cover[i] / 255);
+        for (let c = 0; c < 3; c++) d[i * 4 + c] = orig[i * 4 + c] * wo + d[i * 4 + c] * (1 - wo);
+      }
+      if (a > cover[i]) cover[i] = a;
+    }
+  }
+  // 背景：透明な所があれば、元の絵で埋める。keep のときは、前景があった所（少し広め）にだけ、描き足した絵を使う
+  const b = imgs[0].data, r = Math.max(2, Math.round(Math.max(W, H) / 640));
+  let mix = null;
+  if (keep) { const bin = new Float32Array(n); for (let i = 0; i < n; i++) bin[i] = cover[i] > 5 ? 1 : 0; mix = spread(spread(bin, W, H, r * 2, false), W, H, r, true); }
+  for (let i = 0; i < n; i++) {
+    const a = b[i * 4 + 3] / 255, m = mix ? mix[i] : 1;
+    for (let c = 0; c < 3; c++) { const v = b[i * 4 + c] * a + orig[i * 4 + c] * (1 - a); b[i * 4 + c] = orig[i * 4 + c] * (1 - m) + v * m; }
+    b[i * 4 + 3] = 255;
+  }
+  if (L.mats) for (const m of L.mats) { m.map && m.map.dispose(); m.dispose(); }
+  L.mats = imgs.map((im, q) => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return new THREE.MeshBasicMaterial(q ? { map: tex, side: THREE.DoubleSide, transparent: true, alphaTest: .02 } : { map: tex, side: THREE.DoubleSide });
+  });
+}
+// レイヤーごとの奥行きを作る（いまの奥行きから）。背景は、前景があった所を、まわりの背景の奥行きで埋める。前景は、その物の奥行きを、物の外へ広げておく（ふちが引き伸ばされないように）
+function prepLayerDepths() {
+  const L = nbLayers; if (!L || !depth) return;
+  const { w, h, data } = depth, n = w * h;
+  if (w < 8 || h < 8) { L.deps = null; return; } // 奥行きが、まだない（推定の前）
+  const alphas = L.raw.map(cv => { const d = layerPixels(cv, w, h).data, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = d[i * 4 + 3]; return a; });
+  const e = Math.max(1, Math.round(w / 512)), cover = new Float32Array(n), deps = [];
+  for (let q = alphas.length - 1; q >= 1; q--) {
+    const a = alphas[q], inv = new Float32Array(n);
+    for (let i = 0; i < n; i++) inv[i] = a[i] > 127 && cover[i] <= 127 ? 0 : 1; // 使えない所＝1
+    const grown = spread(inv, w, h, e, false); // 使える所を、ふちから e 画素けずる（ふちは、後ろの奥行きが混じるので）
+    let valid = Uint8Array.from(grown, v => v ? 0 : 1);
+    if (!valid.some(v => v)) valid = Uint8Array.from(inv, v => v ? 0 : 1);
+    deps[q] = { depth: { w, h, data: fillDepth(data, valid, w, h) }, alpha: a };
+    for (let i = 0; i < n; i++) if (a[i] > cover[i]) cover[i] = a[i];
+  }
+  const fgHere = new Float32Array(n); for (let i = 0; i < n; i++) fgHere[i] = cover[i] > 12 ? 1 : 0;
+  const grown = spread(fgHere, w, h, e + 1, false);
+  deps[0] = { depth: { w, h, data: fillDepth(data, Uint8Array.from(grown, v => v ? 0 : 1), w, h) }, alpha: null };
+  L.deps = deps;
 }
 function nbNotReady() {
   if (!String(nb.key || '').trim()) return 'Gemini API キーを入れてください。';
@@ -867,38 +1057,64 @@ function syncNbUI() {
   $('nbPickRow').hidden = !nbStore;
   $('nbRun').textContent = nbStore ? 'Nano Banana 3 で作り直す' : 'Nano Banana 3 で奥行きを作る';
   if (!nbStore) $('depthPick').value = 'base';
+  $('nbLayerOnRow').hidden = $('nbLayerKeepRow').hidden = !nbLayers;
+  $('nbLayerRun').textContent = nbLayers ? 'Nano Banana 3 で描き足し直す' : 'Nano Banana 3 で隠れた所を描き足す';
 }
-async function nbRun() {
+// Nano Banana 3 に頼んで、待つ（中止・時間切れ・待っている間に絵が替わったとき、をまとめて扱う）
+//   t = { doing：待っている間の表示, stop：中止したときの表示, fail：できなかったときの表示のはじめ, keep：できなかったときの表示の終わり, timeout：秒 }
+async function nbJob(t, work, done) {
   if (!src || !depth) return;
   if (!$('busy').hidden) { status('いまの作業が終わってから、もう一度押してください。', true); return; }
   const why = nbNotReady();
   if (why) { openNbSettings(why); return; }
   stopAnim();
-  const seq = srcSeq, base = nbStore ? nbStore.base : depth, t0 = performance.now(), ctl = nbCtl = new AbortController();
+  const seq = srcSeq, t0 = performance.now(), ctl = nbCtl = new AbortController();
   let canceled = false, timedOut = false;
   const sec = () => Math.round((performance.now() - t0) / 1000);
   const cancel = () => { canceled = true; ctl.abort(); };
-  const tm = setTimeout(() => { timedOut = true; ctl.abort(); }, nb.timeout * 1000);
-  const tick = setInterval(() => { if (seq === srcSeq) busy(`Nano Banana 3 で奥行きを作っています…（${sec()} 秒）`, cancel); }, 1000);
-  busy('Nano Banana 3 で奥行きを作っています…', cancel); await paint();
+  const tm = setTimeout(() => { timedOut = true; ctl.abort(); }, t.timeout * 1000);
+  const tick = setInterval(() => { if (seq === srcSeq) busy(`${t.doing}（${sec()} 秒）`, cancel); }, 1000);
+  busy(t.doing, cancel); await paint();
   try {
-    const r = await nbFetchDepth(src.canvas, ctl.signal);
+    const r = await work(ctl.signal);
     if (seq !== srcSeq) return; // 待っている間に、絵が替わった
-    nbStore = { base, nb: r.depth, w: r.w, h: r.h, near: r.near, far: r.far, off: r.off };
-    syncNbUI(); $('depthPick').value = 'nb'; setDepth(r.depth);
-    const skew = Math.abs((r.w / r.h) / (src.w / src.h) - 1) > .03;
-    status(`Nano Banana 3 の奥行きに替えました（${sec()} 秒・${r.w}×${r.h}・手前 ${metresText(r.near)} 〜 奥 ${metresText(r.far)}）。「使う奥行き」で、もとの奥行きと見比べられます。` + (skew ? '返ってきた絵の縦横比が元の絵と違うので、位置がずれているかもしれません。' : ''), skew);
+    done(r, sec());
   } catch (err) {
     if (seq !== srcSeq) return;
-    if (canceled) status('Nano Banana 3 で奥行きを作るのを、中止しました。');
-    else status('Nano Banana 3 で奥行きを作れませんでした：' + (timedOut ? '時間切れ（設定の「待つ時間の上限」を延ばせます）' : nbErrText(err)) + '。いまの奥行きのまま使えます。', true);
+    if (canceled) status(t.stop);
+    else status(t.fail + (timedOut ? '時間切れ（設定の「待つ時間の上限」を延ばせます）' : nbErrText(err)) + t.keep, true);
   } finally {
     clearTimeout(tm); clearInterval(tick); if (nbCtl === ctl) nbCtl = null;
     if (seq === srcSeq) busy('');
   }
 }
+const skewed = r => Math.abs((r.w / r.h) / (src.w / src.h) - 1) > .03;
+function nbRun() {
+  const base = nbStore ? nbStore.base : depth;
+  return nbJob({ doing: 'Nano Banana 3 で奥行きを作っています…', stop: 'Nano Banana 3 で奥行きを作るのを、中止しました。', fail: 'Nano Banana 3 で奥行きを作れませんでした：', keep: '。いまの奥行きのまま使えます。', timeout: nb.timeout },
+    signal => nbFetchDepth(src.canvas, signal),
+    (r, sec) => {
+      nbStore = { base, nb: r.depth, w: r.w, h: r.h, near: r.near, far: r.far, off: r.off };
+      syncNbUI(); $('depthPick').value = 'nb'; setDepth(r.depth);
+      const skew = skewed(r);
+      status(`Nano Banana 3 の奥行きに替えました（${sec} 秒・${r.w}×${r.h}・手前 ${metresText(r.near)} 〜 奥 ${metresText(r.far)}）。「使う奥行き」で、もとの奥行きと見比べられます。` + (skew ? '返ってきた絵の縦横比が元の絵と違うので、位置がずれているかもしれません。' : ''), skew);
+    });
+}
+// 隠れた所の描き足し。時間がかかるので、待つ時間の上限は 2 倍（少なくとも 300 秒）にする
+function nbLayerRun() {
+  return nbJob({ doing: 'Nano Banana 3 で隠れた所を描き足しています…（数分かかることがあります）', stop: 'Nano Banana 3 で隠れた所を描き足すのを、中止しました。', fail: 'Nano Banana 3 で隠れた所を描き足せませんでした：', keep: '。いまの絵のまま使えます。', timeout: Math.max(300, nb.timeout * 2) },
+    signal => nbFetchLayers(src.canvas, signal),
+    (r, sec) => {
+      clearLayers();
+      nbLayers = { raw: r.raw, w: r.w, h: r.h };
+      prepLayerTextures(); prepLayerDepths();
+      $('nbLayerOn').checked = true; syncNbUI(); build();
+      const skew = skewed(r);
+      status(`隠れた所を描き足しました（${sec} 秒・レイヤー ${r.raw.length} 枚・${r.w}×${r.h}）。大きく回り込むと、物の後ろに、描き足した背景が見えます。` + (r.dropped ? `切り抜かれていないレイヤー ${r.dropped} 枚は、使っていません。` : '') + (skew ? '返ってきた絵の縦横比が元の絵と違うので、位置がずれているかもしれません。' : ''), skew);
+    });
+}
 function nbStatus(msg, err = false) { const m = $('nbMsg'); m.textContent = msg || ''; m.classList.toggle('err', !!err); }
-const NB_FIELDS = { nbKey: 'key', nbSize: 'size', nbThinking: 'thinking', nbGlass: 'glass', nbTimeout: 'timeout', nbPrompt: 'prompt', nbApi: 'api', nbModel: 'model', nbUrl: 'url' };
+const NB_FIELDS = { nbKey: 'key', nbSize: 'size', nbThinking: 'thinking', nbGlass: 'glass', nbTimeout: 'timeout', nbPrompt: 'prompt', nbLayerMode: 'layerMode', nbLayerThinking: 'layerThinking', nbLayerItems: 'layerItems', nbApi: 'api', nbModel: 'model', nbUrl: 'url' };
 function openNbSettings(msg) {
   for (const [id, k] of Object.entries(NB_FIELDS)) $(id).value = nb[k];
   $('nbConsent').checked = !!nb.consent;
@@ -915,10 +1131,15 @@ function readNbSettings() {
   if (!['minimal', 'medium', 'high'].includes(c.thinking)) c.thinking = 'medium';
   if (!NB_GLASS[c.glass]) c.glass = 'through';
   if (c.api !== 'generate') c.api = 'interactions';
+  if (!['two', 'three', 'multi'].includes(c.layerMode)) c.layerMode = 'three';
+  if (!['minimal', 'medium', 'high'].includes(c.layerThinking)) c.layerThinking = 'high';
   c.consent = $('nbConsent').checked;
   return c;
 }
 $('nbRun').addEventListener('click', nbRun);
+$('nbLayerRun').addEventListener('click', nbLayerRun);
+$('nbLayerOn').addEventListener('change', e => { build(); status(e.target.checked ? '描き足したレイヤーを使っています（物の後ろに、描き足した背景が見えます）。' : '描き足したレイヤーを使わずに、元の絵 1 枚で立体にしています。'); });
+$('nbLayerKeep').addEventListener('change', e => { if (!nbLayers) return; prepLayerTextures(); build(); status(e.target.checked ? '見えていた所は元の絵のまま、隠れていた所にだけ、描き足した絵を使っています。' : 'Nano Banana 3 が返したレイヤーの絵を、そのまま使っています。'); });
 $('nbSettingsBtn').addEventListener('click', () => openNbSettings());
 $('nbCancel').addEventListener('click', () => $('nbDlg').close());
 $('nbSave').addEventListener('click', () => { Object.assign(nb, readNbSettings()); saveNb(); $('nbDlg').close(); });
@@ -1527,12 +1748,14 @@ $('placeBack').addEventListener('click', async () => {
   const blob = await toBlob(out);
   const name = `layout-camera${prov.external ? '-ai' : ''}_${back.label}_${back.stamp}.png`;
   const file = new File([blob], name, { type: 'image/png' });
-  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / ') + (usedPrompt ? ` / AI への指示：${usedPrompt}` : '') + (!prov.external && nbStore && $('depthPick').value === 'nb' ? ' / 奥行き：Nano Banana 3' : ''));
+  await host.ClipJoiner.placeReference(file, $('backTrack').value, back.time, D, $('backHalf').checked, (prov.external ? `[${prov.name}] ` : '') + instruction().join(' / ') + (usedPrompt ? ` / AI への指示：${usedPrompt}` : '') + (!prov.external && nbStore && $('depthPick').value === 'nb' ? ' / 奥行き：Nano Banana 3' : '') + (!prov.external && nbLayers && $('nbLayerOn').checked ? ' / 隠れた所：Nano Banana 3 で描き足し' : ''));
   host.ClipJoiner.closeLayoutCamera();
 });
 $('lcClose').addEventListener('click', () => { if (host) host.ClipJoiner.closeLayoutCamera(); });
 window.LayoutCamera = { open: openFromHost, orbitInfo, qwPrompt, qwGraph, qwStyle, qwInput, qwGuess,
-  nb: { decode: nbDecode, metres: nbMetres, request: nbRequest, parse: nbParse, apiError: nbApiError, state: () => nbStore && { w: nbStore.w, h: nbStore.h, near: nbStore.near, far: nbStore.far, off: nbStore.off, pick: $('depthPick').value }, depth: () => depth } };
+  nb: { decode: nbDecode, metres: nbMetres, request: nbRequest, parse: nbParse, apiError: nbApiError, state: () => nbStore && { w: nbStore.w, h: nbStore.h, near: nbStore.near, far: nbStore.far, off: nbStore.off, pick: $('depthPick').value }, depth: () => depth, layerPrompt: nbLayerPrompt, ratio: nbRatio, fill: fillDepth,
+    layers: () => nbLayers && { n: nbLayers.raw.length, w: nbLayers.w, h: nbLayers.h, on: $('nbLayerOn').checked, keep: $('nbLayerKeep').checked, meshes: layerMeshes.length, single: !!(mesh && mesh.visible), tris: layerMeshes.map(m => m.geometry.index.count / 3) },
+    frame: (w = 480) => renderFrame(w) } };
 
 /* ---------- start ---------- */
 if (!host) {

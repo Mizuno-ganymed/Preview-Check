@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210u の画面で説明しています</span>
+    <span class="ver">版 1210v の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -842,6 +842,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <p><span class="ui">📷 レイアウトカメラで開く…</span> を押すと、いまのフレームを AI の奥行き推定で簡易的に立体にして、カメラの向き・位置・レンズを動かしながら見え方を確かめられます。「レンズ 28mm・右へ 13°・フカン 7°」のような指示文が出て、修正案をタイムラインに参考画として戻せます。完成の絵を作るものではなく、カメラの意図を伝えるための機能です。絵は外に送らず、ブラウザの中で処理します。</p>
       <p><b>修正案の作り方</b> で <span class="ui long">Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）</span> を選ぶと、手元のパソコンで動いている ComfyUI につないで、元の絵を、動かしたカメラの角度から AI に描き直させた絵を参考画にできます（回り込み・高さ・距離を、LoRA が受け付ける段階に丸めて伝えます）。ComfyUI（GPU のあるパソコン）とモデルの用意が要ります。準備の手順は、<a href="qwen-guide.html">Qwen-Image-Edit＋Multiple-Angles LoRA 導入ガイド</a>（図入り）にまとめています。できるのは静止画 1 枚で、AI が描き直すため、細部は元の絵と変わることがあります。</p>
       <p><b>Nano Banana 3 で奥行きを作る</b>（実験）：レイアウトカメラの「絵」の欄の <span class="ui long">Nano Banana 3 で奥行きを作る</span> を押すと、奥行きの推定だけを、Google の Nano Banana 3（Gemini API・有料）に任せられます。カメラは、これまでどおり数値のまま動かせます。できたあとは「使う奥行き」で、もとの奥行きと見比べられます。<b>押したときだけ、いまの絵を Google に送ります</b>（はじめに <span class="ui">設定…</span> で、API キーを入れ、絵を送ることを確認します）。作品の契約上、外部に出してよい絵だけに使ってください。</p>
+      <p><b>Nano Banana 3 で隠れた所を描き足す</b>（実験）：大きく回り込むと、手前の物の横に、何もない所（穴）が開きます。<span class="ui long">Nano Banana 3 で隠れた所を描き足す</span> を押すと、絵を背景と前景のレイヤーに分けてもらい、物の後ろに隠れていた背景を描き足してもらえます。回り込んだときに、物の後ろに、描き足した背景が見えるようになります。<span class="ui long">描き足したレイヤーを使う</span> を外すと、元の絵 1 枚の立体と見比べられます。元の絵で見えていた所は、元の絵のまま使います。こちらも、<b>押したときだけ、いまの絵を Google に送ります</b>。料金は、返ってくるレイヤーの枚数分かかります（はじめの設定の 3 枚で、約 0.10 ドル）。描き足した所は AI が描いた絵なので、カメラの意図を伝えるための参考画として使ってください。</p>
 
       <h3>字幕エディタ</h3>
       <p><span class="ui">💬 字幕エディタで開く…</span> を押すと、動画の音声から字幕を自動で作り（音声認識の AI をブラウザの中で動かします）、文字を直して、字幕入りの動画や SRT / WebVTT に書き出せます。<b>渡す動画</b> で、動画ファイルを選ぶ・選んでいるクリップ・コンポジション（いまの編集結果）から選びます。字幕入りの動画は、クリップとして戻せます。</p>
@@ -1033,7 +1034,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210u）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210v）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
