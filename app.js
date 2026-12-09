@@ -3320,8 +3320,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210v'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-09 17:47:59'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210w'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-09 19:47:24'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6573,13 +6573,17 @@
     if (blockedWhileRec()) return;
     if (state.exporting) { toast('書き出し中です。終わってから開いてください'); return; }
     stop();
-    let file = null, from = '';
-    if ($('#subWhat').value === 'file') {
+    let file = null, from = '', subs = [];
+    const asSubs = $('#subTexts').checked; // テキスト（文字のレイヤー）を、字幕として渡す
+    const what = $('#subWhat').value;
+    if (what === 'file') {
       file = await pickSubtitleSource(); // ※ ファイルを選ぶ画面は、押した直後にしか出せない。この前に await を入れないこと
       if (!file) return; // 選ばなかった
       from = `ファイル「${file.name}」`;
-    } else if ($('#subWhat').value === 'all') {
-      file = await renderProgramFile();
+      if (asSubs) subs = textsAsCues('file');
+    } else if (what === 'all') {
+      if (asSubs) subs = textsAsCues('all');
+      file = await renderProgramFile(subs.length > 0); // 字幕として渡すときは、動画には文字を入れない（二重にならないように）
       if (!file) return;
       from = '編集結果（コンポジション）';
     } else {
@@ -6588,10 +6592,12 @@
       if (c.seq) { showMessage('PNG 連番・静止画には音声がないため、字幕エディタでは開けません。「コンポジション（いまの編集結果）」を選ぶと、音声つきの編集結果ごと開けます。'); return; }
       file = c.file;
       from = `クリップ「${c.name}」`;
+      if (asSubs) subs = textsAsCues('clip', c);
     }
     const ov = $('#subOverlay');
     ov.hidden = false;
-    const send = () => { try { subFrame.contentWindow.SubtitleEditor.open({ file, from }); } catch (e) { console.error(e); } };
+    // texts：字幕として渡す文字。textsAuto：字幕がまだないとき、開いたらそのまま読み込む（選んだファイルは、いまの編集結果とは限らないので、ボタンで読み込んでもらう）
+    const send = () => { try { subFrame.contentWindow.SubtitleEditor.open({ file, from, texts: subs, textsAuto: what !== 'file' }); } catch (e) { console.error(e); } };
     if (!subFrame) {
       subFrame = el('iframe', { src: 'subtitle.html', title: '字幕エディタ', allow: 'clipboard-write' });
       ov.append(subFrame);
@@ -6601,6 +6607,35 @@
       }, { once: true });
     } else send();
     subFrame.focus();
+  }
+  // テキスト（文字のレイヤー）を、字幕エディタの字幕の形（{ start, end, text, pos }。秒）にする
+  //   how = 'all'：完成動画の時刻のまま（終わりは、完成動画の長さまで） / 'file'：完成動画の時刻のまま
+  //         'clip'：そのクリップの元の動画の時刻に直す（そのクリップを、ふつうに再生している区間に重なる分だけ。静止・逆再生の区間は除く）
+  //   位置は、画面の上半分にあれば「上」、それ以外は「下」（字幕エディタの位置は、この 2 つ）。大きさ・色・帯は、字幕エディタの見た目の設定になる
+  function textsAsCues(how, clip) {
+    buildPieces();
+    const half = 0.5 / settings.fps, out = [];
+    const list = texts.filter((x) => String(x.text || '').trim()).slice().sort((a, b) => a.t0 - b.t0);
+    const cue = (start, end, x) => ({ start, end, text: String(x.text).trim(), pos: x.y < 0.5 ? 'top' : '' });
+    if (how !== 'clip') {
+      const end = how === 'all' ? playEnd() : Infinity;
+      for (const x of list) { const b = Math.min(end, x.t0 + x.dur); if (b - x.t0 > half) out.push(cue(x.t0, b, x)); }
+      return out;
+    }
+    const ps = tracks.flatMap((tr) => tr.pieces).filter((p) => p.clip === clip && p.type === 'play' && !p.rev).sort((a, b) => a.outStart - b.outStart);
+    for (const x of list) {
+      const segs = [];
+      for (const p of ps) {
+        const a = Math.max(x.t0, p.outStart), b = Math.min(x.t0 + x.dur, p.outStart + p.outDur);
+        if (b - a <= half) continue;
+        const s0 = p.srcStart + (a - p.outStart) * p.speed, s1 = Math.min(p.srcEnd, p.srcStart + (b - p.outStart) * p.speed);
+        const last = segs[segs.length - 1];
+        if (last && Math.abs(last.end - s0) < 3 * half) last.end = s1; // つながっている区間（速さの切り替わりなど）は、1 つの字幕にする
+        else if (s1 - s0 > 1e-3) segs.push(cue(s0, s1, x));
+      }
+      out.push(...segs);
+    }
+    return out.sort((a, b) => a.start - b.start || a.end - b.end);
   }
   // 字幕をつける動画ファイルを選んでもらう（ふつうは checkEditor で書き出した動画）。選ばなかったときは null
   //   Chrome / Edge：ファイルを開く画面（書き出しの保存先と同じ id なので、最後に書き出したフォルダから始まる）
@@ -6688,7 +6723,7 @@
   $('#exportDoneShow').addEventListener('click', () => showResultPanel($('#exportResultBox').hidden));
   $('#exportDoneClose').addEventListener('click', clearExportResult);
   // いまの編集結果を、保存せずに 1 本の動画ファイルにする（進み具合は、録画・レンダリングと同じ場所に出す）
-  async function renderProgramFile() {
+  async function renderProgramFile(noTexts = false) {
     buildPieces();
     if (!anyPieces()) { toast('クリップがありません'); return null; }
     if (!window.ClipJoinerOffline || !window.ClipJoinerOffline.supported()) { showMessage('このブラウザでは編集結果を書き出せないため、字幕エディタに渡せません。クリップを選んで開いてください。'); return null; }
@@ -6705,7 +6740,7 @@
     $('#exportStatus').textContent = '字幕エディタに渡すため、編集結果を書き出しています…';
     renderVeil(true, 0, '字幕エディタに渡すため、編集結果を書き出しています…');
     try {
-      const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
+      const res = await window.ClipJoinerOffline.render(programJob(W, H, { noTexts }), ({ ratio, text }) => {
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = '字幕エディタに渡す動画を作っています… ' + text;
         renderVeil(true, ratio, '字幕エディタに渡す動画を作っています… ' + text);
@@ -6733,7 +6768,7 @@
   }
 
   // 書き出しのジョブ（いまの編集結果そのもの）。字幕エディタに「全体」を渡すときにも使う
-  function programJob(W, H) {
+  function programJob(W, H, opt = {}) {
     const vis = stackOrder.map(trackById).filter((tr) => tr.visible && tr.pieces.length);
     return {
       // 映像：表示しているトラックを下から順に重ねる。音声：表示していて音声off でないトラックを混ぜる
@@ -6751,7 +6786,7 @@
       badgeText: badgeTextForPiece,
       frameText: (p, t) => frameLabel(p.clip, srcTimeInPiece(p, t)),
       tfAt: tfForDraw,
-      drawOver: textsInOutput() ? (g, t, w, h) => drawTexts(g, w, h, t) : undefined, // テキスト：いちばん上に重ねる
+      drawOver: textsInOutput() && !opt.noTexts ? (g, t, w, h) => drawTexts(g, w, h, t) : undefined, // テキスト：いちばん上に重ねる（字幕エディタに字幕として渡すときは、入れない）
     };
   }
 
@@ -9042,7 +9077,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

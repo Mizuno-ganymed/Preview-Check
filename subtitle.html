@@ -244,6 +244,7 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
       <div class="btns">
         <label class="btn" title="SRT / WebVTT ファイルを読み込みます">📄 SRT・VTT を読み込む<input type="file" id="importInput" accept=".srt,.vtt,text/vtt,text/plain"></label>
         <button class="btn" id="manualBtn" title="字幕なしで始め、再生しながら手で入れていきます" disabled>✍ 手で入れる</button>
+        <button class="btn full" id="hostTextsBtn" title="MotionCheck Video の「テキスト」で置いた文字を、字幕として読み込みます（文字・出す時間・上下の位置）" hidden>🔤 MotionCheck Video のテキストを読み込む</button>
       </div>
       <p class="note">字幕はこのブラウザに自動で保存され、同じ動画を開き直すと戻ります。</p>
     </div>
@@ -486,6 +487,7 @@ const video = $('video');
 const S = {
   file: null, name: '', url: '', duration: 0, fps: 30, fpsDetected: 0,
   cues: [], selId: 0, nextId: 1,
+  hostTexts: [], // MotionCheck Video の「テキスト」で置いた文字（字幕の形。開くときに渡される）
   audio16: null, peaks: null, // 16kHz モノラル（音声認識用）と、波形（1 秒 100 点）
   timeMode: 'sec',
   view: { start: 0, pps: 60 }, // タイムラインの左端（秒）と、1 秒の幅（px）
@@ -2907,6 +2909,29 @@ for (const id of ['fileInput', 'fileInput2']) $(id).addEventListener('change', (
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; $('drop').hidden = false; e.preventDefault(); } });
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop').hidden = true; } });
+// MotionCheck Video の「テキスト」で置いた文字を、字幕にする。auto：開いたときに、そのまま読み込む（字幕がまだないときだけ呼ぶ）
+function syncHostTexts() {
+  const n = S.hostTexts.length;
+  $('hostTextsBtn').hidden = !n;
+  $('hostTextsBtn').textContent = `🔤 MotionCheck Video のテキストを読み込む（${n} 件）`;
+}
+function loadHostTexts(auto) {
+  if (!S.file) { toast('先に動画を開いてください'); return; }
+  if (S.busy) { toast('処理中です'); return; }
+  const end = S.duration > 0 ? S.duration : Infinity;
+  const list = S.hostTexts.filter((c) => c.start < end - 0.02).map((c) => ({ ...c, end: Math.max(c.start + 0.04, Math.min(c.end, end)) }));
+  if (!list.length) { if (!auto) toast('この動画の時間の中に、読み込めるテキストがありません'); return; }
+  if (!auto && S.cues.length && !confirm(`いまの字幕 ${S.cues.length} 件を、MotionCheck Video のテキスト ${list.length} 件で置き換えます。よろしいですか？`)) return;
+  commit();
+  S.cues = list.map((c) => newCue(c.start, c.end, c.text, { pos: c.pos }));
+  S.selId = 0;
+  changed(true);
+  setTab('edit');
+  const cut = S.hostTexts.length - list.length;
+  toast(`MotionCheck Video のテキスト ${list.length} 件を、字幕として読み込みました` + (cut ? `（動画の終わりより後の ${cut} 件は、入れていません）` : ''));
+}
+$('hostTextsBtn').addEventListener('click', () => loadHostTexts(false));
+
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
@@ -2962,11 +2987,22 @@ drawTl();
 
 // checkEditor（親の画面）から呼ばれる入口
 window.SubtitleEditor = {
-  // { file, from（どこから来たか。表示用） }
+  // { file, from（どこから来たか。表示用）, texts（字幕として渡された文字。{ start, end, text, pos }）, textsAuto（字幕がまだなければ、開いたらそのまま読み込む） }
   open(opts) {
     if (S.busy) { toast('処理中です'); return; }
-    if (opts && opts.file && opts.file !== S.file) openFile(opts.file, opts.from || '');
+    if (!opts) return;
+    S.hostTexts = (Array.isArray(opts.texts) ? opts.texts : [])
+      .map((c) => ({ start: +c.start, end: +c.end, text: String(c.text || '').trim(), pos: c.pos === 'top' ? 'top' : '' }))
+      .filter((c) => c.text && isFinite(c.start) && isFinite(c.end) && c.start >= 0 && c.end > c.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    syncHostTexts();
+    if (opts.file && opts.file !== S.file) {
+      const file = opts.file;
+      openFile(file, opts.from || '').then(() => { if (opts.textsAuto && S.file === file && !S.cues.length) loadHostTexts(true); }).catch((e) => console.error(e));
+    }
   },
+  get hostTexts() { return S.hostTexts; },
+  get cues() { return S.cues.map(({ start, end, text, pos }) => ({ start, end, text, pos })); },
   get busy() { return S.busy; },
   stop() { video.pause(); },
 };
