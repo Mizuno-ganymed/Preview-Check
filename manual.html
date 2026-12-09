@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210v の画面で説明しています</span>
+    <span class="ver">版 1210x の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -434,7 +434,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>比べたい絵のところで <span class="ui">記憶</span>（<kbd>s</kbd>）を押します。いま動画ビューに出ている絵を 1 枚覚えます。</li>
     <li>別のフレームへ移動して、<span class="ui">表示</span>（<kbd>d</kbd>）を押している間だけ、覚えた絵が出ます。離すと元の絵に戻るので、押す・離すで見比べられます。</li>
   </ol>
-  <p>短く押すと出したままになり、もう一度押すと戻ります。覚えられるのは 1 枚で、ページを閉じると消えます。</p>
+  <p>短く押すと出したままになり、もう一度押すと戻ります。覚えられるのは 1 枚で、ページを閉じると消えます。ファイルに残すときは、「実験機能」タブの <span class="ui long">記憶した絵を PNG で保存</span> を使います。</p>
 </section>
 
 <!-- ============================================================ -->
@@ -834,6 +834,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <p>直したいフレームを絵として取り出し、ほかのツールで直した絵を、同じ位置に戻して見比べるための機能です。</p>
       <ul>
         <li><span class="ui">いまのフレームを PNG で保存</span>：いまのフレームを、出力の大きさの PNG で保存します。<b>保存する絵</b> で、コンポジション（重ねた結果）、タイムライン A / B / C だけ（透明を残す）、画面のまま（倍率表示・小窓・鉛筆も入れる）を選べます。</li>
+        <li><span class="ui">記憶した絵を PNG で保存</span>：<span class="ui">記憶</span>（<kbd>s</kbd>）で覚えた絵を、そのまま PNG で保存します。まだ記憶していないときは押せません。</li>
+        <li><span class="ui">保存したフォルダを開く…</span>：絵を最後に保存したフォルダを表示します。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）。保存先を選べないブラウザでは、このボタンは出ません。</li>
         <li><span class="ui">参考画をいまの位置に置く…</span>：PNG・JPEG・WebP の絵を、選んだタイムライン（最初は C）のいまの位置に、静止画として置きます。長さは、いま映っているカットの終わりまでが初期値です。「不透明度 50% にして重ねる」にチェックを入れておくと、元の絵と半透明で見比べられます。</li>
       </ul>
       <p>使い方の例：直したいフレームを保存 → ほかのツールで修正 → 参考画として戻す → 元の絵と重ねて確かめ、鉛筆で指示を書いて、チェック動画の録画。</p>
@@ -846,6 +848,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
       <h3>字幕エディタ</h3>
       <p><span class="ui">💬 字幕エディタで開く…</span> を押すと、動画の音声から字幕を自動で作り（音声認識の AI をブラウザの中で動かします）、文字を直して、字幕入りの動画や SRT / WebVTT に書き出せます。<b>渡す動画</b> で、動画ファイルを選ぶ・選んでいるクリップ・コンポジション（いまの編集結果）から選びます。字幕入りの動画は、クリップとして戻せます。</p>
+      <p><b>置いた文字を、字幕にする</b>：<span class="ui long">テキスト（置いた文字）を、字幕として渡す</span> にチェックがあると（はじめはオン）、「テキスト」で置いた文字が、字幕エディタの字幕になります（文字・出す時間・上下の位置）。「コンポジション」「選んでいるクリップ」では、開くとそのまま字幕に入ります。「コンポジション」のときは、渡す動画には文字を入れません（字幕と二重にならないように）。「動画ファイルを選ぶ」のときは、字幕エディタの「1 作成」の <span class="ui long">MotionCheck Video のテキストを読み込む</span> で入れます。文字の大きさ・色は渡らず、字幕エディタの「3 見た目」の設定になります。</p>
     </div>
   </div>
   <p class="note">レイアウトカメラと字幕エディタは、公開サイトで開いたときに使えます。初回は、AI のモデルを読み込むのに時間がかかります（字幕エディタの音声認識は、インターネット接続が必要です）。</p>
@@ -1034,7 +1037,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210v）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210x）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
