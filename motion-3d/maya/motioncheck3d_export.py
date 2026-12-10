@@ -5,16 +5,22 @@
 # 実行すると、次のことを順に行います。
 #
 #   1. シーンを保存する（変更があるときだけ。名前の無いシーンは保存先を聞く）
-#   2. スキンの付いたキャラクターを全部探す（スケルトンの一番上のジョイントごとに 1 体）
-#   3. キャラクターごとに、ベイクした骨のアニメーションを FBX に書き出す
-#        <シーン名>_<キャラ名>_anim.fbx    … ジョイントだけ。再生範囲を 1 フレームごとにベイク
-#   4. カメラを FBX に書き出す（シーンに置いたカメラ全部を 1 つのファイルに。動きはベイク）
-#        <シーン名>_camera.fbx
-#   5. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
-#        <シーン名>_<キャラ名>_model.fbx   … メッシュ + スケルトン。アニメーションなし
-#   6. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
+#   2. スキンの付いたキャラクター・カメラ・それ以外のメッシュ（背景や小物）を探す
+#   3. 書き出し先のフォルダとファイル名を聞く（保存ダイアログ）
+#        ここで付けた名前が、下の <名前> になる（初めはシーン名が入っている）
+#   4. キャラクターごとに、ベイクした骨のアニメーションを FBX に書き出す
+#        <名前>_<キャラ名>_anim.fbx    … ジョイントだけ。再生範囲を 1 フレームごとにベイク
+#   5. カメラを FBX に書き出す（シーンに置いたカメラ全部を 1 つのファイルに。動きはベイク）
+#        <名前>_camera.fbx
+#   6. キャラクターとカメラ以外のメッシュ（背景や小物）を FBX に書き出す
+#        <名前>_bg.fbx                 … 全部を 1 つのファイルに。動くものはベイク
+#   7. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
+#        <名前>_<キャラ名>_model.fbx   … メッシュ + スケルトン。アニメーションなし
+#   8. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
 #
-# 書き出し先は、シーンと同じフォルダの中の「motioncheck_fbx」フォルダです。
+# ダイアログを出さずに書き出したいときは、run(r'D:/out/shot01.fbx') のように
+# 書き出し先を渡します（バッチモードでは、シーンと同じフォルダの中の
+# 「motioncheck_fbx」フォルダに、シーン名で書き出します）。
 #
 # 使い方（どれでも）
 #   ・このファイルを Maya のビューにドラッグ＆ドロップする
@@ -38,18 +44,22 @@ import maya.cmds as cmds
 import maya.mel as mel
 
 # ---------------------------------------------------------------- 設定
-# 書き出し先のフォルダ名（シーンと同じフォルダの中に作る）
+# ダイアログを出せないとき（バッチモード）の書き出し先のフォルダ名（シーンと同じフォルダの中に作る）
 OUTPUT_DIR_NAME = 'motioncheck_fbx'
 # True: いま見えているメッシュだけをモデルに入れる（隠してある LOD や仮メッシュを除く）
 VISIBLE_MESH_ONLY = True
 # True: カメラも書き出す（persp などの標準カメラは、キーが打ってあるときだけ）
 EXPORT_CAMERAS = True
+# True: キャラクターとカメラ以外のメッシュ（背景や小物）も書き出す
+EXPORT_BG = True
 # True: テクスチャを FBX に埋め込む（MotionCheck 3D でそのまま表示される）
 EMBED_TEXTURES = True
 # FBX のバージョン（three.js の FBXLoader が確実に読める 7.5 系）
 FBX_VERSION = 'FBX201800'
 
 TITLE = u'MotionCheck 3D 書き出し'
+# 前回の書き出し先を覚えておく名前（Maya のプリファレンスに入る）
+_LAST_DIR_VAR = 'motioncheck3d_export_dir'
 
 # ジョイントの姿勢を決めるアトリビュート（T スタンスにするとき、ここへの接続を一時的に外す）
 _POSE_ATTRS = ('translate', 'rotate', 'scale', 'jointOrient', 'rotateAxis')
@@ -249,6 +259,89 @@ def find_cameras():
     return cameras, skipped_ortho
 
 
+def find_background(chars):
+    u"""キャラクターにもカメラにも入らないメッシュ（背景や小物）。(一覧, 隠れていて除いた数)
+
+    スキンでキャラクターに付いているメッシュと、キャラクターの骨の下にあるメッシュ
+    （モデルの方に入る）は除く。それ以外は、骨にコンストレイントで付けた小物も含めて全部。
+    """
+    char_shapes = set()
+    roots = []
+    for char in chars:
+        char_shapes.update(char['shapes'])
+        roots.append(char['root'] + '|')
+
+    meshes = []
+    hidden = 0
+    for shape in cmds.ls(type='mesh', long=True, noIntermediate=True) or []:
+        if shape in char_shapes or any(shape.startswith(root) for root in roots):
+            continue
+        transform = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
+        if transform in meshes:
+            continue
+        if VISIBLE_MESH_ONLY and not _is_visible(shape):
+            hidden += 1
+            continue
+        meshes.append(transform)
+    return meshes, hidden
+
+
+# ====================================================================
+# 3. 書き出し先とファイル名
+# ====================================================================
+def _strip_kind(name, chars):
+    u"""前に書き出したファイルを選んだとき用に、名前の後ろの _camera などを外す"""
+    lower = name.lower()
+    tails = ['_camera', '_bg']
+    for char in chars:
+        tails.append('_{0}_model'.format(char['name']).lower())
+        tails.append('_{0}_anim'.format(char['name']).lower())
+    for tail in sorted(tails, key=len, reverse=True):
+        if lower.endswith(tail) and len(name) > len(tail):
+            return name[:-len(tail)]
+    return name
+
+
+def _split_output(path, chars, default_name):
+    u"""選ばれたパスを (フォルダ, ファイル名の頭) に分ける"""
+    path = os.path.normpath(path)
+    if os.path.isdir(path):
+        return path, default_name
+    out_dir, base = os.path.split(path)
+    if base.lower().endswith('.fbx'):
+        base = base[:-4]
+    base = re.sub(r'[\\/:*?"<>|]+', '_', _strip_kind(base, chars)).strip(' ._')
+    return out_dir, base or default_name
+
+
+def _ask_output(scene_path, chars, default_name):
+    u"""書き出し先のフォルダとファイル名を聞く。取り消されたら None"""
+    scene_dir = os.path.dirname(scene_path)
+    start_dir = ''
+    if cmds.optionVar(exists=_LAST_DIR_VAR):
+        start_dir = cmds.optionVar(q=_LAST_DIR_VAR) or ''
+    if not start_dir or not os.path.isdir(start_dir):
+        start_dir = os.path.join(scene_dir, OUTPUT_DIR_NAME)
+        if not os.path.isdir(start_dir):
+            start_dir = scene_dir
+
+    picked = cmds.fileDialog2(
+        fileMode=0, dialogStyle=2,
+        caption=u'書き出し先とファイル名（この名前の後ろに _model / _anim / _camera / _bg が付きます）',
+        okCaption=u'書き出す',
+        fileFilter='FBX (*.fbx)',
+        # フォルダにファイル名まで付けて渡すと、その名前が入った状態で開く
+        startingDirectory=os.path.join(start_dir, default_name + '.fbx').replace('\\', '/'))
+    if not picked:
+        return None
+    out_dir, base = _split_output(picked[0], chars, default_name)
+    try:
+        cmds.optionVar(stringValue=(_LAST_DIR_VAR, out_dir.replace('\\', '/')))
+    except RuntimeError:
+        pass
+    return out_dir, base
+
+
 # ====================================================================
 # FBX の設定と書き出し
 # ====================================================================
@@ -266,7 +359,8 @@ def _fbx_bool(value):
     return 'true' if value else 'false'
 
 
-def _apply_fbx_settings(animation, start, end, warnings, cameras=False):
+def _apply_fbx_settings(animation, start, end, warnings, cameras=False, scenery=False):
+    u"""animation: 骨やカメラの動きを焼いて出す。scenery: 背景・小物（メッシュ + 動き）"""
     _fbx('FBXResetExport', warnings)
     common = [
         'FBXExportInAscii -v false',
@@ -288,17 +382,18 @@ def _apply_fbx_settings(animation, start, end, warnings, cameras=False):
     if animation:
         specific = [
             'FBXProperty Export|IncludeGrp|Animation -v true',
-            'FBXExportSkins -v false',
-            'FBXExportShapes -v false',
-            'FBXExportEmbeddedTextures -v false',
+            'FBXExportSkins -v {0}'.format(_fbx_bool(scenery)),
+            'FBXExportShapes -v {0}'.format(_fbx_bool(scenery)),
+            'FBXExportEmbeddedTextures -v {0}'.format(_fbx_bool(scenery and EMBED_TEXTURES)),
             # コントロールリグやコンストレイントで動いている骨を、骨そのもののキーに焼く
             'FBXExportBakeComplexAnimation -v true',
             'FBXExportBakeComplexStart -v {0}'.format(start),
             'FBXExportBakeComplexEnd -v {0}'.format(end),
             'FBXExportBakeComplexStep -v 1',
             'FBXExportBakeResampleAnimation -v true',
-            # 動かない骨のキーも残す（全部の骨にトラックがある方が、モデルへ当てたとき確実）
-            'FBXExportApplyConstantKeyReducer -v false',
+            # 動かない骨のキーも残す（全部の骨にトラックがある方が、モデルへ当てたとき確実）。
+            # 背景は動かないものが大半なので、動かないもののキーは落としてファイルを小さくする
+            'FBXExportApplyConstantKeyReducer -v {0}'.format(_fbx_bool(scenery)),
         ]
     else:
         specific = [
@@ -583,7 +678,12 @@ def _scene_fps():
         return 30.0
 
 
-def _export_all():
+def _default_output(scene_path):
+    return (os.path.join(os.path.dirname(scene_path), OUTPUT_DIR_NAME),
+            _safe_name(os.path.splitext(os.path.basename(scene_path))[0]))
+
+
+def _export_all(output=None):
     saved = _save_scene()
     if saved is None:
         return None
@@ -596,14 +696,48 @@ def _export_all():
             raise ExportError(u'FBX プラグイン（fbxmaya）を読み込めませんでした。')
 
     chars = find_characters()
-    if not chars:
-        raise ExportError(u'スキンの付いたキャラクターが見つかりませんでした。\n'
-                          u'（メッシュがジョイントにバインドされている必要があります）')
+    cameras, skipped_ortho = find_cameras() if EXPORT_CAMERAS else ([], 0)
+    scenery, hidden_scenery = find_background(chars) if EXPORT_BG else ([], 0)
+    if not chars and not cameras and not scenery:
+        raise ExportError(u'書き出すものが見つかりませんでした。\n'
+                          u'（スキンの付いたキャラクター・カメラ・表示されているメッシュのどれもありません）')
 
-    scene_name = _safe_name(os.path.splitext(os.path.basename(scene_path))[0])
-    out_dir = os.path.join(os.path.dirname(scene_path), OUTPUT_DIR_NAME)
+    # --- 書き出し先とファイル名 ---
+    default_dir, default_name = _default_output(scene_path)
+    if output:
+        out_dir, scene_name = _split_output(output, chars, default_name)
+    elif _is_batch():
+        out_dir, scene_name = default_dir, default_name
+    else:
+        asked = _ask_output(scene_path, chars, default_name)
+        if asked is None:
+            return None
+        out_dir, scene_name = asked
+
+    # 保存ダイアログが上書きを聞くのは、入力した名前そのもののファイルだけ。
+    # 実際に作るのは後ろに _model などを付けたファイルなので、ここで確かめる
+    planned = []
+    for char in chars:
+        planned.append('{0}_{1}_anim.fbx'.format(scene_name, char['name']))
+        planned.append('{0}_{1}_model.fbx'.format(scene_name, char['name']))
+    if cameras:
+        planned.append('{0}_camera.fbx'.format(scene_name))
+    if scenery:
+        planned.append('{0}_bg.fbx'.format(scene_name))
+    existing = [n for n in planned if os.path.exists(os.path.join(out_dir, n))]
+    if existing and not output and not _is_batch():
+        overwrite = u'上書きする'
+        shown = existing[:8] + ([u'… ほか {0} 個'.format(len(existing) - 8)] if len(existing) > 8 else [])
+        answer = _dialog(u'同じ名前のファイルが {0} 個あります。上書きしますか？\n\n{1}\n\nフォルダ: {2}'.format(
+            len(existing), u'\n'.join(u'  ' + n for n in shown), out_dir), [overwrite, u'やめる'])
+        if answer != overwrite:
+            return None
+
     if not os.path.isdir(out_dir):
-        os.makedirs(out_dir)
+        try:
+            os.makedirs(out_dir)
+        except OSError as err:
+            raise ExportError(u'書き出し先のフォルダを作れませんでした。\n{0}\n{1}'.format(out_dir, err))
 
     start = int(round(cmds.playbackOptions(q=True, minTime=True)))
     end = int(round(cmds.playbackOptions(q=True, maxTime=True)))
@@ -612,7 +746,7 @@ def _export_all():
     result = {
         'scene': scene_path, 'saved': did_save, 'dir': out_dir, 'chars': chars,
         'start': start, 'end': end, 'fps': fps,
-        'files': [], 'errors': [], 'warnings': [], 'notes': [], 'cameras': [],
+        'files': [], 'errors': [], 'warnings': [], 'notes': [], 'cameras': [], 'bg': 0,
     }
 
     selection = cmds.ls(selection=True, long=True) or []
@@ -634,22 +768,34 @@ def _export_all():
                 result['errors'].append(u'{0} のアニメーション: {1}'.format(char['name'], str(err).strip()))
 
         # --- カメラ（キャラクターに付けてあるカメラもあるので、リグを外す前に焼く） ---
-        if EXPORT_CAMERAS:
-            cameras, skipped_ortho = find_cameras()
-            if skipped_ortho:
-                result['notes'].append(u'正投影のカメラ {0} 台は書き出していません。'.format(skipped_ortho))
-            if cameras:
-                _apply_fbx_settings(True, start, end, result['warnings'], cameras=True)
-                path = os.path.join(out_dir, '{0}_camera.fbx'.format(scene_name))
-                try:
-                    size = _export_selection(cameras, path)
-                    result['files'].append((path, size))
-                    result['cameras'] = [_short(c) for c in cameras]
-                except (RuntimeError, ExportError) as err:
-                    result['errors'].append(u'カメラ: {0}'.format(str(err).strip()))
+        if skipped_ortho:
+            result['notes'].append(u'正投影のカメラ {0} 台は書き出していません。'.format(skipped_ortho))
+        if cameras:
+            _apply_fbx_settings(True, start, end, result['warnings'], cameras=True)
+            path = os.path.join(out_dir, '{0}_camera.fbx'.format(scene_name))
+            try:
+                size = _export_selection(cameras, path)
+                result['files'].append((path, size))
+                result['cameras'] = [_short(c) for c in cameras]
+            except (RuntimeError, ExportError) as err:
+                result['errors'].append(u'カメラ: {0}'.format(str(err).strip()))
+
+        # --- 背景・小物（骨にコンストレイントで付けた小物もあるので、リグを外す前に焼く） ---
+        if hidden_scenery:
+            result['notes'].append(
+                u'背景・小物: 隠れているメッシュ {0} 個は入れていません。'.format(hidden_scenery))
+        if scenery:
+            _apply_fbx_settings(True, start, end, result['warnings'], scenery=True)
+            path = os.path.join(out_dir, '{0}_bg.fbx'.format(scene_name))
+            try:
+                size = _export_selection(scenery, path)
+                result['files'].append((path, size))
+                result['bg'] = len(scenery)
+            except (RuntimeError, ExportError) as err:
+                result['errors'].append(u'背景・小物: {0}'.format(str(err).strip()))
 
         # --- モデル（T スタンス） ---
-        clean = _export_models(chars, out_dir, scene_name, result)
+        clean = _export_models(chars, out_dir, scene_name, result) if chars else True
     finally:
         if pushed:
             _fbx('FBXPopSettings')
@@ -680,6 +826,10 @@ def _report(result):
         lines.append(u'カメラ {0} 台: {1}'.format(len(result['cameras']), u', '.join(result['cameras'])))
     elif EXPORT_CAMERAS:
         lines.append(u'カメラ: なし（persp などの標準カメラは、キーが打ってあるときだけ書き出します）')
+    if result['bg']:
+        lines.append(u'背景・小物: メッシュ {0} 個'.format(result['bg']))
+    elif EXPORT_BG:
+        lines.append(u'背景・小物: なし（キャラクター以外に、表示されているメッシュがありません）')
     lines.append(u'シーン: {0}'.format(u'保存しました' if result['saved'] else u'変更が無いので、保存し直していません'))
     lines.append(u'')
     lines.append(u'フォルダ: {0}'.format(result['dir']))
@@ -699,10 +849,14 @@ def _report(result):
     return u'\n'.join(lines)
 
 
-def run():
-    u"""書き出しを実行する。結果（辞書）を返す。失敗・取り消しのときは None"""
+def run(output=None):
+    u"""書き出しを実行する。結果（辞書）を返す。失敗・取り消しのときは None
+
+    output: 書き出し先（例 r'D:/out/shot01.fbx'）。渡すとダイアログを出さず、
+            D:/out に shot01_camera.fbx などを作る。省くと保存ダイアログで聞く。
+    """
     try:
-        result = _export_all()
+        result = _export_all(output)
     except ExportError as err:
         _dialog(u'{0}'.format(err))
         return None
