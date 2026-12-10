@@ -286,7 +286,13 @@
               </div></div>
             <div class="trow"><span class="lbl">開始</span><input type="number" class="text-num" id="textStart" min="1" step="1" aria-label="出し始めるフレーム" title="出し始めるフレーム（コンポジションのフレーム番号）"><span class="unit">フレーム目</span><button class="btn small" id="textFromHere" title="いまの位置（白い線）から出し始めます（終わりは変えません）">ここから</button></div>
             <div class="trow"><span class="lbl">長さ</span><input type="number" class="text-num" id="textLen" min="1" step="1" aria-label="出しておくフレーム数" title="出しておく長さ（フレーム数）"><span class="unit">フレーム</span><button class="btn small" id="textToHere" title="いまの位置（白い線）のフレームまで出します">ここまで</button></div>
+            <div class="trow" id="textSayRow" hidden><span class="lbl">声</span><span class="say-info" title="字幕エディタで作った、読み上げの声です。この文字の出始めから鳴ります">♪ <span id="textSayInfo"></span></span><button class="btn small" id="textSayPlay" title="この文字の、読み上げの声を聞きます（もう一度押すと止まります）">▶ 聞く</button><button class="btn small" id="textSayDel" title="この文字から、読み上げの声を外します（文字は残ります）">声を外す</button></div>
             <div class="trow"><span class="lbl">操作</span><button class="btn small" id="textDup" title="同じ文字を、もう 1 つ置きます">複製</button><button class="btn small" id="textDel" title="この文字を削除します（Delete）">削除</button></div>
+          </div>
+          <div class="say-opts" id="sayOpts" hidden>
+            <div class="trow"><label class="chk" title="字幕エディタから送った、読み上げの声を鳴らします。off の間は、録画・書き出しにも入りません（タイムラインの ♪ でも切り替えられます）"><input type="checkbox" id="sayOn"> ♪ 読み上げの声</label><span class="unit" id="sayCountNote"></span></div>
+            <div class="trow"><span class="lbl">声の大きさ</span><input type="range" id="sayGain" min="0" max="200" step="5" aria-label="読み上げの声の大きさ"><output id="sayGainOut"></output></div>
+            <div class="trow"><span class="lbl">元の音</span><input type="range" id="sayDuck" min="0" max="100" step="5" aria-label="読み上げ中の、元動画の音の大きさ" title="読み上げの声が鳴っている間の、元動画の音の大きさ（100% で変えない）"><output id="sayDuckOut"></output></div>
           </div>
         </div>
         <p class="note">文字は、いちばん上のレイヤーに載ります。「チェック動画の録画」「通常レンダリング」の動画にも入ります。時間は、タイムラインのいちばん上の段（Ｔ）で、ドラッグして変えられます。</p>
@@ -382,9 +388,10 @@
           </select>
         </div>
         <label class="chk" title="「テキスト」で置いた文字を、字幕エディタの字幕として渡します（文字・出す時間・上下の位置）。「コンポジション」を渡すときは、動画には文字を入れません（字幕と二重にならないように）"><input type="checkbox" id="subTexts" checked> テキスト（置いた文字）を、字幕として渡す</label>
-        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます（「動画ファイルを選ぶ」のときは、先にファイルを選びます）。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます">💬 字幕エディタで開く…</button>
+        <label class="chk" title="チェックを入れると、字幕エディタを開く前に、いまのプロジェクトを保存します（はじめての保存では、保存先を選びます）。保存をやめたときは、字幕エディタも開きません"><input type="checkbox" id="subSaveFirst"> 先に、プロジェクトを保存してから開く</label>
+        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます（「動画ファイルを選ぶ」のときは、先にファイルを選びます）。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます。字幕と読み上げの声を、テキストとして戻すこともできます">💬 字幕エディタで開く…</button>
         <p class="note" id="subtitleNote" hidden>字幕エディタは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。</p>
-        <p class="note">「動画ファイルを選ぶ」では、ボタンを押すとファイルを選ぶ画面が出ます（Chrome / Edge では、書き出した動画を保存したフォルダから始まります）。選んだ動画を字幕エディタで開きます。「選んでいるクリップ」「コンポジション（いまの編集結果）」は、ファイルを選ばずにそのまま渡します（「コンポジション」は、いったん書き出してから渡します。ファイルには保存しません）。「テキスト（置いた文字）を、字幕として渡す」にチェックがあると、「テキスト」で置いた文字が字幕になります（「コンポジション」「選んでいるクリップ」では、開くとそのまま字幕に入ります。「動画ファイルを選ぶ」では、字幕エディタの「MotionCheck Video のテキストを読み込む」で入れます）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
+        <p class="note">「動画ファイルを選ぶ」では、ボタンを押すとファイルを選ぶ画面が出ます（Chrome / Edge では、書き出した動画を保存したフォルダから始まります）。選んだ動画を字幕エディタで開きます。「選んでいるクリップ」「コンポジション（いまの編集結果）」は、ファイルを選ばずにそのまま渡します（「コンポジション」は、いったん書き出してから渡します。ファイルには保存しません）。「テキスト（置いた文字）を、字幕として渡す」にチェックがあると、「テキスト」で置いた文字が字幕になります（「コンポジション」「選んでいるクリップ」では、開くとそのまま字幕に入ります。「動画ファイルを選ぶ」では、字幕エディタの「MotionCheck Video のテキストを読み込む」で入れます）。字幕エディタで直した字幕と、読み上げの声は、字幕エディタの「5 書き出し」の「MotionCheck Video へ送る」で、テキストとして戻せます（声は、再生・録画・書き出しで鳴ります）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
         <input type="file" id="subFileInput" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
       </div>
 
@@ -440,7 +447,7 @@
        パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出し、その下は空ける。style.css） -->
   <!-- スマホ・タブレット用：クリップ一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
   <!-- 画像保存のメニュー（再生ボタンの並びの「画像保存」を押すと、ボタンの上に開く） -->
-  <div class="clip-menu save-menu" id="imgSaveMenu" role="menu" aria-label="画像保存" hidden>
+  <div class="save-menu" id="imgSaveMenu" role="menu" aria-label="画像保存" hidden>
     <button role="menuitem" id="openSavedBtn" title="絵（フレーム・記憶した絵）を最後に保存したフォルダを開きます。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）"><span class="cm-icon">📂</span><span>保存したフォルダを開く…</span></button>
     <button role="menuitem" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません"><span class="cm-icon">◉</span><span>記憶した絵を PNG 保存</span></button>
     <button role="menuitem" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます"><span class="cm-icon">▣</span><span>今のフレームを PNG 保存</span></button>
