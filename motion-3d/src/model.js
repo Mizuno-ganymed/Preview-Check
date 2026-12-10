@@ -269,6 +269,12 @@ export class Actor {
       }
     });
 
+    // カメラだけの FBX（メッシュも本物のボーンも無い）。Maya の書き出しスクリプトの
+    // xxx_camera.fbx がこれ。画面のフィットや並列比較の対象からは外す。
+    let hasCamera = false;
+    root.traverse((o) => { if (o.isCamera) hasCamera = true; });
+    this.cameraOnly = hasCamera && !this.hasMesh && !this.bones.some((b) => b.isBone);
+
     this.stats = analyze(root);
     this.originalMaterials = new Map();
     root.traverse((o) => {
@@ -369,7 +375,8 @@ export class Actor {
         found = true;
       }
     });
-    if (!found) {
+    // カメラだけのアクターは大きさを持たない（遠くのカメラに合わせて画面が引かれないように）
+    if (!found && !this.cameraOnly) {
       const v = new THREE.Vector3();
       for (const b of this.bones) {
         v.setFromMatrixPosition(b.matrixWorld);

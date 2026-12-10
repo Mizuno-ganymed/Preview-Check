@@ -250,7 +250,8 @@ async function handleFiles(fileList) {
   // _model と _anim の組は、モデルを先に読む（骨だけのアクターを一度も出さずに済む）
   const order = (f) => (pairInfo(f.name)?.kind === 'anim' ? 1 : 0);
   fbxs.sort((a, b) => order(a) - order(b));
-  pairNotes.length = 0;
+  loadNotes.length = 0;
+  setReport(ui.matchReport, '');
 
   for (const file of fbxs) {
     try {
@@ -268,11 +269,11 @@ async function handleFiles(fileList) {
   if (state.actors.length) ui.overlayHint.style.display = 'none';
   refreshAll();
 
-  if (pairNotes.length) {
-    const lines = pairNotes.map((n) => `<span class="ok">自動で適用:</span> ${esc(n.anim)} → <b>${esc(n.model)}</b>`
-      + ` <span class="${n.rate >= 95 ? 'ok' : n.rate >= 50 ? 'warn' : 'bad'}">(ボーン一致 ${n.rate}%)</span>`);
-    setReport(ui.matchReport, lines.join('\n'));
-    pairNotes.length = 0;
+  // この読み込みで自動でやったこと（組の適用・見つけたカメラ）を、レポートの後ろに足す
+  if (loadNotes.length) {
+    const before = ui.matchReport.innerHTML;
+    setReport(ui.matchReport, (before ? `${before}\n\n` : '') + loadNotes.join('\n'));
+    loadNotes.length = 0;
   }
 }
 
@@ -285,7 +286,7 @@ async function handleFiles(fileList) {
  * を作る。xxx が同じ組は、読み込んだ時点でアニメーションをモデルに当て、
  * 骨だけのアクターは置かない。どちらが先に読まれても、別々にドロップしても組になる。
  * ------------------------------------------------------------------ */
-const pairNotes = [];     // この読み込みで自動適用した組（最後にまとめて知らせる）
+const loadNotes = [];     // この読み込みで自動でやったこと（最後にまとめて知らせる。HTML の行）
 let skeletonAutoOn = false; // 骨だけのアクターを置いたとき、こちらでスケルトン表示を入れたか
 
 function pairInfo(fileName) {
@@ -315,11 +316,9 @@ function applyPair(modelActor, animEntry) {
   // 同じリグから書き出した組なので、適用は「全トラック」に固定する
   applyClipToActor(modelActor, clipEntry, { silent: true, mode: 'all' });
   const total = match.nodes.length;
-  pairNotes.push({
-    anim: animEntry.name,
-    model: modelActor.name,
-    rate: total ? Math.round((match.pairs.size / total) * 100) : 0,
-  });
+  const rate = total ? Math.round((match.pairs.size / total) * 100) : 0;
+  loadNotes.push(`<span class="ok">自動で適用:</span> ${esc(animEntry.name)} → <b>${esc(modelActor.name)}</b>`
+    + ` <span class="${rate >= 95 ? 'ok' : rate >= 50 ? 'warn' : 'bad'}">(ボーン一致 ${rate}%)</span>`);
 }
 
 function addLoadedFBX(fileName, root, animations) {
@@ -354,8 +353,10 @@ function addLoadedFBX(fileName, root, animations) {
     viewer.gizmos.add(actor.skeletonHelper);
     state.actors.push(actor);
     entry.actorId = actor.id;
-    if (!state.activeActorId) state.activeActorId = actor.id;
-    if (!actor.hasMesh && !ui.showSkeleton.checked) {
+    // 選択中のアクターは、カメラだけのものよりモデルを優先する（カメラが先に読まれても）
+    const current = activeActor();
+    if (!current || (current.cameraOnly && !actor.cameraOnly)) state.activeActorId = actor.id;
+    if (!actor.hasMesh && !actor.cameraOnly && !ui.showSkeleton.checked) {
       ui.showSkeleton.checked = true;
       skeletonAutoOn = true;      // こちらで入れた印（骨だけのアクターが無くなったら戻す）
     }
@@ -364,6 +365,11 @@ function addLoadedFBX(fileName, root, animations) {
   if (entry.actorId) {
     entry.cameras = collectCameras(actor);
     renderCameraSelect();
+    if (entry.cameras) {
+      const names = fbxCameras.filter((c) => c.actor === actor).map((c) => c.name);
+      loadNotes.push(`<span class="ok">カメラ ${entry.cameras} 台:</span> ${esc(names.join(', '))}`
+        + '（カメラパネルの「カメラ」で選べます）');
+    }
   }
 
   state.files.push(entry);
@@ -802,13 +808,15 @@ function refitWorld() {
 function layoutActors() {
   for (const a of state.actors) a.setOffsetX(0);
 
-  if (ui.compareMode.checked && state.actors.length > 1) {
-    const boxes = state.actors.map((a) => a.boundingBox(new THREE.Box3()));
+  // カメラだけのアクターは並べない（ずらすと、カメラの位置が変わってしまう）
+  const movable = state.actors.filter((a) => !a.cameraOnly);
+  if (ui.compareMode.checked && movable.length > 1) {
+    const boxes = movable.map((a) => a.boundingBox(new THREE.Box3()));
     let maxW = 0;
     for (const b of boxes) if (!b.isEmpty()) maxW = Math.max(maxW, b.getSize(_v).x);
     if (maxW <= 0) maxW = 1;
     const gap = parseFloat(ui.compareGap.value) * maxW;
-    state.actors.forEach((a, i) => a.setOffsetX((i - (state.actors.length - 1) / 2) * gap));
+    movable.forEach((a, i) => a.setOffsetX((i - (movable.length - 1) / 2) * gap));
   }
   return refitWorld();
 }

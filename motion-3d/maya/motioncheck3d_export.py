@@ -8,9 +8,11 @@
 #   2. スキンの付いたキャラクターを全部探す（スケルトンの一番上のジョイントごとに 1 体）
 #   3. キャラクターごとに、ベイクした骨のアニメーションを FBX に書き出す
 #        <シーン名>_<キャラ名>_anim.fbx    … ジョイントだけ。再生範囲を 1 フレームごとにベイク
-#   4. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
+#   4. カメラを FBX に書き出す（シーンに置いたカメラ全部を 1 つのファイルに。動きはベイク）
+#        <シーン名>_camera.fbx
+#   5. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
 #        <シーン名>_<キャラ名>_model.fbx   … メッシュ + スケルトン。アニメーションなし
-#   5. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
+#   6. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
 #
 # 書き出し先は、シーンと同じフォルダの中の「motioncheck_fbx」フォルダです。
 #
@@ -40,6 +42,8 @@ import maya.mel as mel
 OUTPUT_DIR_NAME = 'motioncheck_fbx'
 # True: いま見えているメッシュだけをモデルに入れる（隠してある LOD や仮メッシュを除く）
 VISIBLE_MESH_ONLY = True
+# True: カメラも書き出す（persp などの標準カメラは、キーが打ってあるときだけ）
+EXPORT_CAMERAS = True
 # True: テクスチャを FBX に埋め込む（MotionCheck 3D でそのまま表示される）
 EMBED_TEXTURES = True
 # FBX のバージョン（three.js の FBXLoader が確実に読める 7.5 系）
@@ -224,6 +228,26 @@ def _meshes_to_export(char):
     return visible, len(char['meshes']) - len(visible)
 
 
+def find_cameras():
+    u"""書き出すカメラ（トランスフォーム）の一覧と、除いた正投影カメラの数"""
+    cameras = []
+    skipped_ortho = 0
+    for shape in cmds.ls(type='camera', long=True) or []:
+        transform = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
+        startup = cmds.camera(shape, q=True, startupCamera=True)
+        if cmds.getAttr(shape + '.orthographic'):
+            # 正投影のカメラは MotionCheck 3D が扱えない（top / front / side もここで外れる）
+            if not startup:
+                skipped_ortho += 1
+            continue
+        # persp などの標準カメラは、キーが打ってあるときだけ出す
+        if startup and not cmds.keyframe(transform, q=True, keyframeCount=True):
+            continue
+        if transform not in cameras:
+            cameras.append(transform)
+    return cameras, skipped_ortho
+
+
 # ====================================================================
 # FBX の設定と書き出し
 # ====================================================================
@@ -241,13 +265,13 @@ def _fbx_bool(value):
     return 'true' if value else 'false'
 
 
-def _apply_fbx_settings(animation, start, end, warnings):
+def _apply_fbx_settings(animation, start, end, warnings, cameras=False):
     _fbx('FBXResetExport', warnings)
     common = [
         'FBXExportInAscii -v false',
         'FBXExportFileVersion -v {0}'.format(FBX_VERSION),
         'FBXExportUpAxis y',
-        'FBXExportCameras -v false',
+        'FBXExportCameras -v {0}'.format(_fbx_bool(cameras)),
         'FBXExportLights -v false',
         'FBXExportConstraints -v false',
         'FBXExportSkeletonDefinitions -v false',
@@ -519,7 +543,7 @@ def _export_all():
     result = {
         'scene': scene_path, 'saved': did_save, 'dir': out_dir, 'chars': chars,
         'start': start, 'end': end, 'fps': fps,
-        'files': [], 'errors': [], 'warnings': [], 'notes': [],
+        'files': [], 'errors': [], 'warnings': [], 'notes': [], 'cameras': [],
     }
 
     selection = cmds.ls(selection=True, long=True) or []
@@ -539,6 +563,21 @@ def _export_all():
                 result['files'].append((path, size))
             except (RuntimeError, ExportError) as err:
                 result['errors'].append(u'{0} のアニメーション: {1}'.format(char['name'], str(err).strip()))
+
+        # --- カメラ（キャラクターに付けてあるカメラもあるので、リグを外す前に焼く） ---
+        if EXPORT_CAMERAS:
+            cameras, skipped_ortho = find_cameras()
+            if skipped_ortho:
+                result['notes'].append(u'正投影のカメラ {0} 台は書き出していません。'.format(skipped_ortho))
+            if cameras:
+                _apply_fbx_settings(True, start, end, result['warnings'], cameras=True)
+                path = os.path.join(out_dir, '{0}_camera.fbx'.format(scene_name))
+                try:
+                    size = _export_selection(cameras, path)
+                    result['files'].append((path, size))
+                    result['cameras'] = [_short(c) for c in cameras]
+                except (RuntimeError, ExportError) as err:
+                    result['errors'].append(u'カメラ: {0}'.format(str(err).strip()))
 
         # --- モデル（T スタンス） ---
         clean = _export_models(chars, out_dir, scene_name, result)
@@ -568,6 +607,10 @@ def _report(result):
     lines.append(u'書き出しました。' if ok else u'一部を書き出せませんでした。')
     lines.append(u'キャラクター {0} 体 / フレーム {1}〜{2} / {3:g} fps'.format(
         len(result['chars']), result['start'], result['end'], result['fps']))
+    if result['cameras']:
+        lines.append(u'カメラ {0} 台: {1}'.format(len(result['cameras']), u', '.join(result['cameras'])))
+    elif EXPORT_CAMERAS:
+        lines.append(u'カメラ: なし（persp などの標準カメラは、キーが打ってあるときだけ書き出します）')
     lines.append(u'シーン: {0}'.format(u'保存しました' if result['saved'] else u'変更が無いので、保存し直していません'))
     lines.append(u'')
     lines.append(u'フォルダ: {0}'.format(result['dir']))
