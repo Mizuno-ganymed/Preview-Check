@@ -674,6 +674,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
+body.mobile #mc3dBtn { display: none; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
 .live-recording .site-link { pointer-events: none; } /* 録画中は、ほかのタブを開かない */
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }

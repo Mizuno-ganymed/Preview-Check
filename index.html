@@ -42,6 +42,8 @@
     <button class="btn small" id="prefsBtn" aria-label="環境設定" title="画面の種類・重ねて表示・コンポジション設定・このツールについて"><span class="lbl-long">⚙ 環境設定</span><span class="lbl-short">⚙</span></button>
     <!-- ヘルプ：説明書（manual.html）を別のタブで開く。録画中は押せない（ほかのタブを前面にすると、録画が乱れるため） -->
     <a class="btn small manual-link" id="helpBtn" href="manual.html" target="cjManual" aria-label="ヘルプ（説明書を開く）" title="説明書を、別のタブで開きます（画面の見かた、編集、録画・レンダリング、困ったとき）">？<span class="lbl-long lbl-wide"> ヘルプ</span></a>
+    <!-- MotionCheck 3D：選んでいるクリップと同じ名前の FBX を、同じフォルダから探して、MotionCheck 3D（別のタブ）で開く（app.js「MotionCheck 3D で開く」） -->
+    <button class="btn small" id="mc3dBtn" aria-label="MotionCheck 3D で開く" title="選んでいるクリップと同じ名前の FBX（例：shot01_preview.mp4 なら shot01_camera.fbx・shot01_bg.fbx・shot01_◯◯_model.fbx・shot01_◯◯_anim.fbx）を、クリップと同じフォルダから探して、MotionCheck 3D を別のタブで開いて読み込みます。はじめてのフォルダでは、フォルダを選ぶ画面が出ます">3D<span class="lbl-long lbl-wide"> で開く</span></button>
     <!-- 録画・レンダリング：設定は環境設定の「コンポジション設定」。進み具合と「中止」は、パソコン用の画面では、上のバーの下（左上）に小さなパネルで出す（style.css）。スマホ用の画面では、上のバーの中 -->
     <div class="export-actions">
       <button class="btn small rec" id="recBtn" title="画面に映っているとおりに、操作ごと録画します（再生・停止・スクラブがそのまま入ります）。設定は「⚙ 環境設定」の「コンポジション設定」">● <span class="lbl-long">チェック動画の録画</span><span class="lbl-short">録画</span></button>

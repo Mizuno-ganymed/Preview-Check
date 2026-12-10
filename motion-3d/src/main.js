@@ -3608,5 +3608,29 @@ renderActorList();
 renderClipSelect();
 requestAnimationFrame(tick);
 
+/* ------------------------------------------------------------------ *
+ * MotionCheck Video の「3D で開く」から開かれたとき
+ *   アドレスが ?from=video&k=<合言葉> で、開いた元のタブ（window.opener）が同じサイトのときだけ。
+ *   「準備できた」を知らせると、元のタブが FBX（File）を送ってくるので、そのまま読み込む。
+ * ------------------------------------------------------------------ */
+{
+  const q = new URLSearchParams(location.search);
+  const key = q.get('k');
+  if (q.get('from') === 'video' && key && window.opener) {
+    let got = false;
+    window.addEventListener('message', async (e) => {
+      const d = e.data;
+      if (got || e.origin !== location.origin || e.source !== window.opener) return;
+      if (!d || d.type !== 'mc3d-open' || d.key !== key || !Array.isArray(d.files)) return;
+      got = true;
+      const files = d.files.filter((f) => f instanceof File);
+      await handleFiles(files);
+      const before = ui.matchReport.innerHTML;
+      setReport(ui.matchReport, `<span class="ok">MotionCheck Video から:</span> ${esc(String(d.from || ''))} と同じ名前の FBX ${files.length} 件\n${files.map((f) => esc(f.name)).join('\n')}${before ? `\n\n${before}` : ''}`);
+    });
+    try { window.opener.postMessage({ type: 'mc3d-ready', key }, location.origin); } catch { /* 元のタブが閉じている */ }
+  }
+}
+
 // デバッグ用
 window.__mc = { state, viewer, THREE, annotations, warp, sourceTime, playDuration, rebuildAllDynamics, setDynamicsEnabled, paint, setPaintMode, renderPaintLayers, handleFiles, refreshAll, pickScenePoint, nearestBoneToPoint, setBoneLock, updateBoneLock, collectCameras, renderCameraSelect, applyClipToActor };

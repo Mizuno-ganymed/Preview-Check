@@ -7891,6 +7891,151 @@
   // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
   if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; $('#subtitleBtn').hidden = true; $('#subtitleNote').hidden = false; }
   $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
+
+  /*
+   * MotionCheck 3D で開く
+   *   選んでいるクリップと同じ名前の FBX を、クリップと同じフォルダから探して、MotionCheck 3D（motion-3d/）を別のタブで開いて渡す。
+   *   ・「同じ名前」：クリップの名前（拡張子と、後ろの _preview を外したもの）と同じか、その後ろに _ が続く .fbx
+   *     （Maya の書き出しスクリプトの <名前>_camera.fbx・<名前>_bg.fbx・<名前>_<キャラ>_model.fbx・<名前>_<キャラ>_anim.fbx と <名前>_preview.mp4）
+   *   ・ブラウザは、読み込んだ動画から「入っていたフォルダ」を教えてくれない。そのため、はじめてのフォルダでは、フォルダを選んでもらう
+   *     （Chrome / Edge では、クリップのあるフォルダから選ぶ画面が始まる。選んだフォルダは IndexedDB に覚えて、次からは聞かない）
+   *   ・渡し方：開いたタブから「準備できた」の知らせ（postMessage）を受けて、File をそのまま送る（コピーはしない。同じサイトの中だけ）
+   */
+  const MC3D_DIRS_KEY = 'mc3d.dirs';
+  const MC3D_DIRS_MAX = 8;
+  let mc3dWin = null, mc3dSend = null; // mc3dSend: { key, files, from }
+  const mc3dStem = (n) => String(n || '').replace(/\.[^.\\/]+$/, '');
+  function mc3dBaseName(c) {
+    const raw = c.seq ? String(c.seq.name || '').replace(/[_.\-\s]+$/, '') : mc3dStem(c.file ? c.file.name : c.name);
+    return raw.replace(/_preview$/i, '') || raw;
+  }
+  function mc3dMatches(fileName, base) {
+    if (!/\.fbx$/i.test(fileName) || !base) return false;
+    const s = mc3dStem(fileName).toLowerCase(), b = base.toLowerCase();
+    return s === b || s.startsWith(b + '_');
+  }
+  async function mc3dKnownDirs() {
+    try { const a = await kvGet(MC3D_DIRS_KEY); return Array.isArray(a) ? a.filter((h) => h && h.kind === 'directory') : []; } catch { return []; }
+  }
+  async function mc3dRemember(dir) {
+    try {
+      const out = [dir];
+      for (const d of await mc3dKnownDirs()) {
+        if (out.length >= MC3D_DIRS_MAX) break;
+        if (!(await d.isSameEntry(dir).catch(() => false))) out.push(d);
+      }
+      await kvSet(MC3D_DIRS_KEY, out);
+    } catch { /* 覚えられない環境：このページを開いている間だけ */ }
+  }
+  // クリップのファイルが、このフォルダのすぐ下にあるか
+  async function mc3dDirHolds(dir, file, fh) {
+    try {
+      if (fh) { const p = await dir.resolve(fh); return !!p && p.length === 1; }
+      await dir.getFileHandle(file.name);
+      return true;
+    } catch { return false; }
+  }
+  async function mc3dReadable(dir) {
+    try {
+      let p = await dir.queryPermission({ mode: 'read' });
+      if (p !== 'granted') p = await dir.requestPermission({ mode: 'read' });
+      return p === 'granted';
+    } catch { return false; }
+  }
+  async function mc3dListFbx(dir, base) {
+    const out = [];
+    for await (const h of dir.values()) {
+      if (h.kind !== 'file' || !mc3dMatches(h.name, base)) continue;
+      const f = await h.getFile().catch(() => null);
+      if (f) out.push(f);
+    }
+    return out;
+  }
+  // フォルダを選べないブラウザ（Firefox・Safari など）：ふつうの「フォルダを選ぶ」画面で、フォルダのすぐ下のファイルを受け取る
+  function mc3dClassicPick() {
+    return new Promise((resolve) => {
+      const inp = el('input', { type: 'file', hidden: '' });
+      inp.webkitdirectory = true; inp.multiple = true;
+      document.body.append(inp);
+      const done = (v) => { inp.remove(); resolve(v); };
+      inp.addEventListener('change', () => done(Array.from(inp.files).filter((f) => (f.webkitRelativePath || '').split('/').length <= 2)));
+      inp.addEventListener('cancel', () => done(null));
+      inp.click();
+    });
+  }
+  function mc3dLaunch() {
+    if (!mc3dSend) return false;
+    const page = location.protocol === 'file:' ? 'motion-3d/index.html' : 'motion-3d/';
+    const w = window.open(`${page}?from=video&k=${mc3dSend.key}`, 'motioncheck3d');
+    if (!w) return false;
+    mc3dWin = w;
+    try { w.focus(); } catch { /* 前面にできない環境 */ }
+    return true;
+  }
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== 'mc3d-ready' || e.origin !== location.origin) return;
+    if (!mc3dSend || d.key !== mc3dSend.key || e.source !== mc3dWin) return;
+    // 開いたタブを読み込み直したときも、同じ知らせが来るので、もう一度渡す
+    e.source.postMessage({ type: 'mc3d-open', key: mc3dSend.key, files: mc3dSend.files, from: mc3dSend.from }, location.origin);
+  });
+  async function openInMotion3D() {
+    if (liveRec()) { toast('録画中は、ほかのページを開けません（録画を終えてから開いてください）'); return; }
+    const c = selectedClip();
+    if (!c || c.gap) { toast('先に、クリップを選んでください'); return; }
+    const file = c.seq ? (c.seq.files && c.seq.files[0]) : c.file;
+    const base = mc3dBaseName(c);
+    if (!file || !base) { toast('このクリップは、元のファイルの名前が分かりません'); return; }
+    const fh = fileHandles.get(file) || null;
+    const useHandles = !!window.showDirectoryPicker && window.self === window.top && !(desktop && desktop.fs);
+    let fbxs = null, where = '';
+    try {
+      if (useHandles) {
+        // 1) フォルダごと読み込んだクリップ・前に選んだフォルダ
+        let dir = fileDirs.get(file) || null;
+        if (!dir && fh) {
+          for (const d of await mc3dKnownDirs()) { if (await mc3dDirHolds(d, file, fh)) { dir = d; break; } }
+        }
+        if (dir && !(await mc3dReadable(dir))) dir = null;
+        // 2) はじめてのフォルダ：選んでもらう（クリップのあるフォルダから始まる）
+        if (!dir) {
+          toast(`「${file.name}」が入っているフォルダを選んでください\n（同じフォルダは、次から聞きません）`, null, 8000);
+          try { dir = await window.showDirectoryPicker(fh ? { mode: 'read', startIn: fh } : { id: 'motioncheck-3d', mode: 'read', startIn: 'videos' }); }
+          catch (e) {
+            if (e && e.name === 'AbortError') { toast('やめました'); return; }
+            throw e;
+          }
+          if (await mc3dDirHolds(dir, file, fh)) { fileDirs.set(file, dir); await mc3dRemember(dir); }
+        }
+        where = dir.name;
+        fbxs = await mc3dListFbx(dir, base);
+      } else {
+        toast(`「${file.name}」が入っているフォルダを選んでください`, null, 8000);
+        const all = await mc3dClassicPick();
+        if (!all) return;
+        where = ((all[0] && all[0].webkitRelativePath) || '').split('/')[0] || '選んだフォルダ';
+        fbxs = all.filter((f) => mc3dMatches(f.name, base));
+      }
+    } catch (e) {
+      console.error(e);
+      showMessage('フォルダを読めませんでした: ' + ((e && e.message) || e));
+      return;
+    }
+    if (!fbxs.length) {
+      showMessage(`フォルダ「${where}」に、「${base}」で始まる FBX が見つかりませんでした。\n\n探す名前：${base}.fbx、${base}_camera.fbx、${base}_bg.fbx、${base}_◯◯_model.fbx、${base}_◯◯_anim.fbx など\n（クリップ「${file.name}」と同じフォルダに置いてください）`);
+      return;
+    }
+    fbxs.sort((a, b) => a.name.localeCompare(b.name));
+    mc3dSend = { key: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), files: fbxs, from: file.name };
+    if (mc3dLaunch()) { toast(`MotionCheck 3D で FBX ${fbxs.length} 件を開きます`); return; }
+    // フォルダを選んだあとは、ブラウザが新しいタブを止めることがある。ボタンを押してもらって開く
+    if (await askDialog(`FBX が ${fbxs.length} 件見つかりました。\n\n${fbxs.map((f) => '・' + f.name).join('\n')}`, 'MotionCheck 3D を開く')) {
+      if (!mc3dLaunch()) showMessage('MotionCheck 3D のタブを開けませんでした。ブラウザのポップアップの設定で、このサイトを許可してください。');
+    }
+  }
+  $('#mc3dBtn').addEventListener('click', openInMotion3D);
+  // claude.ai のページ（アーティファクト）には MotionCheck 3D が入っていないので、出さない
+  if (hosted) $('#mc3dBtn').hidden = true;
   // ====================================================================
   // プロジェクトの保存・読み込み
   // ====================================================================
