@@ -86,6 +86,10 @@ export class Viewer {
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
     this.camera.position.set(120, 120, 240);
+    // ニア / ファー（描く範囲の手前と奥）。自動（モデルの大きさから決める）か、手で決めた値
+    this.clipAuto = { near: this.camera.near, far: this.camera.far };
+    this.clipManual = null;
+    this.onClipChange = null;
 
     this.controls = new OrbitControls(this.camera, canvas);
     // ダンピングを切って、マウスを止めたらその場で止まるようにする。
@@ -359,11 +363,18 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     this.grid.material.transparent = true;
     this.grid.material.opacity = 0.85;
     this.grid.visible = showGrid;
+    // 背景の FBX の地面が、床と同じ高さ（モデルのいちばん低い所）に来ることが多い。
+    // ぴったり重なると、描かれたり消えたりしてちらつくので、グリッドの線はごくわずかに浮かせ、
+    // 影を受ける床は手前側へバイアスをかけて、常にこちらが勝つようにする。
+    this.grid.position.y = this.unit * 2e-4;
     this.world.add(this.grid);
 
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(half * 4, half * 4),
-      new THREE.ShadowMaterial({ opacity: 0.32 }),
+      new THREE.ShadowMaterial({
+        opacity: 0.32, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      }),
     );
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
@@ -549,9 +560,8 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     this.camera.position.copy(center).addScaledVector(dir, dist);
     // near と far の比が大きいほど深度が粗くなる。ほぼ同じ高さに重なる
     // 平面 / 床 / グリッドを描き分けられるよう、比を 10 万 → 2 万に詰める。
-    this.camera.near = Math.max(radius / 200, 0.001);
-    this.camera.far = radius * 100;
-    this.camera.updateProjectionMatrix();
+    this.clipAuto = { near: Math.max(radius / 200, 0.001), far: radius * 100 };
+    this._applyClip();
     this.controls.target.copy(center);
     this.controls.update();
   }
@@ -642,14 +652,38 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
    */
   setActiveCamera(cam) {
     this.activeCamera = cam || this.camera;
-    if (this.activeCamera !== this.camera && this.activeCamera.isPerspectiveCamera) {
-      // 親（ロケーターなど）にスケールが掛かったカメラは、near/far もその倍率で伸びてしまうので割り戻す
-      this.activeCamera.updateWorldMatrix(true, false);
-      const s = this.activeCamera.getWorldScale(_tmp).z || 1;
-      this.activeCamera.near = this.camera.near / s;
-      this.activeCamera.far = this.camera.far / s;
-    }
+    this._applyClip();
     this._syncAspect();
+  }
+
+  /** いま使っているニア / ファー（ワールドの単位） */
+  get clip() { return this.clipManual || this.clipAuto; }
+
+  /** ニア / ファーを手で決める。null で自動（モデルの大きさから決める）に戻す */
+  setClip(near, far) {
+    if (near == null || far == null) {
+      this.clipManual = null;
+    } else {
+      const n = Math.max(Number(near) || 0, 1e-4);
+      this.clipManual = { near: n, far: Math.max(Number(far) || 0, n * 1.001) };
+    }
+    this._applyClip();
+  }
+
+  _applyClip() {
+    const { near, far } = this.clip;
+    this.camera.near = near;
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
+    if (this.activeCamera !== this.camera && this.activeCamera.isPerspectiveCamera) {
+      // 親（ロケーターなど）にスケールが掛かったカメラでも、そのままの値でよい
+      // （three.js は、カメラのスケールを無視してビュー行列を作る）。
+      // 以前はスケールで割っていたため、ニアが 1/10 になって奥の面がちらつきやすかった。
+      this.activeCamera.near = near;
+      this.activeCamera.far = far;
+      this.activeCamera.updateProjectionMatrix();
+    }
+    if (this.onClipChange) this.onClipChange(this.clip, !!this.clipManual);
   }
 
   get usingFreeCamera() { return this.activeCamera === this.camera; }
