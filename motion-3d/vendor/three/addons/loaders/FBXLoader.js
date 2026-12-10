@@ -1208,6 +1208,14 @@ class FBXTreeParser {
 				case 0: // Perspective
 					model = new PerspectiveCamera( fov, aspect, nearClippingPlane, farClippingPlane );
 					if ( focalLength !== null ) model.setFocalLength( focalLength );
+					// MotionCheck 3D で足した行：画角を元のソフトと合わせるため、フィルムの大きさ（インチ）などを控える
+					model.userData.fbxCamera = {
+						focalLength: focalLength,
+						fieldOfView: fov,
+						filmWidth: cameraAttribute.FilmWidth ? cameraAttribute.FilmWidth.value : null,
+						filmHeight: cameraAttribute.FilmHeight ? cameraAttribute.FilmHeight.value : null,
+						gateFit: cameraAttribute.GateFit ? cameraAttribute.GateFit.value : null,
+					};
 					break;
 
 				case 1: // Orthographic

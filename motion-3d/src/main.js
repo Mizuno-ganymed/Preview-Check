@@ -9,6 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
+import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon } from './cameras.js';
 
 /* ================================================================== *
  * DOM 参照
@@ -63,6 +64,8 @@ const ui = {
   trailGhost: $('trail-ghost'),
 
   cameraSelect: $('camera-select'),
+  showCamIcons: $('show-cam-icons'),
+  camInfo: $('cam-info'),
   camBoneLock: $('cam-bonelock'),
   camAnim: $('cam-anim'),
   camKeyAdd: $('cam-key-add'),
@@ -368,7 +371,7 @@ function addLoadedFBX(fileName, root, animations) {
     if (entry.cameras) {
       const names = fbxCameras.filter((c) => c.actor === actor).map((c) => c.name);
       loadNotes.push(`<span class="ok">カメラ ${entry.cameras} 台:</span> ${esc(names.join(', '))}`
-        + '（カメラパネルの「カメラ」で選べます）');
+        + '（カメラパネルの「カメラ」で選べます。「カメラアイコン」で位置と向きを表示）');
     }
   }
 
@@ -913,7 +916,9 @@ function removeActor(actor) {
   actor.dispose();
   state.actors = state.actors.filter((a) => a !== actor);
   for (let i = fbxCameras.length - 1; i >= 0; i--) {
-    if (fbxCameras[i].actor === actor) fbxCameras.splice(i, 1);
+    if (fbxCameras[i].actor !== actor) continue;
+    disposeCameraIcon(fbxCameras[i].icon);
+    fbxCameras.splice(i, 1);
   }
   renderCameraSelect();
   for (const f of state.files) if (f.actorId === actor.id) f.actorId = null;
@@ -1298,6 +1303,17 @@ floatPanels.forEach(setupFloatingPanel);
   }
 }
 
+/* カメラパネルが伸びて（FBX カメラの数値が出て）録画パネルに重なったら、録画パネルを下へ逃がす */
+function keepRecordPanelClear() {
+  const cam = document.getElementById('panel-camera');
+  const rec = document.getElementById('panel-record');
+  if (!cam || !rec || cam.hidden || rec.hidden) return;
+  const a = cam.getBoundingClientRect();
+  const b = rec.getBoundingClientRect();
+  const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  if (overlap && b.top > a.top) clampPanel(rec, rec.offsetLeft, cam.offsetTop + cam.offsetHeight + 8);
+}
+
 /* --- パネルごとの表示 / 非表示（右クリックの「表示パネル」から） --- */
 
 /** 見出しの文字（開閉キャレットを除いたもの）をパネルの名前として使う */
@@ -1526,21 +1542,70 @@ window.addEventListener('keydown', (e) => {
 /* ================================================================== *
  * カメラの選択（FBX 内のカメラ）とカメラアニメ（キーフレーム）
  * ================================================================== */
-const fbxCameras = [];      // { id, name, camera, actor }
+const fbxCameras = [];      // { id, name, node, camera, icon, actor }
 let cameraSeq = 0;
 
 function collectCameras(actor) {
-  const found = [];
-  actor.root.traverse((o) => { if (o.isCamera) found.push(o); });
-  for (const cam of found) {
-    fbxCameras.push({
-      id: `cam-${++cameraSeq}`,
-      name: cam.name || `camera${cameraSeq}`,
-      camera: cam,
-      actor,
-    });
+  const found = findFbxCameras(actor.root);
+  for (const node of found) {
+    const name = node.name || `camera${cameraSeq + 1}`;
+    // node は FBX のカメラ（位置と動きを持つ）。camera は向きと画角を直した、見るためのカメラ
+    const camera = node.isPerspectiveCamera ? makeViewCamera(node) : node;
+    const icon = makeCameraIcon(camera, name);
+    viewer.gizmos.add(icon);
+    fbxCameras.push({ id: `cam-${++cameraSeq}`, name, node, camera, icon, actor });
   }
   return found.length;
+}
+
+/* カメラアイコンを、カメラのいまの位置と向きに合わせる（描く直前に毎回） */
+const _iconPos = new THREE.Vector3();
+const _iconQuat = new THREE.Quaternion();
+const _iconScale = new THREE.Vector3();
+
+function updateCameraIcons() {
+  const show = ui.showCamIcons.checked;
+  for (const c of fbxCameras) {
+    // いま覗いているカメラ自身のアイコンは出さない（画面をふさぐ）
+    const visible = show && c.actor.visible && viewer.activeCamera !== c.camera;
+    c.icon.visible = visible;
+    if (!visible) continue;
+    c.camera.updateWorldMatrix(true, false);
+    c.camera.matrixWorld.decompose(_iconPos, _iconQuat, _iconScale);
+    c.icon.position.copy(_iconPos);
+    c.icon.quaternion.copy(_iconQuat);
+    c.icon.scale.setScalar(viewer.unit * 0.18);
+  }
+}
+viewer.onBeforeRender = updateCameraIcons;
+
+/* 選んでいる FBX のカメラの数値（Maya の値と見比べるため） */
+const _camDir = new THREE.Vector3();
+let camInfoText = '';
+
+function updateCameraInfo() {
+  const entry = fbxCameras.find((c) => c.camera === viewer.activeCamera);
+  let text = '';
+  if (entry) {
+    const cam = entry.camera;
+    cam.updateWorldMatrix(true, false);
+    _iconPos.setFromMatrixPosition(cam.matrixWorld);
+    cam.getWorldDirection(_camDir);
+    const n = (v, d) => v.toFixed(d).replace(/^-0\.0+$/, (z) => z.slice(1));
+    const vfov = cam.fov;
+    const hfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(vfov) / 2) * cam.aspect));
+    const lens = cam.userData.lens;
+    text = `位置 ${n(_iconPos.x, 2)}, ${n(_iconPos.y, 2)}, ${n(_iconPos.z, 2)}\n`
+      + `向き ${n(_camDir.x, 3)}, ${n(_camDir.y, 3)}, ${n(_camDir.z, 3)}\n`
+      + `画角 横 ${hfov.toFixed(2)}° / 縦 ${vfov.toFixed(2)}°`
+      + (lens ? `\n焦点距離 ${+lens.focalLength.toFixed(2)} mm・フィルム ${+lens.filmWidth.toFixed(2)} mm` : '');
+  }
+  if (text === camInfoText) return;
+  camInfoText = text;
+  const wasHidden = ui.camInfo.hidden;
+  ui.camInfo.textContent = text;
+  ui.camInfo.hidden = !text;
+  if (wasHidden !== ui.camInfo.hidden) keepRecordPanelClear();
 }
 
 function renderCameraSelect() {
@@ -3384,6 +3449,7 @@ function tick(now) {
 
   updateBoneInfo();
   updateHUD();
+  updateCameraInfo();
   viewer.render();
 
   updateMicLevel();

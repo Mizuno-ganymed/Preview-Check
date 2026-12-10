@@ -539,3 +539,6 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #3a414d; border-radius: 5px; border: 2px solid var(--panel); }
 ::-webkit-scrollbar-thumb:hover { background: #4a5361; }
+
+/* 選んでいる FBX カメラの数値（Maya の値と見比べる。コピーできるようにしておく） */
+#cam-info { white-space: pre-line; user-select: text; font-variant-numeric: tabular-nums; }
