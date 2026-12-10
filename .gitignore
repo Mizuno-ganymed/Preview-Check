@@ -1,0 +1,3 @@
+﻿# wrangler dev がローカルに作るキャッシュ・状態（.assetsignore にもあるが、git でも追わない）
+.wrangler/
+node_modules/
