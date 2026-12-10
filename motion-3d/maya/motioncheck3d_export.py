@@ -16,6 +16,8 @@
 #        <名前>_camera.fbx
 #   6. キャラクターとカメラ以外のメッシュ（背景や小物）を FBX に書き出す
 #        <名前>_bg.fbx                 … 全部を 1 つのファイルに。動くものはベイク
+#      カメラ・背景・小物のうち、コンストレイントで動いているものも、再生範囲を
+#      1 フレームごとにベイクしてキーにして出す（シーンのコンストレイントはそのまま）
 #   7. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
 #        <名前>_<キャラ名>_model.fbx   … メッシュ + スケルトン。アニメーションなし
 #   8. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
@@ -328,6 +330,31 @@ def find_background(chars):
             continue
         meshes.append(transform)
     return meshes, hidden
+
+
+def find_constrained(nodes):
+    u"""nodes のうち、コンストレイントで動いているもの（親がコンストレイントされているものも含む）。
+
+    これらは、書き出すときに再生範囲を 1 フレームごとにベイクして、キーにして出す
+    （FBX の書き出しの中でベイクするので、シーンのコンストレイントはそのまま残る）。
+    """
+    cache = {}
+
+    def driven(path):
+        if path not in cache:
+            try:
+                sources = cmds.listConnections(path, source=True, destination=False) or []
+                cache[path] = bool(sources and cmds.ls(sources, type='constraint'))
+            except (RuntimeError, ValueError):
+                cache[path] = False
+        return cache[path]
+
+    found = []
+    for node in nodes:
+        parts = node.split('|')[1:]
+        if any(driven('|' + '|'.join(parts[:i])) for i in range(len(parts), 0, -1)):
+            found.append(node)
+    return found
 
 
 # ====================================================================
@@ -791,6 +818,7 @@ def _export_all(output=None):
         'scene': scene_path, 'saved': did_save, 'dir': out_dir, 'chars': chars,
         'start': start, 'end': end, 'fps': fps,
         'files': [], 'errors': [], 'warnings': [], 'notes': [], 'cameras': [], 'bg': 0,
+        'baked': [],
     }
 
     selection = cmds.ls(selection=True, long=True) or []
@@ -821,6 +849,7 @@ def _export_all(output=None):
                 size = _export_selection(cameras, path)
                 result['files'].append((path, size))
                 result['cameras'] = [_short(c) for c in cameras]
+                result['baked'].extend(find_constrained(cameras))
             except (RuntimeError, ExportError) as err:
                 result['errors'].append(u'カメラ: {0}'.format(str(err).strip()))
 
@@ -835,6 +864,7 @@ def _export_all(output=None):
                 size = _export_selection(scenery, path)
                 result['files'].append((path, size))
                 result['bg'] = len(scenery)
+                result['baked'].extend(find_constrained(scenery))
             except (RuntimeError, ExportError) as err:
                 result['errors'].append(u'背景・小物: {0}'.format(str(err).strip()))
 
@@ -874,6 +904,9 @@ def _report(result):
         lines.append(u'背景・小物: メッシュ {0} 個'.format(result['bg']))
     elif EXPORT_BG:
         lines.append(u'背景・小物: なし（キャラクター以外に、表示されているメッシュがありません）')
+    if result['baked']:
+        lines.append(u'コンストレイントで動くもの {0} 個は、動きをベイクして出しました（{1}）'.format(
+            len(result['baked']), _names(result['baked'])))
     lines.append(u'シーン: {0}'.format(
         u'{0} として保存しました'.format(os.path.basename(result['scene'])) if result['saved']
         else u'変更が無いので、保存し直していません'))

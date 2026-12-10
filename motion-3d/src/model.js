@@ -240,6 +240,17 @@ export class Actor {
     this.rootBone = findRootBone(this.bones);
     this.rootBoneName = this.rootBone ? this.rootBone.name : null;
 
+    // 本物のボーンが無いもの（背景・小物の xxx_bg.fbx や、カメラだけの FBX）。
+    // 動くのは骨ではなくメッシュやグループそのものなので、アニメーションの当て先には
+    // いちばん上のノードとメッシュも含める（骨のあるモデルは、今までどおり骨だけ）。
+    this.noSkeleton = !this.bones.some((b) => b.isBone);
+    this.trackTargets = this.boneNames;
+    if (this.noSkeleton) {
+      const names = new Set();
+      root.traverse((o) => { if (o.name) names.add(o.name); });
+      this.trackTargets = [...names];
+    }
+
     // FBX の GlobalSettings.UnitScaleFactor は「1 単位が何 cm か」。
     // cm で作られたファイルなら 1、m なら 100。無ければ cm とみなす。
     this.cmPerUnit = Number(root.userData?.unitScaleFactor) || 1;

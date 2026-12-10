@@ -413,14 +413,15 @@ function addLoadedFBX(fileName, root, animations) {
  * ================================================================== */
 function applyClipToActor(actor, clipEntry, { silent = false, mode = ui.applyMode.value } = {}) {
   if (!actor || !clipEntry) return;
-  // カメラだけの FBX は、位置・回転・スケールを全部そのまま当てる（骨ではないので、移動を落とすと動かない）。
-  // いちばん上のノード（カメラの親のロケーターなど）にキーがあることも多いので、それも対象に入れる。
+  // 骨の無い FBX（カメラだけ、背景・小物）は、位置・回転・スケールを全部そのまま当てる
+  // （骨ではないので、移動を落とすと動かない）。いちばん上のノード（カメラの親のロケーターなど）や
+  // メッシュそのもの（コンストレイントをベイクした小物など）にキーがあるので、それも対象に入れる。
   const { clip, match, droppedPosition, droppedScale } = retargetClip(
     clipEntry.clip,
-    actor.cameraOnly ? [actor.root.name, ...actor.boneNames] : actor.boneNames,
+    actor.trackTargets,
     {
       loose: ui.looseMatch.checked,
-      mode: actor.cameraOnly ? 'all' : mode,
+      mode: actor.noSkeleton ? 'all' : mode,
       rootBoneName: actor.rootBoneName,
     },
   );
