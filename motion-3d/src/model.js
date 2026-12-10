@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { addLensTracks, isLensTrack } from './cameras.js';
 
 /* ------------------------------------------------------------------ *
  * テクスチャ解決
@@ -45,7 +46,9 @@ export async function parseFBX(file) {
   const root = loader.parse(buffer, '');
   if (!root.name) root.name = file.name.replace(/\.fbx$/i, '');
   // 中身の無いクリップ（FBX が持つ空の Take など）は一覧を汚すだけなので除外
-  const animations = (root.animations || [])
+  const loaded = root.animations || [];
+  addLensTracks(root, loaded);          // カメラのズーム（焦点距離のキー）をクリップに足す
+  const animations = loaded
     .map((c) => fixClip(c))
     .filter((c) => c.tracks.length > 0 && c.duration > 0);
   root.animations = animations;
@@ -167,6 +170,7 @@ export function matchTracks(clip, boneNames, loose) {
   const seen = new Set();
 
   for (const t of clip.tracks) {
+    if (isLensTrack(t)) continue;      // カメラのズームは骨ではないので、照合の対象外
     const { node } = parseTrackName(t.name);
     if (seen.has(node)) continue;
     seen.add(node);
@@ -191,6 +195,8 @@ export function retargetClip(clip, boneNames, { loose = true, mode = 'rot-root',
   let droppedScale = 0;
 
   for (const t of clip.tracks) {
+    // カメラのズームは、カメラそのものを指しているので、名前を書き換えずにそのまま残す
+    if (isLensTrack(t)) { tracks.push(t.clone()); continue; }
     const { node, prop } = parseTrackName(t.name);
     const target = match.pairs.get(node);
     if (!target) continue;

@@ -9,7 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
-import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon } from './cameras.js';
+import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
 /* ================================================================== *
  * DOM 参照
@@ -369,7 +369,8 @@ function addLoadedFBX(fileName, root, animations) {
     entry.cameras = collectCameras(actor);
     renderCameraSelect();
     if (entry.cameras) {
-      const names = fbxCameras.filter((c) => c.actor === actor).map((c) => c.name);
+      const names = fbxCameras.filter((c) => c.actor === actor)
+        .map((c) => c.name + (c.camera.userData.lens?.animated ? '（ズームのキーあり）' : ''));
       loadNotes.push(`<span class="ok">カメラ ${entry.cameras} 台:</span> ${esc(names.join(', '))}`
         + '（カメラパネルの「カメラ」で選べます。「カメラアイコン」で位置と向きを表示）');
     }
@@ -412,12 +413,14 @@ function addLoadedFBX(fileName, root, animations) {
  * ================================================================== */
 function applyClipToActor(actor, clipEntry, { silent = false, mode = ui.applyMode.value } = {}) {
   if (!actor || !clipEntry) return;
+  // カメラだけの FBX は、位置・回転・スケールを全部そのまま当てる（骨ではないので、移動を落とすと動かない）。
+  // いちばん上のノード（カメラの親のロケーターなど）にキーがあることも多いので、それも対象に入れる。
   const { clip, match, droppedPosition, droppedScale } = retargetClip(
     clipEntry.clip,
-    actor.boneNames,
+    actor.cameraOnly ? [actor.root.name, ...actor.boneNames] : actor.boneNames,
     {
       loose: ui.looseMatch.checked,
-      mode,
+      mode: actor.cameraOnly ? 'all' : mode,
       rootBoneName: actor.rootBoneName,
     },
   );
@@ -1566,6 +1569,8 @@ const _iconScale = new THREE.Vector3();
 function updateCameraIcons() {
   const show = ui.showCamIcons.checked;
   for (const c of fbxCameras) {
+    // ズーム（焦点距離のキー）があれば、画角をいまのフレームの値にする
+    if (c.camera.userData.mcView && syncLens(c.camera)) updateCameraIconFov(c.icon, c.camera);
     // いま覗いているカメラ自身のアイコンは出さない（画面をふさぐ）
     const visible = show && c.actor.visible && viewer.activeCamera !== c.camera;
     c.icon.visible = visible;
@@ -1598,7 +1603,7 @@ function updateCameraInfo() {
     text = `位置 ${n(_iconPos.x, 2)}, ${n(_iconPos.y, 2)}, ${n(_iconPos.z, 2)}\n`
       + `向き ${n(_camDir.x, 3)}, ${n(_camDir.y, 3)}, ${n(_camDir.z, 3)}\n`
       + `画角 横 ${hfov.toFixed(2)}° / 縦 ${vfov.toFixed(2)}°`
-      + (lens ? `\n焦点距離 ${+lens.focalLength.toFixed(2)} mm・フィルム ${+lens.filmWidth.toFixed(2)} mm` : '');
+      + (lens ? `\n焦点距離 ${+lens.focalLength.toFixed(2)} mm${lens.animated ? '（キーあり）' : ''}・フィルム ${+lens.filmWidth.toFixed(2)} mm` : '');
   }
   if (text === camInfoText) return;
   camInfoText = text;
