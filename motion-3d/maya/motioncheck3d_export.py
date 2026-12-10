@@ -325,8 +325,27 @@ def find_cameras():
     return cameras, skipped_ortho
 
 
+def _visibility_animated(dag_path):
+    u"""そのノードか親の「表示」に、キーやコンストレイントなどがつながっているか。
+
+    カットごとに出したり消したりしている小物は、実行したときのフレームでたまたま
+    隠れていても、ずっと隠してあるものとは区別して書き出す。
+    """
+    parts = dag_path.split('|')[1:]
+    for i in range(len(parts), 0, -1):
+        node = '|' + '|'.join(parts[:i])
+        try:
+            if cmds.listConnections(node + '.visibility', source=True, destination=False):
+                return True
+        except (RuntimeError, ValueError):
+            pass
+    return False
+
+
 def find_background(chars):
-    u"""キャラクターにもカメラにも入らないメッシュ（背景や小物）。(一覧, 隠れていて除いた数)
+    u"""キャラクターにもカメラにも入らないメッシュ（背景や小物）。
+
+    返すのは (一覧, 隠れていて除いた数, いまは隠れているが表示にキーがあるので入れた数)
 
     スキンでキャラクターに付いているメッシュと、キャラクターの骨の下にあるメッシュ
     （モデルの方に入る）は除く。それ以外は、骨にコンストレイントで付けた小物も含めて全部。
@@ -339,6 +358,7 @@ def find_background(chars):
 
     meshes = []
     hidden = 0
+    sometimes = 0
     for shape in cmds.ls(type='mesh', long=True, noIntermediate=True) or []:
         if shape in char_shapes or any(shape.startswith(root) for root in roots):
             continue
@@ -346,10 +366,13 @@ def find_background(chars):
         if transform in meshes:
             continue
         if VISIBLE_MESH_ONLY and not _is_visible(shape):
-            hidden += 1
-            continue
+            # いまのフレームで隠れているだけ（表示にキーがある）なら入れる
+            if not _visibility_animated(shape):
+                hidden += 1
+                continue
+            sometimes += 1
         meshes.append(transform)
-    return meshes, hidden
+    return meshes, hidden, sometimes
 
 
 def find_constrained(nodes):
@@ -980,7 +1003,7 @@ def _export_all(output=None, playblast=None, playblast_camera=None):
 
     chars = find_characters()
     cameras, skipped_ortho = find_cameras() if EXPORT_CAMERAS else ([], 0)
-    scenery, hidden_scenery = find_background(chars) if EXPORT_BG else ([], 0)
+    scenery, hidden_scenery, sometimes_scenery = find_background(chars) if EXPORT_BG else ([], 0, 0)
     if not chars and not cameras and not scenery:
         raise ExportError(u'書き出すものが見つかりませんでした。\n'
                           u'（スキンの付いたキャラクター・カメラ・表示されているメッシュのどれもありません）')
@@ -1084,6 +1107,10 @@ def _export_all(output=None, playblast=None, playblast_camera=None):
         if hidden_scenery:
             result['notes'].append(
                 u'背景・小物: 隠れているメッシュ {0} 個は入れていません。'.format(hidden_scenery))
+        if sometimes_scenery:
+            result['notes'].append(
+                u'背景・小物: いまのフレームでは隠れているメッシュ {0} 個も、表示にキーがあるので入れました'
+                u'（MotionCheck 3D では、ずっと表示されます）。'.format(sometimes_scenery))
         if scenery:
             _apply_fbx_settings(True, start, end, result['warnings'], scenery=True)
             path = os.path.join(out_dir, '{0}_bg.fbx'.format(scene_name))
