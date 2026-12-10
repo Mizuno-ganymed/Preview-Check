@@ -373,6 +373,30 @@
       </div>
     </div>
 
+    <div class="float-panel curve-panel" id="panel-curves" style="left:226px; top:300px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">カーブエディタ<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div class="row">
+          <label>対象</label>
+          <select id="curve-target" class="grow" title="カーブを見る対象。骨は、ボーン一覧で選んだものが出ます"></select>
+          <button id="curve-fit" class="btn" title="見えているカーブ全体を収める（カーブの上で A または F）">全体</button>
+        </div>
+        <div class="curve-main" id="curve-main">
+          <div class="curve-channels">
+            <div id="curve-channels"></div>
+            <div class="btn-grid">
+              <button id="curve-show-all" class="btn" title="すべてのチャンネルを表示">全て</button>
+              <button id="curve-show-pos" class="btn" title="移動だけ表示">移動</button>
+              <button id="curve-show-rot" class="btn" title="回転だけ表示">回転</button>
+            </div>
+          </div>
+          <canvas id="curve-canvas" class="curve-canvas"
+                  title="ホイール：拡大縮小（Shift 横だけ / Ctrl 縦だけ）　中ボタンドラッグ・Alt+左ドラッグ：移動　Alt+右ドラッグ：拡大縮小　上の目盛りをドラッグ：フレーム移動　A / F：全体を収める"></canvas>
+        </div>
+        <div id="curve-status" class="hint">ボーンかカメラを選ぶとカーブが出ます</div>
+      </div>
+    </div>
+
     <div class="float-panel" id="panel-dynamics" style="left:662px; top:8px" hidden>
       <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">揺れもの<span class="caret">▾</span></button>
       <div class="float-panel-body">
