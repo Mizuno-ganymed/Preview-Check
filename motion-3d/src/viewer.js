@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { verticalFov } from './cameras.js';
 
 const VIEW_DIRS = {
   persp: new THREE.Vector3(0.9, 0.5, 1.5),
@@ -245,6 +246,7 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     // 実際に描画に使うカメラ。FBX 内のカメラに切り替えられる。
     // this.camera は「自由に動かせるカメラ」で、OrbitControls はこちらに紐づく。
     this.activeCamera = this.camera;
+    this.onBeforeRender = null;          // 描く直前に呼ぶ（カメラアイコンの位置合わせなど）
 
     this._resizeObserver = new ResizeObserver(() => this.resize());
     this._resizeObserver.observe(canvas.parentElement);
@@ -653,6 +655,8 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     const cam = this.activeCamera;
     if (cam !== this.camera && cam.isPerspectiveCamera) {
       cam.aspect = this.camera.aspect;
+      // フィルムの大きさが分かるカメラは、縦横比が変わるたびに画角を出し直す（Maya と同じ決め方）
+      if (cam.userData.lens) cam.fov = verticalFov(cam.userData.lens, cam.aspect);
       cam.updateProjectionMatrix();
     }
   }
@@ -699,6 +703,7 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
 
   render() {
     const cam = this.activeCamera;
+    if (this.onBeforeRender) this.onBeforeRender();
     if (cam === this.camera) this.controls.update();
     if (this.pivotMarker.visible) this._sizePivotMarker();
     if (this._planeFade && this.originPlane.visible) {

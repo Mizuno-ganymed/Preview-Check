@@ -74,7 +74,7 @@ export function analyze(root) {
   root.traverse((o) => {
     if (o.isBone) bones++;
     if (o.isLine) curves++;        // FBX の NurbsCurve（リグのコントローラ形状など）
-    if (o.isCamera) cameras++;
+    if (o.isCamera && !o.userData.mcView) cameras++;
     if (!o.isMesh) return;
     meshes++;
     if (o.isSkinnedMesh) skinned++;
@@ -272,7 +272,7 @@ export class Actor {
     // カメラだけの FBX（メッシュも本物のボーンも無い）。Maya の書き出しスクリプトの
     // xxx_camera.fbx がこれ。画面のフィットや並列比較の対象からは外す。
     let hasCamera = false;
-    root.traverse((o) => { if (o.isCamera) hasCamera = true; });
+    root.traverse((o) => { if (o.isCamera && !o.userData.mcView) hasCamera = true; });
     this.cameraOnly = hasCamera && !this.hasMesh && !this.bones.some((b) => b.isBone);
 
     this.stats = analyze(root);
