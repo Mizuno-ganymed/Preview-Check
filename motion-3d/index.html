@@ -149,7 +149,7 @@
         <p class="big">FBX ファイルをドロップ</p>
         <p>モデル FBX とモーション専用 FBX の両方に対応しています。</p>
         <p class="dim">左クリック=ボーン選択　左ドラッグ=スクラブ　中ドラッグ=パン　右ドラッグ=回転　右クリック=メニュー</p>
-        <p class="dim">Space=再生/停止　←/→=1フレーム　Shift+←/→=10フレーム　F=フィット</p>
+        <p class="dim">Space=再生/停止　←/→=1フレーム　Shift+←/→=10フレーム　F=選択にフィット　A=全体にフィット</p>
         <p class="dim">Maya から書き出すスクリプト：
           <a href="maya/motioncheck3d_export.py" download="motioncheck3d_export.py" style="color: var(--accent); pointer-events: auto">ダウンロード</a></p>
       </div>
@@ -191,7 +191,8 @@
           <button class="btn" data-view="right">右</button>
           <button class="btn" data-view="top">上</button>
         </div>
-        <button id="btn-fit" class="btn wide">全体にフィット (F)</button>
+        <button id="btn-fit-sel" class="btn wide" title="選んでいるボーン（無ければ、選んでいるアクター）が画面に収まるように寄る。見ている向きは変えない">選択にフィット (F)</button>
+        <button id="btn-fit" class="btn wide" title="表示中のもの全部が画面に収まるようにカメラを置き直す">全体にフィット (A)</button>
         <label class="chk"><input type="checkbox" id="cam-follow"> ルートモーション追従</label>
         <label class="chk"><input type="checkbox" id="cam-bonelock"> 選択ボーンにカメラ追従</label>
         <hr>
