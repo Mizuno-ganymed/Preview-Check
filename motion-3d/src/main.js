@@ -409,7 +409,19 @@ function recomputeDuration() {
  * 再生
  * ================================================================== */
 function setPlaying(p) {
-  state.playing = p && state.duration > 0;
+  const on = p && state.duration > 0;
+  // ループを切って範囲の終わりで止まっているときは、範囲の先頭から再生し直す
+  // （そのままだと、再生を押してもすぐ止まって動かない）。
+  if (on && !state.playing && !state.loop) {
+    const { start, end } = playRange();
+    const to = Math.min(end / state.fps, playDuration());
+    if (state.time >= to - 1e-6) {
+      state.time = start / state.fps;
+      applyTime();
+      updateTransportUI();
+    }
+  }
+  state.playing = on;
   ui.btnPlay.textContent = state.playing ? '❚❚' : '▶';
 }
 
@@ -1070,7 +1082,8 @@ for (const el of [ui.showMesh, ui.showSkeleton, ui.showGrid, ui.showAxes, ui.sho
 ui.showWire.addEventListener('change', applyWireframe);
 ui.matMode.addEventListener('change', applyMaterialMode);
 ui.bgColor.addEventListener('input', () => viewer.setBackground(ui.bgColor.value));
-for (const sw of document.querySelectorAll('.sw')) {
+// 背景の色見本だけ（ペイントの色見本も同じ .sw なので、data-bg を持つものに限る）
+for (const sw of document.querySelectorAll('.sw[data-bg]')) {
   sw.addEventListener('click', () => {
     ui.bgColor.value = sw.dataset.bg;
     viewer.setBackground(sw.dataset.bg);
@@ -1173,6 +1186,16 @@ function setupFloatingPanel(panel) {
 
 const floatPanels = [...document.querySelectorAll('.float-panel')];
 floatPanels.forEach(setupFloatingPanel);
+
+// 起動時に出ている 2 枚（カメラ・録画）は縦に並べる。カメラパネルの高さは
+// フォントで変わるので、決め打ちにせず実際の高さから録画パネルの位置を決める。
+{
+  const cam = document.getElementById('panel-camera');
+  const rec = document.getElementById('panel-record');
+  if (cam && rec && !cam.hidden && !rec.hidden && cam.offsetHeight > 0) {
+    clampPanel(rec, rec.offsetLeft, cam.offsetTop + cam.offsetHeight + 8);
+  }
+}
 
 /* --- パネルごとの表示 / 非表示（右クリックの「表示パネル」から） --- */
 
@@ -1336,7 +1359,7 @@ ui.rangeReset.addEventListener('click', resetRange);
 ui.fpsSelect.addEventListener('change', () => {
   if (ui.fpsSelect.value === 'custom') {
     ui.fpsCustom.hidden = false;
-    state.fps = parseInt(ui.fpsCustom.value, 10) || 30;
+    state.fps = Math.max(1, parseInt(ui.fpsCustom.value, 10) || 30);
   } else {
     ui.fpsCustom.hidden = true;
     state.fps = parseInt(ui.fpsSelect.value, 10);
@@ -1374,6 +1397,10 @@ window.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
   const step = e.shiftKey ? 10 : 1;
+  // Ctrl+S（保存）や Ctrl+F（検索）など、ブラウザの操作と取り違えないように、
+  // 修飾キーを押しているときは文字キーのショートカットを走らせない（Ctrl+Z だけは別）。
+  const mod = e.ctrlKey || e.metaKey || e.altKey;
+  if (mod && /^Key/.test(e.code) && e.code !== 'KeyZ') return;
   switch (e.code) {
     case 'Space': e.preventDefault(); setPlaying(!state.playing); break;
     case 'ArrowLeft': e.preventDefault(); setPlaying(false); seekToFrame(currentFrame() - step); break;
@@ -2234,8 +2261,12 @@ function renderPaintLayers() {
     name.className = 'name';
     name.textContent = layer.name;
     name.title = `${layer.strokes.length} ストローク / ダブルクリックで名前を変更`;
-    // exe（Electron）には window.prompt が無いので、その場で書き換える
-    name.addEventListener('dblclick', () => {
+    // exe（Electron）には window.prompt が無いので、その場で書き換える。
+    // dblclick ではなく click の 2 回目（detail === 2）で始める。1 回目のクリックで
+    // 一覧を作り直すので、dblclick は外されたボタンに届いてしまい、入力欄が出ない。
+    name.addEventListener('click', (e) => {
+      if (e.detail !== 2) return;
+      e.stopPropagation();          // 行のクリック（一覧の作り直し）を走らせない
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'name';

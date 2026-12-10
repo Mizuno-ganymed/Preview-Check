@@ -53,6 +53,7 @@ export function setupViewportInput(canvas, handlers = {}) {
     } else if (event.button === 2) {
       rightDown = true;
       rightMoved = false;
+      menuPending = false;
       rightX = event.clientX;
       rightY = event.clientY;
       // 回転の中心をカーソル位置から決めさせる。OrbitControls は押した時点では
@@ -94,26 +95,42 @@ export function setupViewportInput(canvas, handlers = {}) {
     }
   });
 
-  const endRight = () => {
+  // 右ボタンを押している最中に contextmenu が来たら、ここに控えて離すまで待つ
+  let menuPending = false;
+
+  const endRight = (event) => {
     if (!rightDown) return;
     rightDown = false;
     handlers.onRightUp?.();
+    if (menuPending) {
+      menuPending = false;
+      // 動かさずに離したときだけメニューを出す（ドラッグしたなら回転だったので出さない）
+      if (!rightMoved && event) handlers.onContextMenu?.(event.clientX, event.clientY);
+      rightMoved = false;
+    }
   };
 
   window.addEventListener('pointerup', (event) => {
     if (event.button === 0) endLeft(true, event);
-    else if (event.button === 2) endRight();
+    else if (event.button === 2) endRight(event);
   });
 
   window.addEventListener('pointercancel', (event) => {
     if (event.button === 0 || event.pointerType !== 'mouse') endLeft(false, event);
-    endRight();
+    endRight(null);
   });
 
-  // Windows / Chrome では contextmenu は pointerup の後に来るので、
-  // 直前に右ドラッグしていたかどうかで出し分けられる。
+  // contextmenu の来る順番は OS で違う。
+  //   Windows       … 右ボタンを離した後（pointerup の後）に来る。
+  //                    直前に右ドラッグしていたかどうかで出し分ける。
+  //   Mac / Linux   … 右ボタンを押した瞬間に来る。この時点ではクリックかドラッグか
+  //                    分からないので、離すまで待つ（endRight で出す）。
   canvas.addEventListener('contextmenu', (event) => {
     event.preventDefault();
+    if (rightDown) {
+      menuPending = true;
+      return;
+    }
     if (rightMoved) {
       rightMoved = false;
       return;

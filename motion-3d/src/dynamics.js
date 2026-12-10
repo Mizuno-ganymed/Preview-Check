@@ -395,6 +395,12 @@ export class SpringBones {
       }
     };
 
+    // 関節には、前回のベイクや表示で付けた回転が残っている（ミキサーは値の変わらない
+    // キーを書き直さない）。そのまま始めると、子の関節の出発点が毎回ちがってしまうので、
+    // まずアニメーションの向きへ戻す。同じ設定なら、何度焼いても同じ結果になる。
+    this.captureBase(toSource(0));
+    for (const j of this.joints) j.bone.quaternion.copy(j.base);
+
     // 先頭の姿勢で先端を置き、1 秒ぶん落ち着かせてから記録を始める
     poseAt(0);
     this.step(0, true);

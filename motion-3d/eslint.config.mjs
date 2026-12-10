@@ -27,6 +27,7 @@ const browserGlobals = {
   ResizeObserver: 'readonly',
   devicePixelRatio: 'readonly',
   alert: 'readonly',
+  getComputedStyle: 'readonly',
   localStorage: 'readonly',
   Node: 'readonly',
   MediaRecorder: 'readonly',
