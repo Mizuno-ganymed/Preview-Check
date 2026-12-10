@@ -56,6 +56,7 @@ _POSE_ATTRS = ('translate', 'rotate', 'scale', 'jointOrient', 'rotateAxis')
 _SHEAR = ('shearXY', 'shearXZ', 'shearYZ')
 _POSE_PLUG_RE = re.compile(
     r'^(?:(?:translate|rotate|scale|jointOrient|rotateAxis)[XYZ]?|shear(?:XY|XZ|YZ)?)$')
+_MEMBER_RE = re.compile(r'\.members\[(\d+)\]$')
 
 
 class ExportError(Exception):
@@ -373,15 +374,8 @@ def _free_joints(snap, warnings):
                         u'モデルが T スタンスになっていない可能性があります。'.format(failed))
 
 
-def _apply_bind_pose(char, warnings):
-    # まず bindPose ノードから（スキンに入っていない骨もここで戻る）
-    try:
-        cmds.dagPose(char['root'], restore=True, g=True, bindPose=True)
-    except RuntimeError:
-        pass
-
-    # 次に、スキンクラスターが覚えているバインド時の行列をそのまま当てる。
-    # ここが合っていれば、メッシュは変形の無い（バインドしたときの）形になる。
+def _skin_bind_matrices(char):
+    u"""スキンクラスターが覚えている、バインド時のワールド行列（インフルエンスの骨だけ）"""
     world = {}
     for skin in char['skins']:
         have_pre = set(cmds.getAttr(skin + '.bindPreMatrix', multiIndices=True) or [])
@@ -397,15 +391,90 @@ def _apply_bind_pose(char, warnings):
                 continue
             pre = cmds.getAttr('{0}.bindPreMatrix[{1}]'.format(skin, index))
             world[influence] = list(om.MMatrix(pre).inverse())
+    return world
 
-    failed = 0
-    for influence in sorted(world, key=lambda p: p.count('|')):      # 親から順に
+
+def _pose_node_matrices(char):
+    u"""bindPose ノードが覚えている、バインド時のワールド行列。
+
+    スキンに入っていない骨（前腕やすねなど、ねじり骨の親になっている骨）は
+    スキンクラスターに記録が無いので、こちらから取る。
+    """
+    joints = set(char['joints'])
+    nodes = []
+    try:
+        # スキンクラスターにつながっている bindPose ノードを先に見る
+        for skin in char['skins']:
+            nodes.extend(cmds.listConnections(skin + '.bindPose', source=True, destination=False,
+                                              type='dagPose') or [])
+        nodes.extend(sorted(set(cmds.listConnections(char['joints'], source=False, destination=True,
+                                                     type='dagPose') or [])))
+    except (RuntimeError, ValueError):
+        pass
+    world, seen = {}, set()
+    for node in nodes:
+        if node in seen:
+            continue
+        seen.add(node)
         try:
-            cmds.xform(influence, worldSpace=True, matrix=world[influence])
+            if not cmds.getAttr(node + '.bindPose'):
+                continue
+            have = set(cmds.getAttr(node + '.worldMatrix', multiIndices=True) or [])
+            pairs = cmds.listConnections(node + '.members', source=True, destination=False,
+                                         plugs=True, connections=True) or []
+        except (RuntimeError, ValueError):
+            continue
+        for i in range(0, len(pairs) - 1, 2):
+            found = _MEMBER_RE.search(pairs[i])
+            if not found or int(found.group(1)) not in have:
+                continue
+            joint = _long(pairs[i + 1].rsplit('.', 1)[0])
+            if joint not in joints or joint in world:
+                continue
+            try:
+                world[joint] = list(cmds.getAttr('{0}.worldMatrix[{1}]'.format(node, found.group(1))))
+            except (RuntimeError, ValueError):
+                pass
+    return world
+
+
+def _names(joints, limit=4):
+    names = [_short(j).rsplit(':', 1)[-1] for j in joints[:limit]]
+    return u'、'.join(names) + (u' ほか' if len(joints) > limit else u'')
+
+
+def _apply_bind_pose(char, warnings):
+    u"""骨をバインドしたときの位置・向きに戻す。
+
+    インフルエンスの骨はスキンクラスターの記録（これが合っていればメッシュは
+    変形の無い形になる）、それ以外の骨は bindPose ノードの記録を使う。
+    """
+    world = _pose_node_matrices(char)
+    world.update(_skin_bind_matrices(char))
+
+    by_depth = sorted(world, key=lambda p: p.count('|'))            # 親から順に
+    for joint in by_depth:
+        try:
+            cmds.xform(joint, worldSpace=True, matrix=world[joint])
         except RuntimeError:
-            failed += 1
-    if failed:
-        warnings.append(u'{0}: バインドポーズに戻せない骨が {1} 本ありました。'.format(char['name'], failed))
+            pass
+
+    # 本当にその位置・向きになったか確かめる
+    wrong = []
+    for joint in by_depth:
+        now = cmds.xform(joint, q=True, worldSpace=True, matrix=True)
+        if any(abs(a - b) > 1e-3 for a, b in zip(world[joint], now)):
+            wrong.append(joint)
+    if wrong:
+        warnings.append(u'{0}: T スタンスに戻せなかった骨が {1} 本あります（{2}）。'.format(
+            char['name'], len(wrong), _names(wrong)))
+
+    # 記録が無いのに、下に記録のある骨がぶら下がっている骨は、いまの姿勢のまま残る
+    no_data = [j for j in char['joints']
+               if j not in world and any(k.startswith(j + '|') for k in world)]
+    if no_data:
+        warnings.append(u'{0}: バインドポーズの記録が無い骨が {1} 本あり、いまの姿勢のままです（{2}）。'.format(
+            char['name'], len(no_data), _names(no_data)))
 
 
 def _is_restored(snap, tolerance=1e-4):
