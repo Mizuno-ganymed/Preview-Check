@@ -1215,6 +1215,8 @@ class FBXTreeParser {
 						filmWidth: cameraAttribute.FilmWidth ? cameraAttribute.FilmWidth.value : null,
 						filmHeight: cameraAttribute.FilmHeight ? cameraAttribute.FilmHeight.value : null,
 						gateFit: cameraAttribute.GateFit ? cameraAttribute.GateFit.value : null,
+						// MotionCheck 3D で足した行：焦点距離に打たれたキー（ズーム）。無ければ null
+						focalLengthCurve: findCameraAttributeCurve( cameraAttribute.id, 'FocalLength' ),
 					};
 					break;
 
@@ -4344,6 +4346,39 @@ function getFbxVersion( text ) {
 	}
 
 	throw new Error( 'THREE.FBXLoader: Cannot find the version number for the file given.' );
+
+}
+
+// MotionCheck 3D で足した関数：カメラの属性（焦点距離など）に付いたアニメーションカーブを探す。
+// 本家の FBXLoader は位置・回転・スケールとモーフしか読まないので、ズームのキーが捨てられてしまう。
+// 返すのは { times: 秒の配列, values: 値の配列 }。無ければ null。
+function findCameraAttributeCurve( attributeID, propertyName ) {
+
+	const rawCurves = fbxTree.Objects.AnimationCurve;
+	const attributeLinks = connections.get( attributeID );
+	if ( rawCurves === undefined || attributeLinks === undefined ) return null;
+
+	for ( const curveNodeLink of attributeLinks.children ) {
+
+		if ( curveNodeLink.relationship !== propertyName ) continue;
+
+		const curveNodeLinks = connections.get( curveNodeLink.ID );
+		if ( curveNodeLinks === undefined ) continue;
+
+		for ( const curveLink of curveNodeLinks.children ) {
+
+			const rawCurve = rawCurves[ curveLink.ID ];
+			if ( rawCurve === undefined || ! rawCurve.KeyTime || ! rawCurve.KeyValueFloat ) continue;
+
+			const times = Array.from( rawCurve.KeyTime.a, convertFBXTimeToSeconds );
+			const values = Array.from( rawCurve.KeyValueFloat.a );
+			if ( times.length > 0 && times.length === values.length ) return { times, values };
+
+		}
+
+	}
+
+	return null;
 
 }
 

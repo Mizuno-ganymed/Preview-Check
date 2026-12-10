@@ -643,8 +643,11 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
   setActiveCamera(cam) {
     this.activeCamera = cam || this.camera;
     if (this.activeCamera !== this.camera && this.activeCamera.isPerspectiveCamera) {
-      this.activeCamera.near = this.camera.near;
-      this.activeCamera.far = this.camera.far;
+      // 親（ロケーターなど）にスケールが掛かったカメラは、near/far もその倍率で伸びてしまうので割り戻す
+      this.activeCamera.updateWorldMatrix(true, false);
+      const s = this.activeCamera.getWorldScale(_tmp).z || 1;
+      this.activeCamera.near = this.camera.near / s;
+      this.activeCamera.far = this.camera.far / s;
     }
     this._syncAspect();
   }
