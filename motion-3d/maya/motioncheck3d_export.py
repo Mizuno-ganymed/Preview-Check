@@ -21,6 +21,10 @@
 #   7. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
 #        <名前>_<キャラ名>_model.fbx   … メッシュ + スケルトン。アニメーションなし
 #   8. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
+#   9. 保存ダイアログの「プレイブラストのプレビュー動画（mp4）も作る」にチェックを
+#      入れたときは、選んだカメラでプレイブラストして、同じフォルダに動画を作る
+#        <名前>_preview.mp4            … H.264。タイムラインのサウンドがあれば音声つき
+#      （ffmpeg が必要。PATH が通っているか、下の FFMPEG_PATH にフルパスを書く）
 #
 # ダイアログを出さずに書き出したいときは、run(r'D:/out/shot01.fbx') のように
 # 書き出し先を渡します（バッチモードでは、シーンと同じフォルダの中の
@@ -39,8 +43,10 @@ from __future__ import print_function
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import traceback
 
 import maya.api.OpenMaya as om
@@ -62,12 +68,26 @@ EXPORT_CAMERAS = True
 EXPORT_BG = True
 # True: テクスチャを FBX に埋め込む（MotionCheck 3D でそのまま表示される）
 EMBED_TEXTURES = True
+# ---- プレイブラストのプレビュー動画（mp4）。保存ダイアログのチェックを入れたときだけ作る ----
+# ffmpeg のパス（空なら PATH から探す）。例: FFMPEG_PATH = r'C:\ffmpeg\bin\ffmpeg.exe'
+FFMPEG_PATH = ''
+# 画質（CRF。小さいほど高画質・大容量。28=低 / 23=中 / 18=高 / 14=最高）
+PLAYBLAST_CRF = 18
+# True: HUD・カメラ名などを焼き込む
+PLAYBLAST_HUD = True
+# True: タイムラインのサウンドがあれば音声も入れる
+PLAYBLAST_AUDIO = True
 # FBX のバージョン（three.js の FBXLoader が確実に読める 7.5 系）
 FBX_VERSION = 'FBX201800'
 
 TITLE = u'MotionCheck 3D 書き出し'
 # 前回の書き出し先を覚えておく名前（Maya のプリファレンスに入る）
 _LAST_DIR_VAR = 'motioncheck3d_export_dir'
+# 前回の「プレビュー動画も作る」のチェックと、選んだカメラ
+_PB_VAR = 'motioncheck3d_playblast'
+_PB_CAM_VAR = 'motioncheck3d_playblast_cam'
+_PB_SEEN_VAR = 'motioncheck3d_playblast_seen'
+CURRENT_VIEW = u'（現在のビュー）'
 
 # ジョイントの姿勢を決めるアトリビュート（T スタンスにするとき、ここへの接続を一時的に外す）
 _POSE_ATTRS = ('translate', 'rotate', 'scale', 'jointOrient', 'rotateAxis')
@@ -385,8 +405,56 @@ def _split_output(path, chars, default_name):
     return out_dir, base or default_name
 
 
-def _ask_output(scene_path, chars, default_name):
-    u"""書き出し先のフォルダとファイル名を聞く。取り消されたら None"""
+def _camera_labels(cameras):
+    u"""カメラの選択肢に出す名前（重ならない最短の名前） → フルパス"""
+    labels = []
+    for cam in cameras:
+        short = (cmds.ls(cam) or [cam])[0]
+        labels.append((short, cam))
+    return labels
+
+
+def _mel_string(text):
+    return u'"' + text.replace(u'\\', u'\\\\').replace(u'"', u'\\"') + u'"'
+
+
+def _define_option_procs(labels, checked, selected):
+    u"""保存ダイアログの右側に出す「オプション」欄（チェックボックスとカメラ）を作る MEL
+
+    fileDialog2 のオプション欄は MEL のプロシージャで作る決まりなので、ここで定義する。
+    「書き出す」を押したときに、チェックとカメラを optionVar に控える。
+    """
+    items = u''.join(u'    menuItem -label {0};\n'.format(_mel_string(label))
+                     for label in [CURRENT_VIEW] + [l for l, _ in labels])
+    names = [CURRENT_VIEW] + [l for l, _ in labels]
+    index = names.index(selected) + 1 if selected in names else (2 if labels else 1)
+    mel.eval(u'''
+global proc mc3dExportOptionsCreate(string $parent) {{
+    setParent $parent;
+    columnLayout -adjustableColumn true -rowSpacing 8;
+    checkBox -label {check_label} -value {checked} mc3dPbCheck;
+    optionMenu -label {cam_label} mc3dPbCam;
+{items}    optionMenu -e -select {index} mc3dPbCam;
+    text -align "left" -label {note};
+}}
+global proc mc3dExportOptionsCommit(string $parent) {{
+    optionVar -intValue "{pb}" `checkBox -q -value mc3dPbCheck`;
+    optionVar -stringValue "{cam}" `optionMenu -q -value mc3dPbCam`;
+    optionVar -intValue "{seen}" 1;
+}}
+'''.format(check_label=_mel_string(u'プレイブラストのプレビュー動画（mp4）も作る'),
+           cam_label=_mel_string(u'動画のカメラ'),
+           note=_mel_string(u'動画は「名前_preview.mp4」で同じフォルダにできます（ffmpeg が必要）'),
+           checked=1 if checked else 0, items=items, index=index,
+           pb=_PB_VAR, cam=_PB_CAM_VAR, seen=_PB_SEEN_VAR))
+
+
+def _ask_output(scene_path, chars, default_name, cameras=()):
+    u"""書き出し先のフォルダとファイル名、プレビュー動画を作るかを聞く。
+
+    返すのは (フォルダ, ファイル名の頭, 動画を作るか, 動画のカメラ（None は現在のビュー）)。
+    取り消されたら None
+    """
     scene_dir = os.path.dirname(scene_path)
     start_dir = ''
     if cmds.optionVar(exists=_LAST_DIR_VAR):
@@ -396,21 +464,165 @@ def _ask_output(scene_path, chars, default_name):
         if not os.path.isdir(start_dir):
             start_dir = scene_dir
 
-    picked = cmds.fileDialog2(
+    labels = _camera_labels(cameras)
+    checked = bool(cmds.optionVar(q=_PB_VAR)) if cmds.optionVar(exists=_PB_VAR) else False
+    selected = cmds.optionVar(q=_PB_CAM_VAR) if cmds.optionVar(exists=_PB_CAM_VAR) else ''
+
+    args = dict(
         fileMode=0, dialogStyle=2,
         caption=u'書き出し先とファイル名（この名前の後ろに _model / _anim / _camera / _bg が付きます）',
         okCaption=u'書き出す',
         fileFilter='FBX (*.fbx)',
         # フォルダにファイル名まで付けて渡すと、その名前が入った状態で開く
         startingDirectory=os.path.join(start_dir, default_name + '.fbx').replace('\\', '/'))
+
+    # 保存ダイアログの右側に、チェックボックスとカメラの欄を足す。
+    # 足せなかったとき（古い Maya など）は、ふつうの保存ダイアログのあとで聞く
+    picked = None
+    with_options = False
+    try:
+        _define_option_procs(labels, checked, selected)
+        cmds.optionVar(intValue=(_PB_SEEN_VAR, 0))
+        picked = cmds.fileDialog2(optionsUICreate='mc3dExportOptionsCreate',
+                                  optionsUICommit='mc3dExportOptionsCommit', **args)
+        with_options = True
+    except (RuntimeError, TypeError):
+        traceback.print_exc()
+    if not with_options:
+        picked = cmds.fileDialog2(**args)
     if not picked:
         return None
+
+    if with_options and cmds.optionVar(q=_PB_SEEN_VAR):
+        playblast = bool(cmds.optionVar(q=_PB_VAR))
+        selected = cmds.optionVar(q=_PB_CAM_VAR) or ''
+    else:
+        yes = u'作る'
+        playblast = _dialog(u'プレイブラストのプレビュー動画（mp4）も作りますか？',
+                            [yes, u'作らない']) == yes
+        try:
+            cmds.optionVar(intValue=(_PB_VAR, int(playblast)))
+        except RuntimeError:
+            pass
+        if not selected and labels:
+            selected = labels[0][0]
+    camera = dict(labels).get(selected)             # 見つからなければ現在のビュー
+
     out_dir, base = _split_output(picked[0], chars, default_name)
     try:
         cmds.optionVar(stringValue=(_LAST_DIR_VAR, out_dir.replace('\\', '/')))
     except RuntimeError:
         pass
-    return out_dir, base
+    return out_dir, base, playblast, camera
+
+
+# ====================================================================
+# プレイブラストのプレビュー動画（mp4）
+#
+# PNG の連番でプレイブラストして、ffmpeg で H.264 の mp4 にする
+# （QuickTime Player でも再生できる形式：High / yuv420p / BT.709 / AAC）。
+# ====================================================================
+def _find_ffmpeg():
+    path = FFMPEG_PATH or shutil.which('ffmpeg')
+    return path if path and os.path.isfile(path) else None
+
+
+def _active_model_panel():
+    u"""フォーカス中のビューポート。無ければ、表示中の最初のビューポート"""
+    panel = cmds.getPanel(withFocus=True)
+    if panel and cmds.getPanel(typeOf=panel) == 'modelPanel':
+        return panel
+    for p in cmds.getPanel(visiblePanels=True) or []:
+        if cmds.getPanel(typeOf=p) == 'modelPanel':
+            return p
+    raise ExportError(u'ビューポート（modelPanel）が見つかりません。')
+
+
+def _timeline_sound():
+    u"""タイムラインに表示中のサウンドの (ファイルパス, 開始フレーム)。無ければ None"""
+    try:
+        slider = mel.eval('$tmp = $gPlayBackSlider')
+        node = cmds.timeControl(slider, q=True, sound=True)
+        if node and cmds.objExists(node):
+            path = cmds.getAttr(node + '.filename')
+            offset = cmds.getAttr(node + '.offset')
+            if path and os.path.isfile(path):
+                return path, offset
+    except Exception:
+        pass
+    return None
+
+
+def _playblast_mp4(output_path, camera, start, end, fps):
+    u"""camera（None なら現在のビュー）でプレイブラストして、output_path に mp4 を作る。大きさを返す"""
+    ffmpeg = _find_ffmpeg()
+    if not ffmpeg:
+        raise ExportError(u'ffmpeg が見つかりません。スクリプト先頭の FFMPEG_PATH に、'
+                          u'ffmpeg のフルパスを書いてください。')
+    if camera and not cmds.objExists(camera):
+        raise ExportError(u'カメラが見つかりません: {0}'.format(camera))
+    width = cmds.getAttr('defaultResolution.width')
+    height = cmds.getAttr('defaultResolution.height')
+    panel = _active_model_panel()
+    cmds.setFocus(panel)
+    now = cmds.currentTime(q=True)
+
+    temp_dir = tempfile.mkdtemp(prefix='mc3d_pb_')
+    base = os.path.join(temp_dir, 'pb')
+    try:
+        # 選んだカメラにビューを一時的に切り替え、終わったら元に戻す
+        orig_cam = cmds.modelPanel(panel, q=True, camera=True)
+        if camera:
+            cmds.modelPanel(panel, e=True, camera=camera)
+        try:
+            cmds.playblast(filename=base, format='image', compression='png',
+                           startTime=start, endTime=end, widthHeight=(width, height),
+                           percent=100, quality=100, framePadding=4,
+                           showOrnaments=PLAYBLAST_HUD, offScreen=True, viewer=False,
+                           forceOverwrite=True, clearCache=True)
+        finally:
+            if camera:
+                cmds.modelPanel(panel, e=True, camera=orig_cam)
+            cmds.currentTime(now)
+
+        if not [f for f in os.listdir(temp_dir) if f.lower().endswith('.png')]:
+            raise ExportError(u'プレイブラストの画像が書き出されませんでした。')
+
+        command = [ffmpeg, '-y', '-framerate', str(fps), '-start_number', str(int(start)),
+                   '-i', base + '.%04d.png']
+        sound = _timeline_sound() if PLAYBLAST_AUDIO else None
+        if sound:
+            audio_path, audio_offset = sound
+            # 音声の開始位置を、プレイブラストの開始フレームに合わせる
+            shift = (audio_offset - start) / fps
+            if shift > 0:
+                command += ['-itsoffset', '%.4f' % shift, '-i', audio_path]
+            else:
+                command += ['-ss', '%.4f' % -shift, '-i', audio_path]
+        # 縦横を偶数にし、BT.709 の色情報を付け、開いてすぐ再生できるようにする
+        command += [
+            '-vf', ('scale=trunc(iw/2)*2:trunc(ih/2)*2'
+                    ':out_color_matrix=bt709:out_range=tv,format=yuv420p'),
+            '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+            '-crf', str(PLAYBLAST_CRF), '-preset', 'veryfast',
+            '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+            '-color_range', 'tv', '-tag:v', 'avc1', '-movflags', '+faststart',
+        ]
+        if sound:
+            command += ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-shortest']
+        command += [output_path]
+
+        flags = 0x08000000 if os.name == 'nt' else 0    # Windows でコンソールの窓を出さない
+        done = subprocess.run(command, capture_output=True, text=True, creationflags=flags)
+        if done.returncode != 0:
+            print(done.stderr)
+            raise ExportError(u'ffmpeg の変換に失敗しました（詳しくはスクリプトエディタを見てください）。')
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise ExportError(u'動画が作られませんでした: {0}'.format(output_path))
+    return os.path.getsize(output_path)
 
 
 # ====================================================================
@@ -754,7 +966,7 @@ def _default_output(scene_path):
             _safe_name(os.path.splitext(os.path.basename(scene_path))[0]))
 
 
-def _export_all(output=None):
+def _export_all(output=None, playblast=None, playblast_camera=None):
     saved = _save_scene()
     if saved is None:
         return None
@@ -780,10 +992,23 @@ def _export_all(output=None):
     elif _is_batch():
         out_dir, scene_name = default_dir, default_name
     else:
-        asked = _ask_output(scene_path, chars, default_name)
+        asked = _ask_output(scene_path, chars, default_name, cameras)
         if asked is None:
             return None
-        out_dir, scene_name = asked
+        out_dir, scene_name, asked_playblast, asked_camera = asked
+        if playblast is None:
+            playblast, playblast_camera = asked_playblast, asked_camera
+    playblast = bool(playblast)
+
+    # 動画を作るのに ffmpeg が無いときは、長い書き出しを始める前に知らせる
+    if playblast and not _find_ffmpeg() and not output and not _is_batch():
+        go_on = u'動画なしで続ける'
+        answer = _dialog(u'ffmpeg が見つからないので、プレビュー動画（mp4）を作れません。\n\n'
+                         u'ffmpeg をインストールして PATH を通すか、スクリプト先頭の FFMPEG_PATH に\n'
+                         u'ffmpeg のフルパスを書いてください。', [go_on, u'やめる'])
+        if answer != go_on:
+            return None
+        playblast = False
 
     # 保存ダイアログが上書きを聞くのは、入力した名前そのもののファイルだけ。
     # 実際に作るのは後ろに _model などを付けたファイルなので、ここで確かめる
@@ -795,6 +1020,8 @@ def _export_all(output=None):
         planned.append('{0}_camera.fbx'.format(scene_name))
     if scenery:
         planned.append('{0}_bg.fbx'.format(scene_name))
+    if playblast:
+        planned.append('{0}_preview.mp4'.format(scene_name))
     existing = [n for n in planned if os.path.exists(os.path.join(out_dir, n))]
     if existing and not output and not _is_batch():
         overwrite = u'上書きする'
@@ -818,7 +1045,7 @@ def _export_all(output=None):
         'scene': scene_path, 'saved': did_save, 'dir': out_dir, 'chars': chars,
         'start': start, 'end': end, 'fps': fps,
         'files': [], 'errors': [], 'warnings': [], 'notes': [], 'cameras': [], 'bg': 0,
-        'baked': [],
+        'baked': [], 'movie': None,
     }
 
     selection = cmds.ls(selection=True, long=True) or []
@@ -881,6 +1108,16 @@ def _export_all(output=None):
         except RuntimeError:
             pass
 
+    # --- プレビュー動画（シーンを元に戻したあとの、いまのアニメーションを撮る） ---
+    if playblast:
+        path = os.path.join(out_dir, '{0}_preview.mp4'.format(scene_name))
+        try:
+            size = _playblast_mp4(path, playblast_camera, start, end, fps)
+            result['files'].append((path, size))
+            result['movie'] = _short(playblast_camera) if playblast_camera else CURRENT_VIEW
+        except (RuntimeError, ExportError, OSError) as err:
+            result['errors'].append(u'プレビュー動画: {0}'.format(str(err).strip()))
+
     # 書き出しの前に保存してあり、そのあとの変更は全部取り消したので、「変更なし」に戻す
     if clean:
         try:
@@ -904,6 +1141,8 @@ def _report(result):
         lines.append(u'背景・小物: メッシュ {0} 個'.format(result['bg']))
     elif EXPORT_BG:
         lines.append(u'背景・小物: なし（キャラクター以外に、表示されているメッシュがありません）')
+    if result['movie']:
+        lines.append(u'プレビュー動画: カメラ {0}'.format(result['movie']))
     if result['baked']:
         lines.append(u'コンストレイントで動くもの {0} 個は、動きをベイクして出しました（{1}）'.format(
             len(result['baked']), _names(result['baked'])))
@@ -928,14 +1167,17 @@ def _report(result):
     return u'\n'.join(lines)
 
 
-def run(output=None):
+def run(output=None, playblast=None, playblast_camera=None):
     u"""書き出しを実行する。結果（辞書）を返す。失敗・取り消しのときは None
 
     output: 書き出し先（例 r'D:/out/shot01.fbx'）。渡すとダイアログを出さず、
             D:/out に shot01_camera.fbx などを作る。省くと保存ダイアログで聞く。
+    playblast: True でプレビュー動画（名前_preview.mp4）も作る。省くと保存ダイアログの
+            チェックに従う（ダイアログを出さないときは作らない）。
+    playblast_camera: 動画のカメラ名。省くと、ダイアログで選んだカメラ（無ければ現在のビュー）。
     """
     try:
-        result = _export_all(output)
+        result = _export_all(output, playblast, playblast_camera)
     except ExportError as err:
         _dialog(u'{0}'.format(err))
         return None
