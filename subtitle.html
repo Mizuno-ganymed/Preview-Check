@@ -244,6 +244,7 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
       <div class="btns">
         <label class="btn" title="SRT / WebVTT ファイルを読み込みます">📄 SRT・VTT を読み込む<input type="file" id="importInput" accept=".srt,.vtt,text/vtt,text/plain"></label>
         <button class="btn" id="manualBtn" title="字幕なしで始め、再生しながら手で入れていきます" disabled>✍ 手で入れる</button>
+        <button class="btn full" id="hostTextsBtn" title="MotionCheck Video の「テキスト」で置いた文字を、字幕として読み込みます（文字・出す時間・上下の位置）" hidden>🔤 MotionCheck Video のテキストを読み込む</button>
       </div>
       <p class="note">字幕はこのブラウザに自動で保存され、同じ動画を開き直すと戻ります。</p>
     </div>
@@ -415,6 +416,21 @@ kbd{font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-wid
 
     <!-- 5 書き出し -->
     <div class="pane" data-pane="export" hidden>
+      <div id="hsBox" hidden>
+        <h2>MotionCheck Video へ送る</h2>
+        <p class="note">字幕を、MotionCheck Video の「テキスト」として送ります（動画には焼き付けません。送ったあとも、文字・位置・時間を直せます）。読み上げの声は、その文字に付いて、再生・録画・書き出しで鳴ります。</p>
+        <label class="chk"><input type="checkbox" id="hsTts" checked> 読み上げの声も送る</label>
+        <p class="note" id="hsTtsNote"></p>
+        <div class="row two"><label for="hsMode">いまのテキスト</label>
+          <select id="hsMode">
+            <option value="replace">入れ替える</option>
+            <option value="add">残して、追加する</option>
+          </select></div>
+        <div class="btns" style="margin-top:8px">
+          <button class="btn main full" id="hsSend" disabled>⬅ 字幕と読み上げを MotionCheck Video へ送って閉じる</button>
+        </div>
+        <p class="status" id="hsStatus"></p>
+      </div>
       <h2>字幕入りの動画（焼き付け）</h2>
       <div class="row two"><label for="exBitrate">画質</label>
         <select id="exBitrate">
@@ -486,6 +502,7 @@ const video = $('video');
 const S = {
   file: null, name: '', url: '', duration: 0, fps: 30, fpsDetected: 0,
   cues: [], selId: 0, nextId: 1,
+  hostTexts: [], // MotionCheck Video の「テキスト」で置いた文字（字幕の形。開くときに渡される）
   audio16: null, peaks: null, // 16kHz モノラル（音声認識用）と、波形（1 秒 100 点）
   timeMode: 'sec',
   view: { start: 0, pps: 60 }, // タイムラインの左端（秒）と、1 秒の幅（px）
@@ -2221,6 +2238,69 @@ function showResult(file, saved) {
   (btns.querySelector('.main') || btns.querySelector('button')).focus();
 }
 $('exVideo').addEventListener('click', exportVideo);
+
+// ====================================================================
+// MotionCheck Video へ送る（字幕 → テキスト、読み上げの声 → その文字に付く声）
+//   声は、モノラル・24kHz にして渡す（プロジェクトに入れたときに、大きくなりすぎないように）
+// ====================================================================
+const HS_RATE = 24000;
+async function ttsMonoPcm(buf) {
+  try {
+    const oc = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * HS_RATE)), HS_RATE);
+    const n = oc.createBufferSource();
+    n.buffer = buf;
+    n.connect(oc.destination);
+    n.start();
+    const out = await oc.startRendering();
+    return { sr: HS_RATE, pcm: out.getChannelData(0).slice() };
+  } catch (e) {
+    console.warn(e); // 作り直せない環境：そのままの速さで、左右をまとめて渡す
+    const a = buf.getChannelData(0), pcm = new Float32Array(a);
+    if (buf.numberOfChannels > 1) { const b = buf.getChannelData(1); for (let i = 0; i < pcm.length; i++) pcm[i] = (a[i] + b[i]) / 2; }
+    return { sr: buf.sampleRate, pcm };
+  }
+}
+function syncHostSend() {
+  if (!host || !host.ClipJoiner.receiveSubtitles) return;
+  $('hsBox').hidden = false;
+  const n = S.cues.filter((c) => c.text.trim()).length, v = ttsFresh().length;
+  $('hsSend').disabled = !S.file || !!S.busy || !n;
+  $('hsTts').disabled = !v;
+  $('hsTtsNote').textContent = !n ? '字幕がまだありません。' : v ? `字幕 ${n} 件のうち、${v} 件に声があります。` + (v < n ? '声のない字幕は、文字だけ送ります。' : '') : '読み上げの声は、まだ作っていません（「4 読み上げ」で作れます）。文字だけ送ります。';
+  $('hsSend').textContent = v && $('hsTts').checked ? '⬅ 字幕と読み上げを MotionCheck Video へ送って閉じる' : '⬅ 字幕を MotionCheck Video へ送って閉じる';
+}
+$('hsTts').addEventListener('change', syncHostSend);
+async function sendToHost() {
+  if (!host || S.busy) return;
+  const list = S.cues.filter((c) => c.text.trim());
+  if (!list.length) { toast('送る字幕がありません'); return; }
+  const withTts = $('hsTts').checked && !$('hsTts').disabled;
+  video.pause();
+  S.busy = 'send';
+  updateButtons();
+  $('hsStatus').textContent = '送る準備をしています…';
+  try {
+    const cues = [];
+    for (const c of list) {
+      const e = withTts ? ttsEntry(c) : null;
+      cues.push({ start: c.start, end: c.end, text: c.text.trim(), pos: c.pos === 'top' ? 'top' : style.pos, voice: e ? await ttsMonoPcm(e.buf) : null });
+    }
+    S.busy = null;
+    const r = host.ClipJoiner.receiveSubtitles({
+      cues, mode: $('hsMode').value, style: { size: style.size, color: style.color, box: !!style.box },
+      gain: ttsConf.gain / 100, duck: ttsConf.duck / 100,
+    });
+    $('hsStatus').textContent = r && r.ok ? '' : ((r && r.msg) || '送れませんでした');
+    if (!r || !r.ok) toast((r && r.msg) || '送れませんでした');
+  } catch (e) {
+    console.error(e);
+    $('hsStatus').textContent = '送れませんでした：' + ((e && e.message) || e);
+  } finally {
+    S.busy = null;
+    updateButtons();
+  }
+}
+$('hsSend').addEventListener('click', sendToHost);
 $('exCancel').addEventListener('click', () => { if (exCtl) exCtl.abort(); });
 
 // ====================================================================
@@ -2901,12 +2981,36 @@ function updateButtons() {
   $('aiFix').disabled = $('aiTr').disabled = busy || !n;
   $('undoBtn').disabled = !undoStack.length; $('redoBtn').disabled = !redoStack.length;
   $('fileInput').disabled = $('fileInput2').disabled = busy;
+  syncHostSend();
 }
 for (const id of ['fileInput', 'fileInput2']) $(id).addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
 // ドラッグ＆ドロップ（動画、または SRT / VTT）
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; $('drop').hidden = false; e.preventDefault(); } });
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop').hidden = true; } });
+// MotionCheck Video の「テキスト」で置いた文字を、字幕にする。auto：開いたときに、そのまま読み込む（字幕がまだないときだけ呼ぶ）
+function syncHostTexts() {
+  const n = S.hostTexts.length;
+  $('hostTextsBtn').hidden = !n;
+  $('hostTextsBtn').textContent = `🔤 MotionCheck Video のテキストを読み込む（${n} 件）`;
+}
+function loadHostTexts(auto) {
+  if (!S.file) { toast('先に動画を開いてください'); return; }
+  if (S.busy) { toast('処理中です'); return; }
+  const end = S.duration > 0 ? S.duration : Infinity;
+  const list = S.hostTexts.filter((c) => c.start < end - 0.02).map((c) => ({ ...c, end: Math.max(c.start + 0.04, Math.min(c.end, end)) }));
+  if (!list.length) { if (!auto) toast('この動画の時間の中に、読み込めるテキストがありません'); return; }
+  if (!auto && S.cues.length && !confirm(`いまの字幕 ${S.cues.length} 件を、MotionCheck Video のテキスト ${list.length} 件で置き換えます。よろしいですか？`)) return;
+  commit();
+  S.cues = list.map((c) => newCue(c.start, c.end, c.text, { pos: c.pos }));
+  S.selId = 0;
+  changed(true);
+  setTab('edit');
+  const cut = S.hostTexts.length - list.length;
+  toast(`MotionCheck Video のテキスト ${list.length} 件を、字幕として読み込みました` + (cut ? `（動画の終わりより後の ${cut} 件は、入れていません）` : ''));
+}
+$('hostTextsBtn').addEventListener('click', () => loadHostTexts(false));
+
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
@@ -2962,11 +3066,23 @@ drawTl();
 
 // checkEditor（親の画面）から呼ばれる入口
 window.SubtitleEditor = {
-  // { file, from（どこから来たか。表示用） }
+  // { file, from（どこから来たか。表示用）, texts（字幕として渡された文字。{ start, end, text, pos }）, textsAuto（字幕がまだなければ、開いたらそのまま読み込む） }
   open(opts) {
     if (S.busy) { toast('処理中です'); return; }
-    if (opts && opts.file && opts.file !== S.file) openFile(opts.file, opts.from || '');
+    if (!opts) return;
+    S.hostTexts = (Array.isArray(opts.texts) ? opts.texts : [])
+      .map((c) => ({ start: +c.start, end: +c.end, text: String(c.text || '').trim(), pos: c.pos === 'top' ? 'top' : '' }))
+      .filter((c) => c.text && isFinite(c.start) && isFinite(c.end) && c.start >= 0 && c.end > c.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    syncHostTexts();
+    $('hsMode').value = S.hostTexts.length ? 'replace' : 'add'; // テキストを字幕として渡されたときは、送り返すと入れ替え。渡されていないときは、いまのテキストを残す
+    if (opts.file && opts.file !== S.file) {
+      const file = opts.file;
+      openFile(file, opts.from || '').then(() => { if (opts.textsAuto && S.file === file && !S.cues.length) loadHostTexts(true); }).catch((e) => console.error(e));
+    }
   },
+  get hostTexts() { return S.hostTexts; },
+  get cues() { return S.cues.map(({ start, end, text, pos }) => ({ start, end, text, pos })); },
   get busy() { return S.busy; },
   stop() { video.pause(); },
 };

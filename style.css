@@ -216,7 +216,8 @@ body.dragover .drop-veil { display: flex; }
 
 /* 再生ボタンを動画ビューの中央に。
    広いとき : [時間 ……] [再生ボタン] […… In・キー・Out]
-   中くらい : [時間] [再生ボタン・記憶] ／ 2段目に In・キー・Out（再生ボタンの並びに「記憶」「記憶を表示」が入ったので、780px までこの形）
+   中くらい : [時間] [再生ボタン・記憶] ／ 2段目に In・キー・Out（再生ボタンの並びに「記憶」「記憶を表示」が入ったので、780px までこの形。
+              1210y で「参考画追加」「画像保存」も入ったので、865px までこの形）
    狭いとき : 再生ボタン ／ 時間 ／ In・キー・Out
    （構図ガイドのボタンは、1209t から、上のバーのクリップ尺の倍率表示の左隣） */
 .center { container-type: inline-size; }
@@ -226,17 +227,23 @@ body.dragover .drop-veil { display: flex; }
 .tp-right { justify-content: flex-end; }
 .guides-chk { white-space: nowrap; }
 /* 構図ガイドのボタン：表示している間は色が付く */
-/* 少し狭いとき（幅 1440 前後の画面）：1 段のまま収める。左右の欄を中身の幅にして、In・キー・Out のキー名の表示をしまう */
-@container (min-width: 781px) and (max-width: 960px) {
-  .transport { grid-template-columns: max-content auto max-content; justify-content: space-between; column-gap: 6px; }
+/* 少し狭いとき（幅 1440〜1680 前後の画面）：1 段のまま収める。左右の欄を中身の幅にして、In・キー・Out のキー名の表示をしまう。ボタンの間も少し詰める */
+@container (min-width: 866px) and (max-width: 1130px) {
+  /* 左右の欄は、中身の幅より狭くしない。余裕があるときは左右を同じ幅にする（再生ボタンの並びが、まんなかに来る） */
+  .transport { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); column-gap: 6px; }
+  .tp-center { gap: 3px; }
   .tp-right .kbd-hint { display: none; }
-  .mem-btns { margin-left: 2px; }
-  .mem-btns .btn { padding-left: 6px; padding-right: 6px; }
+  .tp-right .btn { padding-left: 8px; padding-right: 8px; }
+  /* （.transport を付けて、下のほうにある元の決まりより強くする） */
+  .transport .mem-btns { margin-left: 2px; }
+  .transport .mem-btns .btn { padding-left: 6px; padding-right: 6px; }
+  .transport #refAddBtn { margin-right: 2px; padding-left: 6px; padding-right: 6px; }
 }
 /* 狭いとき：1 段目に 時間・フレーム数（左）と In・キー・Out（右）、2 段目に再生ボタン。
    （時間と再生ボタンを同じ段に並べると、時間の欄が足りず、文字が再生ボタンの下に隠れる） */
-@container (max-width: 780px) {
+@container (max-width: 865px) {
   .transport { grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: "tc edit" "center center"; }
+  body:not(.mobile) .tp-center { flex-wrap: wrap; justify-content: center; } /* 入りきらない幅では、はみ出さずに折り返す */
   .tp-left { display: contents; }
   .timecode { grid-area: tc; justify-self: start; }
   .tp-center { grid-area: center; justify-self: center; }
@@ -251,6 +258,7 @@ body.dragover .drop-veil { display: flex; }
   body:not(.mobile) .transport { padding-left: 8px; padding-right: 8px; }
   body:not(.mobile) .tp-center { gap: 3px; flex-wrap: wrap; justify-content: center; }
   body:not(.mobile) .mem-btns { margin-left: 3px; }
+  body:not(.mobile) #refAddBtn { margin-right: 3px; }
 }
 /* 再生画面を画面にフィット：プレビューの欄（上のバー・画面・再生ボタン）をウインドウいっぱいに広げる */
 #fitBtn, #loopBtn, #cacheBtn { display: inline-flex; align-items: center; justify-content: center; }
@@ -274,15 +282,15 @@ body.fit-view .mode-bar > * { flex: none; }
 body.fit-view .mode-info { display: none; }
 body.fit-view .transport { padding-top: 6px; padding-bottom: 6px; }
 /* 少し狭いとき：ボタンの間と左右の余白を詰めて、時間・フレーム数の欄を広く取る */
-@container (min-width: 781px) and (max-width: 1240px) {
+@container (min-width: 866px) and (max-width: 1240px) {
   body.fit-view:not(.mobile) .transport { padding-left: 6px; padding-right: 6px; column-gap: 6px; }
   body.fit-view:not(.mobile) .tp-center { gap: 3px; }
   body.fit-view:not(.mobile) .mem-btns { margin-left: 3px; }
 }
-@container (max-width: 780px) {
-  /* 狭い画面では、編集のボタンをしまって1段にする（画面を広く使う） */
+@container (max-width: 865px) {
+  /* 狭い画面では、編集のボタン（In・キー・Out、参考画追加）をしまって1段にする（画面を広く使う） */
   body.fit-view .transport { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tc center"; }
-  body.fit-view .tp-right { display: none; }
+  body.fit-view .tp-right, body.fit-view #refAddBtn { display: none; }
   body.fit-view .tp-center { justify-self: end; }
   /* ボタンの間と左右の余白を詰めて、時間・フレーム数の欄を広く取る */
   body.fit-view:not(.mobile) .transport { padding-left: 10px; padding-right: 10px; }
@@ -311,8 +319,8 @@ body.fit-view .toast:not(.anchored) { bottom: auto; top: calc(52px + env(safe-ar
 .drop-lamp { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; color: #8c96a1; cursor: pointer; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; vertical-align: baseline; }
 .drop-lamp[hidden] { display: none !important; }
 .timecode #tcFrames:empty + .drop-lamp { margin-left: 0; }
-/* 再生の欄が狭いとき（幅 1440 前後までの画面）は、フレーム数の下の行に出す（横に並べると、再生ボタンに重なる） */
-@container (max-width: 960px) {
+/* 再生の欄が狭いとき（幅 1680 前後までの画面）は、フレーム数の下の行に出す（横に並べると、再生ボタンに重なる） */
+@container (max-width: 1130px) {
   .timecode .drop-lamp { display: flex; margin: 1px 0 0; }
 }
 .drop-lamp i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #5a636d; }
@@ -572,13 +580,14 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
   text-shadow: 0 1px 2px #000; pointer-events: none;
 }
 .pc-body { position: absolute; left: 0; right: 0; top: 15px; bottom: 0; border-radius: 0 0 4px 4px; overflow: hidden; }
-/* マウスを乗せると出るボタン：クリップリストと同じ大きさで、クリップの中央に出す
+/* クリップを右クリックすると出るボタン（1210y から。それまでは、マウスを乗せると出た）：クリップリストと同じ大きさで、クリップの中央に出す
    （クリップが狭いときははみ出して表示。タイムラインの端では内側へずらす：placeTlActs） */
 .pc-acts {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; gap: 3px; z-index: 6;
   white-space: nowrap; cursor: grab;
 }
-.pclip:hover .pc-acts { display: flex; }
+.pclip.acts-open .pc-acts { display: flex; }
+.pclip.acts-open { z-index: 5; }
 .pclip.dragging .pc-acts { display: none; }
 .pc-acts button {
   border: 1px solid #4a5164; background: #2a2f3a; border-radius: 6px; padding: 0 4px; min-width: 27px;
@@ -703,11 +712,19 @@ body.mobile .rv-box .btn { min-height: 36px; }
 }
 .mem-btns { display: inline-flex; margin-left: 8px; }
 .mem-btns .btn { padding: 5px 8px; white-space: nowrap; touch-action: none; }
-.mem-btns .btn:first-child { border-radius: 7px 0 0 7px; }
-.mem-btns .btn:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
-/* 「記憶を表示」の「記憶を」は、幅に余裕があるときだけ出す（狭いときは「記憶｜表示」） */
+.mem-btns .btn { border-radius: 0; margin-left: -1px; }
+.mem-btns .btn:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
+.mem-btns .btn:last-child { border-radius: 0 7px 7px 0; }
+#imgSaveBtn.on { background: #343a4a; border-color: #6b7488; }
+/* 画像保存のメニュー：ボタンの上に開く（場所は app.js で決める）。見た目は、クリップのメニュー（.clip-menu）と同じ */
+.save-menu { min-width: 0; }
+.save-menu button[hidden] { display: none; }
+.save-menu button { white-space: nowrap; }
+/* 「参考画追加」：先頭へボタンの左隣 */
+#refAddBtn { padding: 5px 8px; white-space: nowrap; margin-right: 8px; }
+/* 「記憶を表示」の「記憶を」、「画像保存」の「画像」は、幅に余裕があるときだけ出す（狭いときは「記憶｜表示｜保存」） */
 .mem-long { display: none; }
-@container (min-width: 1090px) { .mem-long { display: inline; } }
+@container (min-width: 1200px) { .mem-long { display: inline; } }
 #memShowBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #pipScaleBar { padding: 1px 4px; font-size: 12px; }
 .prop-tool #pipScaleBar, .prop-tool #pipTrackBar { padding: 3px 6px; font-size: 13px; }
@@ -1006,6 +1023,12 @@ body.mobile .mem-btns { margin-left: 0; gap: 8px; }
 body.mobile .mem-btns .btn { border-radius: 7px; margin-left: 0; }
 body.mobile .mem-long { display: inline; }
 body.mobile .mem-btns .btn { min-height: 40px; padding: 6px 16px; font-size: 14px; }
+/* 「画像保存」は、スマホ用の画面では「保存」と出す（3 段目は、In ・ 記憶 ・ 記憶を表示 ・ 保存 ・ Out）。狭い画面では、左右の余白を詰める */
+body.mobile #imgSaveBtn .mem-long { display: none; }
+@media (max-width: 419px) { body.mobile .mem-btns .btn { padding-left: 10px; padding-right: 10px; } body.mobile .mem-btns { gap: 6px; } }
+/* 「参考画追加」は、スマホ用の画面では出さない（再生ボタンの段に入らない。「詳細設定」→「実験機能」の「参考画をいまの位置に置く…」を使う） */
+body.mobile #refAddBtn { display: none; }
+body.mobile .save-menu button { padding: 12px 12px; font-size: 15px; }
 /* 1 段に 7 個（先頭・戻る・再生・進む・末尾・繰り返し・フィット）が並ぶ幅にする（幅 320 の画面でも折り返さない） */
 body.mobile .tp-center .btn.icon { width: clamp(34px, 10.8vw, 50px); min-height: 46px; font-size: 16px; }
 body.mobile .tp-center .btn.play { width: clamp(46px, 15vw, 68px); font-size: 20px; }
@@ -1102,22 +1125,30 @@ body.mobile.fit-view .mobile-add, body.mobile.live-recording .mobile-add { displ
 /* クリップのメニュー（一覧のクリップを長押し、または右クリック） */
 .clip-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .clip-item.menu-open { border-color: var(--accent); }
-.clip-menu {
+/* .save-menu：画像保存のメニュー（いつも画面にあるので、.clip-menu とは別の名前にしている。見た目は同じ） */
+:is(.clip-menu, .save-menu) {
   position: fixed; z-index: 150; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px;
   background: #232733; border: 1px solid #4a5164; border-radius: 10px; box-shadow: 0 8px 28px #000c;
   -webkit-user-select: none; user-select: none;
 }
-.clip-menu .cm-title { padding: 4px 10px 6px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-.clip-menu button {
+:is(.clip-menu, .save-menu) .cm-title { padding: 4px 10px 6px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+:is(.clip-menu, .save-menu) button {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 7px;
   background: transparent; color: var(--text, #e6e9ef); font-size: 14px; text-align: left; cursor: pointer;
 }
-.clip-menu button:hover { background: #343a4a; }
-.clip-menu button:disabled { color: #6b7488; cursor: default; background: transparent; }
-.clip-menu button .cm-icon { width: 20px; text-align: center; flex: none; }
-.clip-menu button .cm-state { margin-left: auto; font-size: 12px; color: var(--muted); }
-.clip-menu button.on .cm-state { color: #9cc0ff; font-weight: 600; }
-.clip-menu button.danger { color: #ff8a8a; }
-.clip-menu .cm-sep { height: 1px; background: var(--line); margin: 4px 0; }
-body.mobile .clip-menu { min-width: 230px; }
-body.mobile .clip-menu button { padding: 12px 12px; font-size: 15px; }
+:is(.clip-menu, .save-menu) button:hover { background: #343a4a; }
+:is(.clip-menu, .save-menu) button:disabled { color: #6b7488; cursor: default; background: transparent; }
+:is(.clip-menu, .save-menu) button .cm-icon { width: 20px; text-align: center; flex: none; }
+:is(.clip-menu, .save-menu) button .cm-state { margin-left: auto; font-size: 12px; color: var(--muted); }
+:is(.clip-menu, .save-menu) button.on .cm-state { color: #9cc0ff; font-weight: 600; }
+:is(.clip-menu, .save-menu) button.danger { color: #ff8a8a; }
+:is(.clip-menu, .save-menu) .cm-sep { height: 1px; background: var(--line); margin: 4px 0; }
+body.mobile :is(.clip-menu, .save-menu) { min-width: 230px; }
+body.mobile :is(.clip-menu, .save-menu) button { padding: 12px 12px; font-size: 15px; }
+
+/* 読み上げの声（1210z）：テキストに付いた声 */
+.tclip.say { box-shadow: inset 0 -3px 0 var(--accent, #0a84ff); }
+.say-info { font-size: 12px; opacity: .85; margin-right: 4px; white-space: nowrap; }
+.say-opts { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, rgba(128,128,128,.3)); }
+.say-opts input[type=range] { flex: 1; min-width: 0; }
+.say-opts output { width: 3.2em; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
