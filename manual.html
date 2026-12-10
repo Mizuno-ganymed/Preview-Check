@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210x の画面で説明しています</span>
+    <span class="ver">版 1210z の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -245,7 +245,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt><span class="n">2</span></dt><dd><b>クリップ一覧</b>動画の追加、タイムライン A・B・C の切り替え、クリップの並べ替えをします。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
-    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、再生・フレーム送り、繰り返し再生、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
+    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、<span class="ui">参考画追加</span>、再生・フレーム送り、繰り返し再生、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>／<span class="ui">保存</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
     <dt><span class="n">6</span></dt><dd><b>右のパネル</b><span class="ui">プロパティ</span>（選んだクリップや道具の設定）、<span class="ui">構図ガイド</span>、<span class="ui">実験機能</span> の 3 つのタブです。</dd>
     <dt><span class="n">7</span></dt><dd><b>タイムライン</b>画面の下にあります。見出しの左端のスイッチ <span class="ui">ソース / コンポジション</span> で、中身を切り替えます（動画ビューも一緒に切り替わります）。<b>ソース</b>は、選んだクリップの元の動画です。黄色い IN / OUT のつまみで、頭とお尻を切ります。<b>コンポジション</b>は、完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。スイッチの隣の <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</dd>
   </dl>
@@ -434,7 +434,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>比べたい絵のところで <span class="ui">記憶</span>（<kbd>s</kbd>）を押します。いま動画ビューに出ている絵を 1 枚覚えます。</li>
     <li>別のフレームへ移動して、<span class="ui">表示</span>（<kbd>d</kbd>）を押している間だけ、覚えた絵が出ます。離すと元の絵に戻るので、押す・離すで見比べられます。</li>
   </ol>
-  <p>短く押すと出したままになり、もう一度押すと戻ります。覚えられるのは 1 枚で、ページを閉じると消えます。ファイルに残すときは、「実験機能」タブの <span class="ui long">記憶した絵を PNG で保存</span> を使います。</p>
+  <p>短く押すと出したままになり、もう一度押すと戻ります。覚えられるのは 1 枚で、ページを閉じると消えます。ファイルに残すときは、右隣の <span class="ui">画像保存</span>（幅が狭いときは <span class="ui">保存</span>）を押し、開いたメニューの <span class="ui long">記憶した絵を PNG 保存</span> を選びます。</p>
 </section>
 
 <!-- ============================================================ -->
@@ -473,7 +473,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <p><span class="ui">静止（フリーズフレーム）</span> の欄で、クリップの頭（イン点）やお尻（アウト点）の絵を、入れたフレーム数だけ止めたままにします。カットの終わりの絵を少し長く見せたいときなどに使います。</p>
 
       <h3>逆再生</h3>
-      <p>クリップにマウスを乗せると出る <span class="ui">逆</span> のボタンか、<span class="ui">プロパティ</span> の <span class="ui">逆再生</span> で、そのクリップを、終わりのフレームから頭のフレームへ向かって再生します（クリップごとに切り替えます）。</p>
+      <p>クリップ一覧でクリップにマウスを乗せると出る（コンポジションタイムラインでは、クリップを右クリックすると出る）<span class="ui">逆</span> のボタンか、<span class="ui">プロパティ</span> の <span class="ui">逆再生</span> で、そのクリップを、終わりのフレームから頭のフレームへ向かって再生します（クリップごとに切り替えます）。</p>
       <ul>
         <li>逆再生にしたクリップには「逆」の印が付き、クリップ尺の倍率表示は「逆再生 尺1倍」のようになります。</li>
         <li>伸縮率・静止・切る（<kbd>b</kbd>）は、逆再生のクリップにもそのまま使えます。静止は、頭がアウト点の絵、お尻がイン点の絵になります。</li>
@@ -504,7 +504,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>ドラッグの途中で、カーソルがウインドウ（画面）の端に着いたとき</b>：マウスのボタンを押したまま、端に置いておくと、その向きへ動かし続けます（置いている時間が長いほど、速くなります）。中へ戻すと止まります。端をドラッグする 3 つの操作（イン点・アウト点、長さ、静止）で使えます。</li>
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
-    <li>クリップにマウスを乗せると、クリップ一覧と同じ操作ボタンと、<span class="ui">✂</span>（切る）が出ます。</li>
+    <li>クリップを <b>右クリック</b> すると、クリップ一覧と同じ操作ボタンと、<span class="ui">✂</span>（切る）が、クリップの上に出ます。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
   </ul>
 
   <h3 id="split">クリップを切る（2 つに分ける）</h3>
@@ -515,7 +515,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ol>
   <ul>
     <li><b>切れ目の位置</b>：いま映っているフレームの頭です。前のクリップは 1 つ前のフレームまで、後ろのクリップは、いま映っているフレームからになります。</li>
-    <li><b>特定のクリップを切る</b>：コンポジションタイムラインで、そのクリップにマウスを乗せて <span class="ui">✂</span> を押します（ほかのタイムラインのクリップでもかまいません）。クリップ一覧でクリップを右クリック（スマホ・タブレットでは長押し）して出るメニューの <span class="ui">現在位置で切る</span> でも同じです。</li>
+    <li><b>特定のクリップを切る</b>：コンポジションタイムラインで、そのクリップを右クリックして、出てきた <span class="ui">✂</span> を押します（ほかのタイムラインのクリップでもかまいません）。クリップ一覧でクリップを右クリック（スマホ・タブレットでは長押し）して出るメニューの <span class="ui">現在位置で切る</span> でも同じです。</li>
     <li><b>切っても、見た目は変わりません</b>：タイムラインの長さも、各フレームに映る絵も、そのままです。頭の静止は前のクリップに、お尻の静止は後ろのクリップに残ります。スライドの動きも、切れ目をまたいで続きます。</li>
     <li><b>元に戻す</b>：<kbd>Ctrl</kbd>+<kbd>z</kbd> で、1 つのクリップに戻ります。</li>
     <li><b>ソース表示でも切れます</b>：<kbd>b</kbd> か、クリップ一覧のメニューを使います。選んでいるクリップが、いま映っているフレームの頭で切れます。</li>
@@ -678,6 +678,18 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>元に戻す（<kbd>Ctrl</kbd>+<kbd>z</kbd>）は、文字にも使えます。入力欄で打っている間の <kbd>Ctrl</kbd>+<kbd>z</kbd> は、打った文字を戻します。</li>
   </ul>
 
+  <h4 id="say">読み上げの声</h4>
+  <p>字幕エディタで作った読み上げの声を、文字と一緒に MotionCheck Video へ送ると（実験機能の「字幕エディタ」）、声は、その文字に付きます。</p>
+  <ul>
+    <li><b>文字の出始めから鳴ります。</b>コンポジションの再生、チェック動画の録画、通常レンダリングの動画に入ります。元の動画に音がなくても、声があれば、動画に音声が入ります。</li>
+    <li>タイムラインの「Ｔ」の段で、声の付いた文字には <b>♪</b> が付きます。文字のブロックを動かすと、声も一緒に動きます。複製・削除も一緒です。</li>
+    <li><b>♪ のボタン</b>（「Ｔ」の段の頭）：声をまとめて on / off にします。off の間は、書き出した動画にも入りません。目のボタンで文字を非表示にしても、声は鳴ります（声だけを使えます）。</li>
+    <li>声の付いた文字を選ぶと、右のパネルに「声」の行が出ます。<span class="ui">▶ 聞く</span> で声を聞き、<span class="ui">声を外す</span> で、その文字の声だけを外せます。</li>
+    <li><b>声の大きさ</b>・<b>元の音</b>（声が鳴っている間の、元の動画の音の大きさ）は、その下のスライダーで変えられます。はじめは、字幕エディタの設定を引きつぎます。</li>
+    <li>文を直しても、声は作り直しません。声も直すときは、字幕エディタで開き直して、声を作ってから、もう一度送ってください。</li>
+    <li>声は、プロジェクトファイルにも入ります（音そのものを入れるので、声が長いと、ファイルが大きくなります）。</li>
+  </ul>
+
   <h4 id="voice">音声入力</h4>
   <p>マイクに向かって話した内容を、文字にして入れられます。</p>
   <ol>
@@ -826,19 +838,24 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>右のパネルの <span class="ui">実験機能</span> タブには、試験的な機能を置いています。今後、内容が変わることがあります。</p>
   <div class="split">
     <figure>
-      <img src="manual-img/experimental.webp" width="311" height="654" alt="実験機能のタブ。フレームの保存・参考画と、字幕の欄がある">
+      <img src="manual-img/experimental.webp" width="311" height="929" alt="実験機能のタブ。フレームの保存・参考画と、字幕の欄がある">
       <figcaption>実験機能のタブ</figcaption>
     </figure>
     <div class="split-text">
       <h3>フレームの保存・参考画</h3>
       <p>直したいフレームを絵として取り出し、ほかのツールで直した絵を、同じ位置に戻して見比べるための機能です。</p>
       <ul>
-        <li><span class="ui">いまのフレームを PNG で保存</span>：いまのフレームを、出力の大きさの PNG で保存します。<b>保存する絵</b> で、コンポジション（重ねた結果）、タイムライン A / B / C だけ（透明を残す）、画面のまま（倍率表示・小窓・鉛筆も入れる）を選べます。</li>
-        <li><span class="ui">記憶した絵を PNG で保存</span>：<span class="ui">記憶</span>（<kbd>s</kbd>）で覚えた絵を、そのまま PNG で保存します。まだ記憶していないときは押せません。</li>
-        <li><span class="ui">保存したフォルダを開く…</span>：絵を最後に保存したフォルダを表示します。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）。保存先を選べないブラウザでは、このボタンは出ません。</li>
-        <li><span class="ui">参考画をいまの位置に置く…</span>：PNG・JPEG・WebP の絵を、選んだタイムライン（最初は C）のいまの位置に、静止画として置きます。長さは、いま映っているカットの終わりまでが初期値です。「不透明度 50% にして重ねる」にチェックを入れておくと、元の絵と半透明で見比べられます。</li>
+        <li><b>保存する絵</b>：再生ボタンの並びの <span class="ui">画像保存</span> → <span class="ui long">今のフレームを PNG 保存</span> と、レイアウトカメラに渡す絵を選びます。コンポジション（重ねた結果）、タイムライン A / B / C だけ（透明を残す）、画面のまま（倍率表示・小窓・鉛筆も入れる）から選べます。</li>
+        <li><span class="ui">参考画をいまの位置に置く…</span>（再生ボタンの並びの <span class="ui">参考画追加</span> も同じです）：PNG・JPEG・WebP の絵を、選んだタイムライン（最初は C）のいまの位置に、静止画として置きます。長さは、いま映っているカットの終わりまでが初期値です。「不透明度 50% にして重ねる」にチェックを入れておくと、元の絵と半透明で見比べられます。</li>
       </ul>
       <p>使い方の例：直したいフレームを保存 → ほかのツールで修正 → 参考画として戻す → 元の絵と重ねて確かめ、鉛筆で指示を書いて、チェック動画の録画。</p>
+      <h3 id="imgsave">絵を保存する（画像保存）</h3>
+      <p>絵の保存は、再生ボタンの並びの <span class="ui">画像保存</span>（<span class="ui">記憶を表示</span> の右隣。幅が狭いときは <span class="ui">保存</span>）にあります。押すと、ボタンの上にメニューが開きます。</p>
+      <ul>
+        <li><span class="ui">保存したフォルダを開く…</span>：絵を最後に保存したフォルダを表示します。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）。保存先を選べないブラウザでは、この項目は出ません。</li>
+        <li><span class="ui long">記憶した絵を PNG 保存</span>：<span class="ui">記憶</span>（<kbd>s</kbd>）で覚えた絵を、そのまま PNG で保存します。まだ記憶していないときは押せません。</li>
+        <li><span class="ui long">今のフレームを PNG 保存</span>：いまのフレームを、出力の大きさの PNG で保存します。保存する絵は、<span class="ui">実験機能</span> タブの <b>保存する絵</b> で選びます。</li>
+      </ul>
 
       <h3>レイアウトカメラ</h3>
       <p><span class="ui">📷 レイアウトカメラで開く…</span> を押すと、いまのフレームを AI の奥行き推定で簡易的に立体にして、カメラの向き・位置・レンズを動かしながら見え方を確かめられます。「レンズ 28mm・右へ 13°・フカン 7°」のような指示文が出て、修正案をタイムラインに参考画として戻せます。完成の絵を作るものではなく、カメラの意図を伝えるための機能です。絵は外に送らず、ブラウザの中で処理します。</p>
@@ -848,6 +865,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
       <h3>字幕エディタ</h3>
       <p><span class="ui">💬 字幕エディタで開く…</span> を押すと、動画の音声から字幕を自動で作り（音声認識の AI をブラウザの中で動かします）、文字を直して、字幕入りの動画や SRT / WebVTT に書き出せます。<b>渡す動画</b> で、動画ファイルを選ぶ・選んでいるクリップ・コンポジション（いまの編集結果）から選びます。字幕入りの動画は、クリップとして戻せます。</p>
+      <p><b>先に、プロジェクトを保存する</b>：<span class="ui long">先に、プロジェクトを保存してから開く</span> にチェックを入れると、字幕エディタを開く前に、いまのプロジェクトを保存します（上のバーの <span class="ui">保存</span> と同じです）。保存をやめたときは、字幕エディタも開きません。チェックは、このブラウザに覚えます。</p>
+      <p><b>字幕と読み上げの声を、文字のまま戻す</b>：字幕エディタの「5 書き出し」のいちばん上にある <span class="ui long">⬅ 字幕と読み上げを MotionCheck Video へ送って閉じる</span> を押すと、字幕が「テキスト」として戻り、「4 読み上げ」で作った声も一緒に入ります。動画には焼き付けないので、戻したあとも、文字・位置・時間を直せます。<b>いまのテキスト</b> で、<span class="ui">入れ替える</span>（渡した文字を、直した字幕に入れ替える）か <span class="ui">残して、追加する</span> を選びます。戻したことは、<kbd>Ctrl</kbd>+<kbd>z</kbd> で取り消せます。声の扱いは、<a href="#say">読み上げの声</a> を見てください。</p>
       <p><b>置いた文字を、字幕にする</b>：<span class="ui long">テキスト（置いた文字）を、字幕として渡す</span> にチェックがあると（はじめはオン）、「テキスト」で置いた文字が、字幕エディタの字幕になります（文字・出す時間・上下の位置）。「コンポジション」「選んでいるクリップ」では、開くとそのまま字幕に入ります。「コンポジション」のときは、渡す動画には文字を入れません（字幕と二重にならないように）。「動画ファイルを選ぶ」のときは、字幕エディタの「1 作成」の <span class="ui long">MotionCheck Video のテキストを読み込む</span> で入れます。文字の大きさ・色は渡らず、字幕エディタの「3 見た目」の設定になります。</p>
     </div>
   </div>
@@ -891,7 +910,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><b>上のバー</b>：<span class="ui">＋ 新規</span>（新規プロジェクト）、歯車（<span class="ui">⚙</span> 環境設定）、<span class="ui">？</span>（この説明書）が並びます。プロジェクトの <span class="ui">開く</span>・<span class="ui">保存</span> は、<span class="ui">クリップ</span> タブの下のほうにあります（<a href="#project">プロジェクトを保存する・開く</a>。動画は、開くときに選び直します）。</li>
         <li><b>その下の段</b>：左に <span class="ui">＋ 動画を追加</span>、右に <span class="ui">ソース / コンポ</span>（コンポ＝コンポジション）。その間に <span class="ui">● 録画</span> と <span class="ui">▶ レンダリング</span> が並びます（ソース表示でもコンポジション表示でも出ます）。切り替えても、この段の高さとスイッチの位置は変わりません。</li>
         <li><b>再生ボタンの上</b>：「14 / 120 フレーム（24fps）」のようなフレーム番号が出ます（時間は出しません）。Android では、その下の行に<a href="#droplamp">コマ落ちの表示</a>が出ます（iPhone・iPad では出ません）。</li>
-        <li><b>再生ボタンの下の段</b>：左から <span class="ui">In</span>・<span class="ui">記憶</span>・<span class="ui">記憶を表示</span>・<span class="ui">Out</span>。</li>
+        <li><b>再生ボタンの下の段</b>：左から <span class="ui">In</span>・<span class="ui">記憶</span>・<span class="ui">記憶を表示</span>・<span class="ui">保存</span>（絵の PNG 保存のメニュー）・<span class="ui">Out</span>。</li>
         <li><b>その下のタブ</b>：<span class="ui">クリップ</span> と <span class="ui">タイムライン</span> のタブで、下に出すものを切り替えます（出るのは、選んでいるほうだけ。最初はクリップ）。<span class="ui">クリップ</span> のタブには、クリップの本数も出ます。選んだタブは、ブラウザが覚えています。</li>
         <li><b>クリップのタブ</b>：タイムライン A / B / C の切り替えと、クリップ一覧（横に並びます）。</li>
         <li><b>タイムラインのタブ</b>：いま見ているほうのタイムラインを出します。ソース表示のときはソースのタイムライン、コンポジション表示のときはコンポジションタイムラインです。タイムラインの見出しにも <span class="ui">ソース / コンポジション</span> のスイッチがあり、ここでも切り替えられます。</li>
@@ -1037,7 +1056,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210x）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210z）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

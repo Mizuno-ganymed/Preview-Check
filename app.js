@@ -1235,6 +1235,169 @@
     for (const x of texts) if (textShownAt(x, t)) drawTextItem(g, x, W, H);
   }
   const textsInOutput = () => textTool.visible && texts.some((x) => x.text);
+  /*
+   * 読み上げの声（1210z）：字幕エディタで作った声を、テキストに付けて持つ（x.say = { id, dur }。音の中身は sayBufs に置く）
+   *   ・声は、その文字の出始め（x.t0）から鳴る。文字を動かす・消す・複製すると、声も一緒に動く・消える・複製される
+   *   ・プレビューの再生（sayTick）、チェック動画の録画（元動画の音と同じ道を通す）、通常レンダリング（job.mixAudio → sayMixInto）に入る
+   *   ・テキストを非表示（目のボタン）にしても、声は鳴る（声だけを使うこともできる）。声のオン／オフは、テキストの段の ♪
+   *   ・sayOpt.gain：声の大きさ（1 = そのまま）。sayOpt.duck：声が鳴っている間の、元動画の音の大きさ（1 = 変えない）
+   *   ・元に戻す（Ctrl+Z）のために、音の中身は消さずに持っておく（プロジェクトには、使っているものだけ入れる）
+   */
+  const sayBufs = new Map(); // 声の id → { buf: AudioBuffer（モノラル） }
+  const sayOpt = { on: true, gain: 1, duck: 1 };
+  const sayLive = new Map(); // 鳴っている声：テキストの id → { node, sayId, at（鳴らし始めた audioCtx の時刻）, off（声のどこから鳴らしたか） }
+  let sayBus = null, sayDuckK = 1, sayTry = null;
+  const sayOf = (x) => (x && x.say && sayBufs.get(x.say.id)) || null;
+  const sayCount = () => texts.reduce((n, x) => n + (sayOf(x) ? 1 : 0), 0);
+  const sayInOutput = () => sayOpt.on && !settings.noAudio && sayCount() > 0;
+  // 音の中身（モノラルの波形）を、声として登録する。返り値：声の id
+  function sayPut(sr, pcm, id) {
+    const rate = clamp(Math.round(+sr) || 24000, 8000, 96000);
+    const data = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm);
+    const buf = new AudioBuffer({ length: Math.max(1, data.length), sampleRate: rate, numberOfChannels: 1 });
+    buf.getChannelData(0).set(data.subarray(0, buf.length));
+    // id は文字で、ほかのプロジェクトの声とも重ならないもの（プロジェクトに入れて、開き直しても同じ id を使うため）
+    id = id ? String(id) : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    sayBufs.set(id, { buf });
+    return id;
+  }
+  function sayStop(tid) {
+    const s = sayLive.get(tid);
+    if (!s) return;
+    try { s.node.stop(); } catch (_) { /* 止め済み */ }
+    try { s.node.disconnect(); } catch (_) { /* */ }
+    sayLive.delete(tid);
+  }
+  function sayStopAll() { for (const tid of [...sayLive.keys()]) sayStop(tid); }
+  // 声が鳴っている間は、元動画の音を小さくする
+  function sayDuckSync() {
+    const k = sayLive.size ? clamp(sayOpt.duck, 0, 1) : 1;
+    if (k === sayDuckK) return;
+    sayDuckK = k;
+    for (const c of allClips()) updateClipGain(c);
+  }
+  // 再生に合わせて、声を鳴らす・止める（メインループから、毎回呼ぶ）
+  function sayTick() {
+    if (!sayLive.size && !(state.playing && texts.length)) return;
+    // キャッシュ再生（作り置きの動画）の間は、鳴らさない：作り置きの音声に、もう声が入っている
+    const on = state.playing && state.mode === 'program' && !state.cachePlay && sayInOutput() && audioCtx && audioCtx.state === 'running' && !(state.exporting && state.exporting.offline);
+    const t = state.progT;
+    for (const [tid, s] of sayLive) {
+      const x = textById(tid), e = on ? sayOf(x) : null;
+      // 位置がずれたら（シーク・繰り返し・動画の待ち）、いったん止めて、下で鳴らし直す
+      const ok = e && x.say.id === s.sayId && t >= x.t0 - 0.03 && t < x.t0 + e.buf.duration - 0.02
+        && Math.abs((audioCtx.currentTime - s.at) + s.off - (t - x.t0)) < 0.25;
+      if (!ok) sayStop(tid);
+    }
+    if (on) {
+      if (!sayBus) {
+        sayBus = audioCtx.createGain();
+        sayBus.connect(monitorGain); // スピーカーへ
+        sayBus.connect(recBus);      // チェック動画の録画へ（元動画の音と同じ道）
+      }
+      sayBus.gain.value = clamp(sayOpt.gain, 0, 2);
+      for (const x of texts) {
+        if (sayLive.has(x.id)) continue;
+        const e = sayOf(x);
+        if (!e) continue;
+        const off = t - x.t0;
+        if (off < 0 || off >= e.buf.duration - 0.04) continue;
+        try {
+          const node = audioCtx.createBufferSource();
+          node.buffer = e.buf;
+          node.connect(sayBus);
+          node.start(0, off);
+          sayLive.set(x.id, { node, sayId: x.say.id, at: audioCtx.currentTime, off });
+        } catch (err) { console.warn(err); }
+      }
+    }
+    sayDuckSync();
+  }
+  // 書き出しの音声（channels = [L, R]）に、声を重ねる。声のある所は、元の音を小さく（つなぎ目は 30ms でなめらかに）
+  function sayMixInto(ch, sr) {
+    const len = ch[0].length, g = clamp(sayOpt.gain, 0, 2), duck = clamp(sayOpt.duck, 0, 1);
+    const list = texts.map((x) => ({ x, e: sayOf(x) })).filter((v) => v.e && v.x.t0 * sr < len);
+    if (!list.length) return;
+    if (duck < 1) {
+      const env = new Float32Array(len).fill(1), ramp = Math.max(1, Math.round(sr * 0.03));
+      for (const { x, e } of list) {
+        const a = Math.round(x.t0 * sr), b = Math.min(len, Math.round((x.t0 + e.buf.duration) * sr));
+        for (let i = Math.max(0, a - ramp); i < Math.min(len, b + ramp); i++) {
+          const f = i < a ? (a - i) / ramp : i >= b ? (i - b + 1) / ramp : 0; // 0：声の中、1：声から離れた所
+          env[i] = Math.min(env[i], duck + (1 - duck) * Math.min(1, f));
+        }
+      }
+      for (let i = 0; i < len; i++) { ch[0][i] *= env[i]; ch[1][i] *= env[i]; }
+    }
+    for (const { x, e } of list) {
+      const src = e.buf.getChannelData(0), k = e.buf.sampleRate / sr, o = Math.round(x.t0 * sr);
+      const n = Math.min(len - o, Math.floor((src.length - 1) / k));
+      for (let i = Math.max(0, -o); i < n; i++) {
+        const p = i * k, j = p | 0, v = (src[j] + (src[j + 1] - src[j]) * (p - j)) * g; // 速さ（1 秒あたりの数）が違うときは、間をうめる
+        ch[0][o + i] += v; ch[1][o + i] += v;
+      }
+    }
+  }
+  // 選んだ文字の声を、その場で聞く（もう一度押すと止める）
+  function sayPreview(id) {
+    if (sayTry) { try { sayTry.stop(); } catch (_) { /* */ } const same = sayTry._tid === id; sayTry = null; if (same) return false; }
+    const e = sayOf(textById(id));
+    if (!e) return false;
+    ensureAudio();
+    if (!audioCtx) return false;
+    const node = audioCtx.createBufferSource(), g = audioCtx.createGain();
+    node.buffer = e.buf; g.gain.value = clamp(sayOpt.gain, 0, 2);
+    node.connect(g); g.connect(audioCtx.destination);
+    node._tid = id;
+    node.onended = () => { if (sayTry === node) sayTry = null; };
+    node.start();
+    sayTry = node;
+    return true;
+  }
+  function sayRemove(id) {
+    const x = textById(id);
+    if (!x || !x.say || blockedWhileRec()) return;
+    commit();
+    delete x.say;
+    sayStop(id);
+    textTool.ver++;
+    renderTextPanel(true);
+    renderProgramTimeline();
+    toast('この文字の、読み上げの声を外しました（Ctrl+Z で戻せます）');
+  }
+  // プロジェクトに入れる形（使っている声だけ。16 ビットの数にして、文字にする）
+  function sayDoc() {
+    const bufs = {};
+    for (const x of texts) {
+      const e = sayOf(x);
+      if (!e || bufs[x.say.id]) continue;
+      const f = e.buf.getChannelData(0), i16 = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) i16[i] = Math.round(clamp(f[i], -1, 1) * 32767);
+      const u8 = new Uint8Array(i16.buffer);
+      let bin = '';
+      for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      bufs[x.say.id] = { sr: e.buf.sampleRate, pcm16: btoa(bin) };
+    }
+    return { on: sayOpt.on, gain: sayOpt.gain, duck: sayOpt.duck, bufs };
+  }
+  function sayLoadDoc(d, clear) {
+    sayStopAll();
+    if (clear) sayBufs.clear(); // プロジェクトを開いたとき（元に戻す履歴も消えるので、前の声は要らない）
+    Object.assign(sayOpt, { on: true, gain: 1, duck: 1 });
+    if (!d || typeof d !== 'object') return;
+    sayOpt.on = d.on !== false;
+    if (isFinite(d.gain)) sayOpt.gain = clamp(+d.gain, 0, 2);
+    if (isFinite(d.duck)) sayOpt.duck = clamp(+d.duck, 0, 1);
+    for (const [id, v] of Object.entries(d.bufs || {})) {
+      try {
+        const bin = atob(String(v.pcm16 || '')), u8 = new Uint8Array(bin.length & ~1);
+        for (let i = 0; i < u8.length; i++) u8[i] = bin.charCodeAt(i);
+        const i16 = new Int16Array(u8.buffer), f = new Float32Array(i16.length);
+        for (let i = 0; i < f.length; i++) f[i] = i16[i] / 32767;
+        if (f.length) sayPut(v.sr, f, id);
+      } catch (e) { console.warn('読み上げの声を読めませんでした', e); }
+    }
+  }
   // 選んでいる文字の枠（プレビューに重ねるだけ。録画・書き出しには入らない）
   function drawTextSel(dpr) {
     const x = selectedText();
@@ -1264,7 +1427,7 @@
   // 文字の入っていないものは、選ぶのをやめたときに片づける
   function pruneTexts(keepId) {
     const n = texts.length;
-    texts = texts.filter((x) => x.id === keepId || x.text.trim());
+    texts = texts.filter((x) => x.id === keepId || x.text.trim() || sayOf(x)); // 文字がなくても、読み上げの声が付いていれば残す
     return texts.length !== n;
   }
   let textTlTimer = 0;
@@ -1420,11 +1583,12 @@
       const r = rowOf.get(x) % rows;
       const a = Math.round(x.t0 * fps) + 1, n = Math.round(x.dur * fps);
       const grip = el('div', { class: 'tgrip' });
+      const sv = sayOf(x); // 読み上げの声が付いている
       const b = el('div', {
-        class: 'tclip' + (x.id === textTool.selId && textTool.on ? ' sel' : ''), 'data-id': x.id,
+        class: 'tclip' + (x.id === textTool.selId && textTool.on ? ' sel' : '') + (sv ? ' say' : ''), 'data-id': x.id,
         style: `left:${pct(x.t0, totalDur)};width:${pct(x.dur, totalDur)};top:${(r / rows) * 100}%;height:${100 / rows}%`,
-        title: `${x.text || '（文字なし）'}\n${a}〜${a + n - 1} フレーム目（${n} フレーム）。ドラッグで時間を移動、右端で長さを変更`,
-      }, el('span', { class: 'label' }, x.text.replace(/\n/g, ' ') || '（文字なし）'), grip);
+        title: `${x.text || '（文字なし）'}\n${a}〜${a + n - 1} フレーム目（${n} フレーム）。ドラッグで時間を移動、右端で長さを変更` + (sv ? `\n♪ 読み上げの声 ${sv.buf.duration.toFixed(1)} 秒` : ''),
+      }, el('span', { class: 'label' }, (sv ? '♪ ' : '') + (x.text.replace(/\n/g, ' ') || '（文字なし）')), grip);
       b.addEventListener('pointerdown', (e) => startTextBlockDrag(e, x, 'move', b));
       grip.addEventListener('pointerdown', (e) => startTextBlockDrag(e, x, 'len', b));
       lane.append(b);
@@ -1443,14 +1607,42 @@
       toast(`テキスト：${textTool.visible ? '表示' : '非表示'}`);
       renderProgramTimeline();
     });
+    // 読み上げの声があるときだけ：声のオン／オフ
+    let say = null;
+    if (sayCount()) {
+      say = el('button', { class: 'lh-btn lh-say' + (sayOpt.on ? ' on' : ''), id: 'sayToggle', title: sayOpt.on ? `読み上げの声：on（${sayCount()} 件。押すと off。off の間は、録画・書き出しにも入りません）` : '読み上げの声：off（押すと on）' }, '♪');
+      say.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (blockedWhileRec()) return;
+        commit();
+        sayOpt.on = !sayOpt.on;
+        toast(`読み上げの声：${sayOpt.on ? 'on' : 'off'}`);
+        renderTextPanel(true);
+        renderProgramTimeline();
+      });
+    }
     return el('div', { class: 'lane-head text-head' + (textTool.on ? ' active' : '') + (textTool.visible ? '' : ' off') },
-      el('div', { class: 'lh-row' }, name, eye, el('span', { class: 'lh-note' }, `テキスト${texts.length ? ' ' + texts.length : ''}`)));
+      el('div', { class: 'lh-row' }, name, eye, say, el('span', { class: 'lh-note' }, `テキスト${texts.length ? ' ' + texts.length : ''}`)));
   }
   // プロパティの「テキスト」の欄を、選んでいる文字に合わせる。force：入力中の欄も書き直す
   function renderTextPanel(force) {
     const x = selectedText();
     $('#textEdit').hidden = !x;
     $('#textHint').hidden = !!x;
+    // 読み上げの声：全体の設定（声があるときだけ出す）と、選んでいる文字の声
+    const nSay = sayCount();
+    $('#sayOpts').hidden = !nSay;
+    if (nSay) {
+      $('#sayOn').checked = sayOpt.on;
+      if (force || document.activeElement !== $('#sayGain')) $('#sayGain').value = Math.round(sayOpt.gain * 100);
+      if (force || document.activeElement !== $('#sayDuck')) $('#sayDuck').value = Math.round(sayOpt.duck * 100);
+      $('#sayGainOut').textContent = Math.round(sayOpt.gain * 100) + '%';
+      $('#sayDuckOut').textContent = Math.round(sayOpt.duck * 100) + '%';
+      $('#sayCountNote').textContent = `${nSay} 件`;
+    }
+    const xe = sayOf(x);
+    $('#textSayRow').hidden = !xe;
+    if (xe) $('#textSayInfo').textContent = `${xe.buf.duration.toFixed(1)} 秒`;
     if (!x) return;
     const fps = settings.fps;
     const put = (elm, v) => { if (force || document.activeElement !== elm) { const s = String(v); if (elm.value !== s) elm.value = s; } };
@@ -1507,6 +1699,15 @@
     $('#textAdd').addEventListener('click', () => addText(null));
     $('#textDup').addEventListener('click', () => duplicateText(textTool.selId));
     $('#textDel').addEventListener('click', () => removeText(textTool.selId));
+    // 読み上げの声
+    $('#textSayPlay').addEventListener('click', () => sayPreview(textTool.selId));
+    $('#textSayDel').addEventListener('click', () => sayRemove(textTool.selId));
+    $('#sayOn').addEventListener('change', (e) => { if (blockedWhileRec()) { e.target.checked = sayOpt.on; return; } commit(); sayOpt.on = e.target.checked; renderTextPanel(true); renderProgramTimeline(); });
+    for (const [id, key, k] of [['sayGain', 'gain', 2], ['sayDuck', 'duck', 1]]) {
+      let grabbed = false; // スライダーを動かしている間は、元に戻す 1 回にまとめる
+      $('#' + id).addEventListener('input', (e) => { if (!grabbed) { commit(); grabbed = true; } sayOpt[key] = clamp(+e.target.value / 100, 0, k); renderTextPanel(false); });
+      $('#' + id).addEventListener('change', () => { grabbed = false; });
+    }
     $('#textToolBtn').addEventListener('click', () => setTextTool(!textTool.on));
     stage.addEventListener('dblclick', (e) => { if (textTool.on && textAtPoint(screenPoint(e))) { $('#textBody').focus(); $('#textBody').select(); } });
   })();
@@ -1843,8 +2044,8 @@
   const trackSilent = (c) => { const tr = trackOf(c); return tr.muted || !tr.visible; };
   function updateClipGain(c) {
     const off = c.muted || settings.noAudio || trackSilent(c);
-    if (c.audio) c.audio.gain.gain.value = off ? 0 : c.volume;
-    else c.video.volume = clamp(c.volume, 0, 1);
+    if (c.audio) c.audio.gain.gain.value = off ? 0 : c.volume * sayDuckK; // sayDuckK：読み上げの声が鳴っている間は、小さくする
+    else c.video.volume = clamp(c.volume * sayDuckK, 0, 1);
     applyElMute(c);
   }
   /*
@@ -1979,8 +2180,13 @@
   function clipAudible(c) {
     return !c.muted && !c.reverse && c.hasAudio !== false && !trackSilent(c); // 逆再生のクリップは、音声を出さない
   }
-  function outputHasAudio() {
+  // クリップの音が入るか（ffmpeg のコマンドは、これで決める。読み上げの声は、コマンドには入らない）
+  function clipsHaveAudio() {
     return !settings.noAudio && allClips().some((c) => c.ready && clipAudible(c));
+  }
+  // 完成動画に音声が入るか：クリップの音か、読み上げの声があれば入る
+  function outputHasAudio() {
+    return clipsHaveAudio() || sayInOutput();
   }
   // クリップ一覧の音声表示：音声on / 音声off / 音声none（音声トラックなし）
   function audioBadge(c) {
@@ -3323,8 +3529,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-09 20:21:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210z'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-10 12:40:49'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -3407,6 +3613,7 @@
   function loop(now) {
     seekWatch(now);
     applyAudioPolicy();
+    sayTick();
     drawSeq++;
     if (DROP_OK) {
       if (dropLoopAt && now - dropLoopAt > 80) dropJank = { at: now, ms: now - dropLoopAt };
@@ -3478,7 +3685,7 @@
     return JSON.stringify({
       active: activeTid,
       stack: stackOrder.slice(),
-      texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible,
+      texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible, say: { ...sayOpt },
       tracks: tracks.map((tr) => ({ id: tr.id, order: tr.clips.map((c) => c.id), visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: tr.mask })),
       clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
@@ -3508,6 +3715,7 @@
     activeTid = s.active;
     texts = (s.texts || []).map((x) => ({ ...x }));
     textTool.visible = s.textVisible !== false;
+    if (s.say) Object.assign(sayOpt, s.say);
     if (!selectedText()) { voiceStop(true); textTool.selId = null; }
     textTool.ver++;
     renderTextPanel(true);
@@ -5331,7 +5539,43 @@
       }
       renderLaneClips(tr, lane, curTf);
     }
+    syncTlActs();
   }
+  /*
+   * タイムラインのクリップの操作ボタン（.pc-acts）：クリップを右クリックすると出る（1210y から。それまでは、マウスを乗せると出た）
+   *   出ている間は、ボタンを続けて押せる（タイムラインを描き直しても、同じクリップに出し直す：syncTlActs）
+   *   しまうのは：マウスがそのクリップ（とボタン）から離れたとき・ほかの所を押したとき・Esc
+   *   スマホ用の画面では出さない（これまでどおり。指の長押しは、クリップの移動）
+   */
+  let tlActsId = null;
+  function syncTlActs() {
+    if (tlActsId == null) return;
+    const block = [...progTrack.querySelectorAll('.pclip')].find((b) => b._clip && b._clip.id === tlActsId);
+    if (!block) { tlActsId = null; return; }
+    block.classList.add('acts-open');
+    placeTlActs(block, block.querySelector('.pc-acts'));
+  }
+  function closeTlActs() {
+    if (tlActsId == null) return;
+    tlActsId = null;
+    for (const b of progTrack.querySelectorAll('.pclip.acts-open')) b.classList.remove('acts-open');
+  }
+  function openTlActs(c) {
+    closeTlActs();
+    if (!c || blockedWhileRec()) return;
+    tlActsId = c.id;
+    syncTlActs();
+  }
+  document.addEventListener('pointerdown', (e) => { if (tlActsId != null && !(e.target.closest && e.target.closest('.pclip.acts-open .pc-acts'))) closeTlActs(); }, true);
+  // マウスが離れたかどうかは、場所で調べる（ドラッグ中はタイムラインがポインターをつかんでいて、再生位置の線も上に重なるので、e.target では分からない）
+  document.addEventListener('pointermove', (e) => {
+    if (tlActsId == null || e.pointerType !== 'mouse') return;
+    const block = progTrack.querySelector('.pclip.acts-open');
+    if (!block) return;
+    const inside = (r) => e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4;
+    if (!inside(block.getBoundingClientRect()) && !inside(block.querySelector('.pc-acts').getBoundingClientRect())) closeTlActs();
+  });
+  window.addEventListener('blur', closeTlActs);
   function renderLaneClips(tr, lane, curTf) {
     const list = tr.clips;
     // クリップごとのブロック
@@ -5347,12 +5591,12 @@
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）` },
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`));
       head.addEventListener('pointerdown', (e) => { if (document.body.classList.contains('mobile')) return; useTrack(tr); startClipReorder(e, c); });
       const body = el('div', { class: 'pc-body' });
       block.append(head, body);
-      // マウスを乗せると出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）
+      // 右クリックで出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）。1210y までは、マウスを乗せると出た
       const B = (title, text, fn, opts = {}) => {
         const b = el('button', { class: opts.cls || '', title, disabled: !!opts.disabled }, text);
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -5374,7 +5618,6 @@
           : B(c.muted ? '音声on' : '音声off', '♪', (b) => toggleClipAudio(c, b), { cls: c.muted ? 'audio-off' : '' }));
       acts.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c); }); // ボタンの間はドラッグで移動
       block.append(acts);
-      block.addEventListener('pointerenter', () => placeTlActs(block, acts));
       // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
       const dur = end - start;
       for (const k of c.tfKeys) {
@@ -5551,7 +5794,7 @@
   // ボタンはクリップの中央に出す。タイムラインの左右の端からはみ出すときだけ内側へずらす
   function placeTlActs(block, acts) {
     acts.style.left = '50%';
-    acts.style.display = 'flex'; // 幅を測るため（:hover で表示されるのと同じ）
+    acts.style.display = 'flex'; // 幅を測るため（表示されるときと同じ）
     const b = block.getBoundingClientRect(), t = progTl.getBoundingClientRect();
     const w = acts.offsetWidth;
     acts.style.display = '';
@@ -5658,6 +5901,11 @@
     if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
   }
   const CLIP_HOLD_MS = 500; // 長押しと見なす時間（クリップ一覧の長押しメニューと同じ）
+  // クリップの右クリックは、操作のボタンを出すだけ（下の contextmenu）。再生位置・クリップ・端・キーは動かさない
+  //   （再生位置が動くと、「✂ 現在位置で切る」の切る場所が変わってしまう）
+  progTl.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button === 2 && e.target.closest && e.target.closest('.pclip')) e.stopPropagation();
+  }, true);
   progTl.addEventListener('pointerdown', (e) => {
     // スマホ用の画面では、クリップ名の帯も、ほかの所と同じ（なぞると再生位置、長押しでクリップの移動）
     const mobileUi = document.body.classList.contains('mobile');
@@ -5708,9 +5956,16 @@
       if (mover) mover.end(!!ev && ev.type === 'pointercancel');
     });
   });
-  // 指で長押ししたときに、ブラウザのメニューを出さない（クリップの移動のじゃまになる）
+  // クリップの右クリック：操作のボタンを出す（ブラウザのメニューは出さない）
+  // 指で長押ししたときは、ブラウザのメニューを出さないだけ（クリップの移動のじゃまになる）
   progTl.addEventListener('contextmenu', (e) => {
-    if (e.target.closest('.pclip') && (e.pointerType ? e.pointerType !== 'mouse' : document.body.classList.contains('mobile'))) e.preventDefault();
+    // 押している間は、タイムラインがポインターをつかんでいる（e.target がタイムラインになる）ので、場所からも探す
+    const under = () => { for (const x of document.elementsFromPoint(e.clientX, e.clientY)) { const b = x.closest('.pclip'); if (b) return b; } return null; };
+    const block = e.target.closest('.pclip') || under();
+    if (!block || !progTrack.contains(block)) return;
+    e.preventDefault();
+    if (document.body.classList.contains('mobile') || e.pointerType === 'touch') return;
+    openTlActs(block._clip);
   });
 
   /*
@@ -6607,7 +6862,8 @@
   //   選んでいるクリップ、または いまの編集結果（いったん書き出して）を渡す。
   //   字幕入りの動画は addSubtitledVideo でクリップとして戻ってくる
   // ====================================================================
-  let subFrame = null;
+  let subFrame = null, subCtx = null;
+  const SUB_SAVE_KEY = 'checkEditor.subSaveFirst';
   async function openSubtitleEditor() {
     if (blockedWhileRec()) return;
     if (state.exporting) { toast('書き出し中です。終わってから開いてください'); return; }
@@ -6615,6 +6871,15 @@
     let file = null, from = '', subs = [];
     const asSubs = $('#subTexts').checked; // テキスト（文字のレイヤー）を、字幕として渡す
     const what = $('#subWhat').value;
+    // 「先に、プロジェクトを保存する」：保存できたときだけ、開く（保存するものがないときは、そのまま開く）
+    if ($('#subSaveFirst').checked && (allClips().some((c) => c.ready) || texts.length)) {
+      if (!(await saveProject())) { toast('プロジェクトを保存しなかったので、字幕エディタは開いていません', null, 4000); return; } // ※ 保存先を選ぶ画面を出すことがある。この前に await を入れないこと
+      // ファイルを選ぶ画面は、押した直後にしか出せない。保存に時間がかかったあとは、ボタンをもう一度押してもらう
+      if (what === 'file' && !(navigator.userActivation && navigator.userActivation.isActive)) {
+        if (!(await askDialog('プロジェクトを保存しました。\n続けて、字幕をつける動画ファイルを選びます。', '動画ファイルを選ぶ'))) return;
+      }
+    }
+    let srcClip = null;
     if (what === 'file') {
       file = await pickSubtitleSource(); // ※ ファイルを選ぶ画面は、押した直後にしか出せない。この前に await を入れないこと
       if (!file) return; // 選ばなかった
@@ -6631,8 +6896,10 @@
       if (c.seq) { showMessage('PNG 連番・静止画には音声がないため、字幕エディタでは開けません。「コンポジション（いまの編集結果）」を選ぶと、音声つきの編集結果ごと開けます。'); return; }
       file = c.file;
       from = `クリップ「${c.name}」`;
+      srcClip = c;
       if (asSubs) subs = textsAsCues('clip', c);
     }
+    subCtx = { what, clip: srcClip }; // 字幕が戻ってきたとき（receiveSubtitles）に、時刻を直すのに使う
     const ov = $('#subOverlay');
     ov.hidden = false;
     // texts：字幕として渡す文字。textsAuto：字幕がまだないとき、開いたらそのまま読み込む（選んだファイルは、いまの編集結果とは限らないので、ボタンで読み込んでもらう）
@@ -6705,6 +6972,121 @@
     try { subFrame && subFrame.contentWindow.SubtitleEditor && subFrame.contentWindow.SubtitleEditor.stop(); } catch { /* */ }
     $('#subOverlay').hidden = true;
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  }
+  // 字幕 1 つ分の文字を、画面の幅に収まるように折り返す（テキストは、自動では折り返さないため）
+  function wrapForText(text, size) {
+    const [W, H] = outputSize();
+    const px = Math.max(4, (size / 100) * H), maxW = W * 0.9 - px * 0.9;
+    const g = textMeasure;
+    g.font = `700 ${px}px ${TEXT_FONT}`;
+    const out = [];
+    for (const para of String(text).split('\n')) {
+      let cur = '';
+      for (const tk of para.match(/[A-Za-z0-9'’\-]+\s*|[\s\S]/g) || []) { // 英数字の単語は、途中で切らない
+        const tooWide = cur && g.measureText((cur + tk).trimEnd()).width > maxW;
+        if (tooWide && !/^[、。，．,.!?！？）」』】〕ー〜…\s]/.test(tk)) { out.push(cur.trimEnd()); cur = tk.trimStart(); } // 句読点などは、行の頭に置かない
+        else cur += tk;
+      }
+      if (cur.trim()) out.push(cur.trimEnd());
+    }
+    return out.join('\n');
+  }
+  /*
+   * 字幕エディタから：字幕（と、読み上げの声）を、テキストとして受け取る
+   *   d = { cues: [{ start, end, text, pos（'top' | 'middle' | 'bottom'）, voice: { sr, pcm: Float32Array（モノラル） } | null }],
+   *         mode: 'replace'（字幕として渡せるテキストを、入れ替える） | 'add'（いまのテキストは残して、足す）,
+   *         style: { size, color, box }（字幕エディタの見た目。新しく置く文字に使う）, gain, duck（声の大きさ・読み上げ中の元の音。1 = 100%） }
+   *   時刻は、開いたときに渡したもの（subCtx）に合わせて直す：
+   *     コンポジション・動画ファイル：そのまま、完成動画の時刻。選んでいるクリップ：元の動画の時刻 → そのクリップを再生している区間の時刻
+   *   返り値：{ ok, msg, added, voices, skipped, removed }
+   */
+  function receiveSubtitles(d) {
+    if (state.exporting) return { ok: false, msg: '録画・書き出しの最中は、受け取れません。終わってから、もう一度送ってください' };
+    buildPieces();
+    if (!totalDur) return { ok: false, msg: '先に、MotionCheck Video に動画を追加してください（テキストは、動画のある時間にだけ置けます）' };
+    const ctx = subCtx || { what: 'file', clip: null };
+    const fps = settings.fps, N = Math.max(1, Math.round(totalDur * fps)), half = 0.5 / fps;
+    const cues = (Array.isArray(d && d.cues) ? d.cues : [])
+      .map((c) => ({ start: +c.start, end: +c.end, text: String(c.text || '').trim(), pos: c.pos === 'top' || c.pos === 'middle' ? c.pos : 'bottom', voice: c.voice && c.voice.pcm && c.voice.pcm.length ? c.voice : null }))
+      .filter((c) => (c.text || c.voice) && isFinite(c.start) && isFinite(c.end) && c.start >= 0 && c.end > c.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    if (!cues.length) return { ok: false, msg: '送る字幕がありません' };
+    let ps = null;
+    if (ctx.what === 'clip') {
+      if (!ctx.clip || !allClips().includes(ctx.clip)) return { ok: false, msg: '字幕エディタに渡したクリップが、もうありません。字幕は SRT で保存して、開き直してください' };
+      ps = tracks.flatMap((tr) => tr.pieces).filter((p) => p.clip === ctx.clip && p.type === 'play' && !p.rev).sort((a, b) => a.outStart - b.outStart);
+    }
+    // 完成動画の時刻に直す（1 つの字幕が、とびとびの区間に分かれることがある。声は、最初の区間に付ける）
+    const placed = [];
+    let skipped = 0;
+    for (const c of cues) {
+      const segs = [];
+      if (ps) {
+        for (const p of ps) {
+          const a = Math.max(c.start, p.srcStart), b = Math.min(c.end, p.srcEnd);
+          if (b - a <= half * p.speed) continue;
+          const t0 = p.outStart + (a - p.srcStart) / p.speed, t1 = p.outStart + (b - p.srcStart) / p.speed;
+          const last = segs[segs.length - 1];
+          if (last && Math.abs(last.t1 - t0) < 3 * half) last.t1 = t1; else segs.push({ t0, t1 });
+        }
+      } else if (c.start < totalDur - half) segs.push({ t0: c.start, t1: Math.min(c.end, totalDur) });
+      if (!segs.length) { skipped++; continue; }
+      segs.forEach((sg, i) => placed.push({ ...sg, c, first: i === 0 }));
+    }
+    if (!placed.length) return { ok: false, msg: ctx.what === 'clip' ? '字幕が、このクリップの使っている範囲に入っていません' : '字幕が、完成動画の長さの中に入っていません' };
+    // 入れ替える相手：字幕として渡せるテキスト（文字の入っているもの。クリップのときは、そのクリップに重なるもの）
+    const replace = d.mode !== 'add';
+    const old = !replace ? [] : texts.filter((x) => String(x.text || '').trim() && (!ps || ps.some((p) => Math.min(x.t0 + x.dur, p.outStart + p.outDur) - Math.max(x.t0, p.outStart) > half)));
+    const st = d.style || {};
+    const size0 = isFinite(st.size) ? clamp(+st.size, 1, 40) : textStyle.size;
+    const color0 = /^#[0-9a-f]{6}$/i.test(st.color || '') ? st.color : textStyle.color;
+    const withVoice = placed.some((v) => v.first && v.c.voice);
+    stop();
+    commit();
+    texts = texts.filter((x) => !old.includes(x));
+    let voices = 0;
+    for (const v of placed) {
+      const f0 = clamp(Math.round(v.t0 * fps), 0, N - 1), len = clamp(Math.round(v.t1 * fps) - f0, 1, N - f0);
+      const top = v.c.pos === 'top';
+      // 前の見た目を引きつぐ：時間がいちばん重なる、前のテキスト（上下が同じなら、位置も）
+      let base = null, best = 0;
+      for (const o of old) {
+        const ov = Math.min(o.t0 + o.dur, v.t1) - Math.max(o.t0, v.t0);
+        if (ov > best) { best = ov; base = o; }
+      }
+      const size = base ? base.size : size0;
+      const text = wrapForText(v.c.text, size);
+      const h = (text.split('\n').length * size * 1.3) / 100; // 文字のかたまりの高さ（画面の高さ = 1）
+      const x = {
+        id: uid(), text, t0: f0 / fps, dur: len / fps,
+        x: base ? base.x : 0.5,
+        y: base && (base.y < 0.5) === top && v.c.pos !== 'middle' ? base.y : clamp(top ? 0.07 + h / 2 : v.c.pos === 'middle' ? 0.5 : 0.93 - h / 2, 0.03, 0.97),
+        size, color: base ? base.color : color0, bg: base ? base.bg : !!st.box,
+      };
+      if (v.first && v.c.voice) {
+        try { const id = sayPut(v.c.voice.sr, v.c.voice.pcm); x.say = { id, dur: sayBufs.get(id).buf.duration }; voices++; } catch (e) { console.warn(e); }
+      } else if (v.first && !withVoice && base && base.say && sayBufs.has(base.say.id) && String(base.text).replace(/\s+/g, '') === v.c.text.replace(/\s+/g, '')) {
+        x.say = base.say; // 声を送らなかったとき：文が変わっていなければ、前の声をそのまま使う
+        const k = old.indexOf(base); if (k >= 0) old.splice(k, 1); // 同じ声を、2 つの文字に付けない
+      }
+      if (x.text || x.say) texts.push(x);
+    }
+    if (voices) {
+      sayOpt.on = true;
+      if (isFinite(d.gain)) sayOpt.gain = clamp(+d.gain, 0, 2);
+      if (isFinite(d.duck)) sayOpt.duck = clamp(+d.duck, 0, 1);
+    }
+    textTool.visible = true;
+    textTool.selId = null;
+    textTool.ver++;
+    closeSubtitleEditor();
+    if (state.mode !== 'program') setMode('program');
+    renderTextPanel(true);
+    renderProgramTimeline();
+    const added = placed.length;
+    toast(`字幕 ${added} 件を、テキストとして受け取りました` + (voices ? `（読み上げの声 ${voices} 件）` : '') + (old.length && replace ? '。前のテキストは、入れ替えました' : '')
+      + (skipped ? `。動画の範囲の外の ${skipped} 件は、入れていません` : '') + '（Ctrl+Z で戻せます）', null, 6000);
+    return { ok: true, added, voices, skipped, removed: replace ? old.length : 0 };
   }
   // 字幕エディタから：字幕入りの動画を、編集中のトラックの最後にクリップとして追加する
   function addSubtitledVideo(file) {
@@ -6809,13 +7191,15 @@
   // 書き出しのジョブ（いまの編集結果そのもの）。字幕エディタに「全体」を渡すときにも使う
   function programJob(W, H, opt = {}) {
     const vis = stackOrder.map(trackById).filter((tr) => tr.visible && tr.pieces.length);
+    const sayIn = sayInOutput() && !opt.noTexts; // 読み上げの声（字幕エディタに字幕として渡すときは、入れない：向こうで作る声と二重になるため）
     return {
       // 映像：表示しているトラックを下から順に重ねる。音声：表示していて音声off でないトラックを混ぜる
       tracks: vis.map((tr) => ({ pieces: tr.pieces.slice(), total: tr.total, opacity: tr.opacity, mask: tr.mask })),
       pieces: vis.filter((tr) => !tr.muted).flatMap((tr) => tr.pieces),
       leadPieces: activeTrack().pieces.slice(), // 右上の倍率・左上の元動画は、編集中のトラックのもの
       totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
-      bitrate: +$('#bitrate').value, withAudio: outputHasAudio(), clipAudible,
+      bitrate: +$('#bitrate').value, withAudio: clipsHaveAudio() || sayIn, clipAudible,
+      mixAudio: sayIn ? (ch, sr) => sayMixInto(ch, sr) : undefined, // 読み上げの声：元の音を並べ終えたあとに重ねる
       overlay: {
         badge: settings.badge, frameNo: settings.frameNo, pip: settings.pip, pipScale: settings.pipScale,
         badgePos: settings.badgePos, frameNoPos: settings.frameNoPos, pipPos: settings.pipPos,
@@ -7221,7 +7605,7 @@
     if (!pieces.length) return null;
     const [W, H] = outputSize();
     const fps = settings.fps;
-    const withAudio = outputHasAudio();
+    const withAudio = clipsHaveAudio();
     const fit = settings.fit === 'cover'
       ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
       : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black`;
@@ -7422,8 +7806,12 @@
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   $('#saveFrameBtn').addEventListener('click', saveCurrentFrame);
   $('#placeRefBtn').addEventListener('click', openPlaceRef);
+  $('#refAddBtn').addEventListener('click', openPlaceRef); // 再生ボタンの並び（先頭へボタンの左隣）
   $('#layoutCamBtn').addEventListener('click', openLayoutCamera);
   $('#subtitleBtn').addEventListener('click', openSubtitleEditor);
+  // 「先に、プロジェクトを保存する」は、このブラウザに覚えておく
+  try { $('#subSaveFirst').checked = localStorage.getItem(SUB_SAVE_KEY) === '1'; } catch { /* 覚えられない環境 */ }
+  $('#subSaveFirst').addEventListener('change', (e) => { try { localStorage.setItem(SUB_SAVE_KEY, e.target.checked ? '1' : '0'); } catch { /* */ } });
   // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
   if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; $('#subtitleBtn').hidden = true; $('#subtitleNote').hidden = false; }
   $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
@@ -7586,6 +7974,7 @@
       tracks: [], media,
       texts: texts.map(({ id, ...x }) => x), textVisible: textTool.visible,
     };
+    if (sayCount()) doc.say = sayDoc(); // 読み上げの声（音の中身ごと）
     for (const tr of tracks) {
       const cl = [];
       for (const c of tr.clips) if (c.ready) cl.push(await clipDoc(c));
@@ -7881,6 +8270,12 @@
     const stack = Array.isArray(doc.stack) ? doc.stack.filter((id, i, a) => TRACK_IDS.includes(id) && a.indexOf(id) === i) : [];
     stackOrder = stack.length === TRACK_IDS.length ? stack : TRACK_IDS.slice();
     texts = (Array.isArray(doc.texts) ? doc.texts : []).filter((x) => x && typeof x.text === 'string').map((x) => ({ ...x, id: uid() }));
+    sayLoadDoc(doc.say, true);
+    for (const x of texts) {
+      if (!x.say) continue;
+      const id = String(x.say.id);
+      if (sayBufs.has(id)) x.say = { id, dur: sayBufs.get(id).buf.duration }; else delete x.say; // 音の中身がない声は、外す
+    }
     textTool.visible = doc.textVisible !== false;
     textTool.selId = null;
     textTool.ver++;
@@ -7988,6 +8383,7 @@
     renderProjectName();
     if (textTool.on) setTextTool(false, true);
     texts = []; textTool.selId = null; textTool.visible = true; textTool.ver++;
+    sayLoadDoc(null);
     for (const c of allClips()) revRelease(c);
     for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false, mask: newMask() });
     for (const tr of tracks) releaseTrack(tr);
@@ -8263,6 +8659,36 @@
   $('#memStoreBtn').addEventListener('click', () => memStore());
   $('#memSaveBtn').addEventListener('click', saveMemImage);
   $('#openSavedBtn').addEventListener('click', openSavedFolder);
+  /*
+   * 画像保存のメニュー（「記憶を表示」の右隣の「画像保存」）：ボタンの上に開く
+   *   上から：保存したフォルダを開く… ／ 記憶した絵を PNG 保存 ／ 今のフレームを PNG 保存
+   *   しまうのは：項目を押したとき・ほかの所を押したとき・Esc・ウインドウの大きさを変えたとき
+   */
+  const imgSaveBtn = $('#imgSaveBtn'), imgSaveMenu = $('#imgSaveMenu');
+  const imgSaveOpen = () => !imgSaveMenu.hidden;
+  function closeImgSave() {
+    if (!imgSaveOpen()) return;
+    imgSaveMenu.hidden = true;
+    imgSaveBtn.classList.remove('on');
+    imgSaveBtn.setAttribute('aria-expanded', 'false');
+  }
+  function openImgSave() {
+    closeClipMenu();
+    imgSaveMenu.hidden = false;
+    imgSaveBtn.classList.add('on');
+    imgSaveBtn.setAttribute('aria-expanded', 'true');
+    const b = imgSaveBtn.getBoundingClientRect(), m = imgSaveMenu.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    let top = b.top - m.height - 6; // ボタンの上。入らなければ下
+    if (top < 8) top = Math.min(b.bottom + 6, H - m.height - 8);
+    imgSaveMenu.style.left = clamp(b.right - m.width, 8, Math.max(8, W - m.width - 8)) + 'px';
+    imgSaveMenu.style.top = Math.max(8, top) + 'px';
+  }
+  imgSaveBtn.addEventListener('click', () => { if (imgSaveOpen()) closeImgSave(); else openImgSave(); });
+  imgSaveMenu.addEventListener('click', (e) => { if (e.target.closest('button')) closeImgSave(); });
+  document.addEventListener('pointerdown', (e) => { if (imgSaveOpen() && !imgSaveMenu.contains(e.target) && !imgSaveBtn.contains(e.target)) closeImgSave(); }, true);
+  window.addEventListener('resize', closeImgSave);
+  window.addEventListener('blur', closeImgSave);
   {
     const b = $('#memShowBtn');
     b.addEventListener('pointerdown', (e) => {
@@ -9073,7 +9499,7 @@
       case 'r': e.preventDefault(); if (!e.repeat && !document.body.classList.contains('mobile')) setCacheMode(!pcache.on); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
-      case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -9118,7 +9544,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, saveMemImage, openSavedFolder, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

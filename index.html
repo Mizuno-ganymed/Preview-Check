@@ -209,6 +209,7 @@
         <div class="timecode"><span class="tc-time"><span id="tcCur">00:00.00</span> / <span id="tcDur">00:00.00</span></span><span class="tc-sub"><span id="tcFrames" title="いまのフレーム / 全フレーム数（ソース表示は元の動画のフレーム、コンポジション表示は完成動画のフレーム）"></span><span id="dropLamp" class="drop-lamp" data-state="idle" role="status" hidden><i aria-hidden="true"></i><span class="dl-label">コマ落ち</span><span id="dropText">—</span></span></span></div>
       </div>
       <div class="tp-center">
+        <button class="btn" id="refAddBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます（「実験機能」タブの「参考画をいまの位置に置く…」と同じ）">参考画追加</button>
         <button class="btn icon" id="toStartBtn" title="先頭へ (Home)" aria-label="先頭へ"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3h2v10h-2zM9 3v10L4 8zM14.5 3v10l-5-5z"/></svg></button>
         <button class="btn icon" id="stepBackBtn" title="1フレーム戻る (←)。押し続けると繰り返します。ソース表示は元の動画の1フレーム、コンポジション表示は完成動画の1フレーム" aria-label="1フレーム戻る"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M10.5 3v10L3 8zM12 3h2v10h-2z"/></svg></button>
         <button class="btn icon play" id="playBtn" title="再生 (Space)" aria-label="再生"><svg class="tp-ico ico-play" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5v11L13.5 8z"/></svg><svg class="tp-ico ico-stop" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3.5 3.5h9v9h-9z"/></svg></button>
@@ -221,8 +222,9 @@
           <svg class="fit-off" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <span class="mem-btns">
-          <button class="btn" id="memStoreBtn" title="いま表示している絵を、一時的に記憶します (s)。記憶できるのは 1 枚です（もう一度押すと入れ替わります）。ページを閉じる・読み込み直すと消えます。ファイルに残すときは、「実験機能」タブの「記憶した絵を PNG で保存」">記憶</button>
+          <button class="btn" id="memStoreBtn" title="いま表示している絵を、一時的に記憶します (s)。記憶できるのは 1 枚です（もう一度押すと入れ替わります）。ページを閉じる・読み込み直すと消えます。ファイルに残すときは、右の「画像保存」の「記憶した絵を PNG 保存」">記憶</button>
           <button class="btn" id="memShowBtn" aria-pressed="false" disabled title="記憶した絵を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります"><span><span class="mem-long">記憶を</span>表示</span></button>
+          <button class="btn" id="imgSaveBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="imgSaveMenu" title="絵を PNG で保存します。押すとメニューが開きます（保存したフォルダを開く／記憶した絵を PNG 保存／今のフレームを PNG 保存）"><span><span class="mem-long">画像</span>保存</span></button>
         </span>
       </div>
       <div class="tp-right">
@@ -284,7 +286,13 @@
               </div></div>
             <div class="trow"><span class="lbl">開始</span><input type="number" class="text-num" id="textStart" min="1" step="1" aria-label="出し始めるフレーム" title="出し始めるフレーム（コンポジションのフレーム番号）"><span class="unit">フレーム目</span><button class="btn small" id="textFromHere" title="いまの位置（白い線）から出し始めます（終わりは変えません）">ここから</button></div>
             <div class="trow"><span class="lbl">長さ</span><input type="number" class="text-num" id="textLen" min="1" step="1" aria-label="出しておくフレーム数" title="出しておく長さ（フレーム数）"><span class="unit">フレーム</span><button class="btn small" id="textToHere" title="いまの位置（白い線）のフレームまで出します">ここまで</button></div>
+            <div class="trow" id="textSayRow" hidden><span class="lbl">声</span><span class="say-info" title="字幕エディタで作った、読み上げの声です。この文字の出始めから鳴ります">♪ <span id="textSayInfo"></span></span><button class="btn small" id="textSayPlay" title="この文字の、読み上げの声を聞きます（もう一度押すと止まります）">▶ 聞く</button><button class="btn small" id="textSayDel" title="この文字から、読み上げの声を外します（文字は残ります）">声を外す</button></div>
             <div class="trow"><span class="lbl">操作</span><button class="btn small" id="textDup" title="同じ文字を、もう 1 つ置きます">複製</button><button class="btn small" id="textDel" title="この文字を削除します（Delete）">削除</button></div>
+          </div>
+          <div class="say-opts" id="sayOpts" hidden>
+            <div class="trow"><label class="chk" title="字幕エディタから送った、読み上げの声を鳴らします。off の間は、録画・書き出しにも入りません（タイムラインの ♪ でも切り替えられます）"><input type="checkbox" id="sayOn"> ♪ 読み上げの声</label><span class="unit" id="sayCountNote"></span></div>
+            <div class="trow"><span class="lbl">声の大きさ</span><input type="range" id="sayGain" min="0" max="200" step="5" aria-label="読み上げの声の大きさ"><output id="sayGainOut"></output></div>
+            <div class="trow"><span class="lbl">元の音</span><input type="range" id="sayDuck" min="0" max="100" step="5" aria-label="読み上げ中の、元動画の音の大きさ" title="読み上げの声が鳴っている間の、元動画の音の大きさ（100% で変えない）"><output id="sayDuckOut"></output></div>
           </div>
         </div>
         <p class="note">文字は、いちばん上のレイヤーに載ります。「チェック動画の録画」「通常レンダリング」の動画にも入ります。時間は、タイムラインのいちばん上の段（Ｔ）で、ドラッグして変えられます。</p>
@@ -362,14 +370,11 @@
             <option value="screen">画面のまま（倍率表示・小窓・鉛筆も入れる）</option>
           </select>
         </div>
-        <button class="btn block" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）">いまのフレームを PNG で保存</button>
-        <button class="btn block" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません">記憶した絵を PNG で保存</button>
-        <button class="btn block" id="openSavedBtn" title="絵（フレーム・記憶した絵）を最後に保存したフォルダを開きます。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（見終わったら「キャンセル」で閉じます）">保存したフォルダを開く…</button>
         <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
         <button class="btn block primary" id="layoutCamBtn" title="いまのフレーム（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
         <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
-        <p class="note" id="openSavedNote">「記憶した絵を PNG で保存」は、再生ボタンの横の「記憶」（s キー）で覚えた絵を、そのまま保存します。「保存したフォルダを開く」は、絵を最後に保存したフォルダを表示します（Chrome / Edge では、ファイルを選ぶ画面で表示します。そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）。</p>
-        <p class="note">保存したフレームを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
+        <p class="note" id="openSavedNote">いまのフレーム・記憶した絵の PNG 保存と、「保存したフォルダを開く」は、再生ボタンの並びの「画像保存」に移りました。上の「保存する絵」は、そこの「今のフレームを PNG 保存」と、レイアウトカメラで使います。</p>
+        <p class="note">「画像保存」で保存したフレームを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
       </div>
 
       <div class="group">
@@ -383,9 +388,10 @@
           </select>
         </div>
         <label class="chk" title="「テキスト」で置いた文字を、字幕エディタの字幕として渡します（文字・出す時間・上下の位置）。「コンポジション」を渡すときは、動画には文字を入れません（字幕と二重にならないように）"><input type="checkbox" id="subTexts" checked> テキスト（置いた文字）を、字幕として渡す</label>
-        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます（「動画ファイルを選ぶ」のときは、先にファイルを選びます）。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます">💬 字幕エディタで開く…</button>
+        <label class="chk" title="チェックを入れると、字幕エディタを開く前に、いまのプロジェクトを保存します（はじめての保存では、保存先を選びます）。保存をやめたときは、字幕エディタも開きません"><input type="checkbox" id="subSaveFirst"> 先に、プロジェクトを保存してから開く</label>
+        <button class="btn block primary" id="subtitleBtn" title="字幕エディタを開きます（「動画ファイルを選ぶ」のときは、先にファイルを選びます）。音声から字幕を作り、テキストで直して、字幕入りの動画に書き出します。書き出した動画はクリップとして戻せます。字幕と読み上げの声を、テキストとして戻すこともできます">💬 字幕エディタで開く…</button>
         <p class="note" id="subtitleNote" hidden>字幕エディタは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。</p>
-        <p class="note">「動画ファイルを選ぶ」では、ボタンを押すとファイルを選ぶ画面が出ます（Chrome / Edge では、書き出した動画を保存したフォルダから始まります）。選んだ動画を字幕エディタで開きます。「選んでいるクリップ」「コンポジション（いまの編集結果）」は、ファイルを選ばずにそのまま渡します（「コンポジション」は、いったん書き出してから渡します。ファイルには保存しません）。「テキスト（置いた文字）を、字幕として渡す」にチェックがあると、「テキスト」で置いた文字が字幕になります（「コンポジション」「選んでいるクリップ」では、開くとそのまま字幕に入ります。「動画ファイルを選ぶ」では、字幕エディタの「MotionCheck Video のテキストを読み込む」で入れます）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
+        <p class="note">「動画ファイルを選ぶ」では、ボタンを押すとファイルを選ぶ画面が出ます（Chrome / Edge では、書き出した動画を保存したフォルダから始まります）。選んだ動画を字幕エディタで開きます。「選んでいるクリップ」「コンポジション（いまの編集結果）」は、ファイルを選ばずにそのまま渡します（「コンポジション」は、いったん書き出してから渡します。ファイルには保存しません）。「テキスト（置いた文字）を、字幕として渡す」にチェックがあると、「テキスト」で置いた文字が字幕になります（「コンポジション」「選んでいるクリップ」では、開くとそのまま字幕に入ります。「動画ファイルを選ぶ」では、字幕エディタの「MotionCheck Video のテキストを読み込む」で入れます）。字幕エディタで直した字幕と、読み上げの声は、字幕エディタの「5 書き出し」の「MotionCheck Video へ送る」で、テキストとして戻せます（声は、再生・録画・書き出しで鳴ります）。<a href="subtitle.html" target="_blank" rel="noopener">字幕エディタだけを開く</a>こともできます。</p>
         <input type="file" id="subFileInput" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
       </div>
 
@@ -440,6 +446,12 @@
   <!-- 下: タイムライン。ソース／コンポジションを、見出しのスイッチで切り替える（動画ビューとタイムラインが一緒に切り替わる。スマホ用の画面と、再生画面を広げたときは、動画ビューの上の段にも同じスイッチがある）。
        パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出し、その下は空ける。style.css） -->
   <!-- スマホ・タブレット用：クリップ一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
+  <!-- 画像保存のメニュー（再生ボタンの並びの「画像保存」を押すと、ボタンの上に開く） -->
+  <div class="save-menu" id="imgSaveMenu" role="menu" aria-label="画像保存" hidden>
+    <button role="menuitem" id="openSavedBtn" title="絵（フレーム・記憶した絵）を最後に保存したフォルダを開きます。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）"><span class="cm-icon">📂</span><span>保存したフォルダを開く…</span></button>
+    <button role="menuitem" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません"><span class="cm-icon">◉</span><span>記憶した絵を PNG 保存</span></button>
+    <button role="menuitem" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます"><span class="cm-icon">▣</span><span>今のフレームを PNG 保存</span></button>
+  </div>
   <div class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="クリップとタイムラインの切り替え">
     <button role="tab" data-mtab="clips" class="active" aria-selected="true">クリップ <span id="mobileClipCount" class="tab-count"></span></button>
     <button role="tab" data-mtab="tl" aria-selected="false">タイムライン</button>
