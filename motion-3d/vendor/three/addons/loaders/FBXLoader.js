@@ -1000,6 +1000,9 @@ class FBXTreeParser {
 		// without a BindPose section).
 		this.bindSkeleton( deformers.skeletons, geometryMap, modelMap );
 
+		// MotionCheck 3D で足した行：同じ名前のノードに、重ならない名前を付ける（下の関数）
+		makeNodeNamesUnique( sceneGraph );
+
 		const animations = new AnimationParser().parse();
 
 		// if all the models where already combined in a single group, just return that
@@ -2820,6 +2823,9 @@ class AnimationParser {
 
 										if ( child.ID === rawModel.id ) {
 
+											// MotionCheck 3D で足した行：名前を付け直したノードは、その名前でトラックを作る
+											if ( child.userData.mcOriginalName !== undefined ) node.modelName = child.name;
+
 											node.transform = child.matrix;
 
 											if ( child.userData.transformData ) {
@@ -4346,6 +4352,45 @@ function getFbxVersion( text ) {
 	}
 
 	throw new Error( 'THREE.FBXLoader: Cannot find the version number for the file given.' );
+
+}
+
+// MotionCheck 3D で足した関数：同じ名前のノードが 2 つ以上あるとき、2 つ目からの名前の後ろに番号を付ける。
+// アニメーションは名前でノードを探すので、同じ名前があると、全部の動きが 1 つ目のノードに当たってしまう
+// （Maya では、別のグループの下なら同じ名前を付けられる。例：2 人のキャラクターが持つ剣）。
+// ボーンは変えない（別のファイルのアニメーションを、ボーンの名前で当てるため）。
+function makeNodeNamesUnique( root ) {
+
+	const used = new Set();
+
+	root.traverse( function ( child ) {
+
+		if ( child.name ) used.add( child.name );
+
+	} );
+
+	const seen = new Set();
+
+	root.traverse( function ( child ) {
+
+		if ( ! child.name ) return;
+
+		if ( ! seen.has( child.name ) || child.isBone ) {
+
+			seen.add( child.name );
+			return;
+
+		}
+
+		let n = 2;
+		while ( used.has( child.name + '_' + n ) ) n ++;
+
+		child.userData.mcOriginalName = child.name;
+		child.name = child.name + '_' + n;
+		used.add( child.name );
+		seen.add( child.name );
+
+	} );
 
 }
 
