@@ -3530,8 +3530,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210za'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-10 14:40:27'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zb'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-10 15:30:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6414,9 +6414,12 @@
   async function kvGet(k) { return kvDone((await kvStore('readonly')).get(k)); }
   async function kvSet(k, v) { const st = await kvStore('readwrite'); return kvDone(v == null ? st.delete(k) : st.put(v, k)); }
   const canPickDir = () => saveMode() === 'picker' && !!window.showDirectoryPicker;
+  // 登録してあるフォルダのパス（このブラウザに覚えておく。「画像保存」→「フォルダのパスをコピー」で使う。下の syncSaveDirUI から読むので、ここに置く）
+  const IMG_DIR_KEY = 'checkEditor.imgDirPath';
+  let imgDirPath = (() => { try { return localStorage.getItem(IMG_DIR_KEY) || ''; } catch { return ''; } })();
   function syncSaveDirUI() {
     const mode = saveMode();
-    $('#openSavedBtn').hidden = mode === 'download' || (mode === 'picker' && !window.showOpenFilePicker); // 保存先を選べない環境では、フォルダを開けない
+    syncImgDirUI(); // 「画像保存」のいちばん上（ブラウザ：フォルダのパスをコピー ／ デスクトップアプリ：保存したフォルダを開く）
     for (const key of ['rec', 'render']) {
       const box = $(`[data-save-dir="${key}"]`), note = $(`[data-save-note="${key}"]`);
       const d = saveDirs[key];
@@ -6683,29 +6686,85 @@
     if (!mem.canvas) { toast('まだ絵を記憶していません（「記憶」ボタン、または s キー）'); return false; }
     return saveImageCanvas(mem.canvas, `memory_${mem.where}_${mem.stamp}`);
   }
-  // 絵を最後に保存したフォルダを開く
-  //   デスクトップアプリ：エクスプローラー（Finder）で、保存したファイルを選んだ状態で開く（まだ保存していなければ、前回のフォルダ）
-  //   Chrome / Edge：ブラウザからはフォルダを直接は開けないので、ファイルを選ぶ画面で、そのフォルダを表示する（絵の保存と同じ id なので、最後に保存したフォルダから始まる）。選んでも何もしない
+  /*
+   * 「画像保存」のメニューのいちばん上：絵を保存したフォルダへ行く
+   *   デスクトップアプリ：エクスプローラー（Finder）で、保存したファイルを選んだ状態で開く（まだ保存していなければ、前回のフォルダ）
+   *   ブラウザ：ページからは、エクスプローラーを開くことも、保存した場所のパスを知ることもできない（ブラウザが、パスをページに渡さないため）。
+   *     そこで、絵を保存しているフォルダのパスを 1 回だけ登録してもらい、押したらそのパスをコピーする（1210zb。エクスプローラーのアドレス欄に貼ると開ける）
+   */
   async function openSavedFolder() {
-    if (desktop && desktop.fs) {
-      try {
-        if (!desktop.shell) throw new Error('このアプリでは、フォルダを開けません');
-        if (lastPngSave && lastPngSave.kind === 'path') { await desktop.shell.showItemInFolder(lastPngSave.path); return true; }
-        let dir = '';
-        try { dir = localStorage.getItem(SAVE_DIR_KEY) || ''; } catch { /* 覚えられない環境 */ }
-        await desktop.shell.openPath(await expandHome(dir || '~/Downloads'));
-        return true;
-      } catch (e) { toast(explainDesktopError(e)); return false; }
-    }
-    if (saveMode() === 'picker' && window.showOpenFilePicker) {
-      try {
-        await window.showOpenFilePicker({ id: 'checkeditor-frame', startIn: lastPngSave && lastPngSave.handle ? lastPngSave.handle : 'pictures', multiple: true });
-      } catch (e) {
-        if (!(e && e.name === 'AbortError')) showMessage('フォルダを開けませんでした: ' + ((e && e.message) || e));
-      }
+    if (!(desktop && desktop.fs)) return copyImgDirPath();
+    try {
+      if (!desktop.shell) throw new Error('このアプリでは、フォルダを開けません');
+      if (lastPngSave && lastPngSave.kind === 'path') { await desktop.shell.showItemInFolder(lastPngSave.path); return true; }
+      let dir = '';
+      try { dir = localStorage.getItem(SAVE_DIR_KEY) || ''; } catch { /* 覚えられない環境 */ }
+      await desktop.shell.openPath(await expandHome(dir || '~/Downloads'));
       return true;
-    }
-    showMessage('このブラウザでは、保存したフォルダを開けません。保存した絵は、ブラウザの保存先（通常は「ダウンロード」フォルダ）にあります。');
+    } catch (e) { toast(explainDesktopError(e)); return false; }
+  }
+  // 貼られた文字を、フォルダのパスの形にする：前後の空白・引用符（Windows の「パスのコピー」は " " で囲む）を取る。絵のファイルのパスなら、フォルダにする
+  function cleanDirPath(v) {
+    let p = String(v || '').replace(/[\r\n]+/g, ' ').trim().replace(/^["'「『]+|["'」』]+$/g, '').trim();
+    if (/[\\/][^\\/]+\.(png|jpe?g|webp)$/i.test(p)) p = p.replace(/[\\/][^\\/]+$/, '');
+    if (p.length > 3) p = p.replace(/[\\/]+$/, ''); // 終わりの区切りは取る（「C:\」「/」は、そのまま）
+    return p;
+  }
+  function setImgDirPath(v) {
+    imgDirPath = cleanDirPath(v);
+    try { if (imgDirPath) localStorage.setItem(IMG_DIR_KEY, imgDirPath); else localStorage.removeItem(IMG_DIR_KEY); } catch { /* 覚えられない環境 */ }
+    syncImgDirUI();
+    return imgDirPath;
+  }
+  function syncImgDirUI() {
+    const app = !!(desktop && desktop.fs);
+    const phone = !app && document.body.classList.contains('mobile'); // スマホ用の画面：フォルダのパスというものがないので、出さない
+    const b = $('#openSavedBtn');
+    b.hidden = phone;
+    b.querySelector('.cm-icon').textContent = app ? '📂' : '📋';
+    b.lastElementChild.textContent = app ? '保存したフォルダを開く…' : 'フォルダのパスをコピー';
+    b.title = app ? '絵（フレーム・記憶した絵）を最後に保存したフォルダを、エクスプローラー（Finder）で開きます'
+      : (imgDirPath ? `登録してあるフォルダのパスをコピーします：${imgDirPath}\nエクスプローラー（Finder）のアドレス欄に貼ると、絵を保存したフォルダを開けます。パスは、環境設定の「一般」で変えられます`
+        : '絵を保存しているフォルダのパスをコピーします。はじめに 1 回だけ、フォルダのパスを登録します（ブラウザからは、エクスプローラーを開くことも、保存した場所を知ることもできないため）');
+    $('#imgDirRow').hidden = app || phone; // デスクトップアプリでは、登録は要らない（エクスプローラーで開ける）
+    if (document.activeElement !== $('#imgDirPath')) $('#imgDirPath').value = imgDirPath;
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* 使えない環境：下の方法で */ }
+    try {
+      const ta = el('textarea', { style: 'position:fixed;left:-9999px;top:0', readonly: '' });
+      ta.value = text;
+      (document.querySelector('dialog[open]') || document.body).append(ta); // 開いているダイアログの外の物は、選べない
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch { return false; }
+  }
+  // フォルダのパスを入れてもらう（登録）。入れたパスを返す。やめたときは ''
+  function askImgDirPath() {
+    const d = $('#imgDirDialog'), inp = $('#imgDirInput'), msg = $('#imgDirMsg');
+    inp.value = imgDirPath;
+    msg.textContent = '';
+    d.showModal();
+    inp.focus(); inp.select();
+    return new Promise((resolve) => {
+      const finish = (v) => { $('#imgDirOk').onclick = null; $('#imgDirCancel').onclick = null; d.onclose = null; inp.onkeydown = null; if (d.open) d.close(); resolve(v); };
+      $('#imgDirOk').onclick = () => {
+        const p = cleanDirPath(inp.value);
+        if (!p) { msg.textContent = 'フォルダのパスを入れてください'; inp.focus(); return; }
+        finish(setImgDirPath(p));
+      };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#imgDirOk').click(); } };
+      $('#imgDirCancel').onclick = () => finish('');
+      d.onclose = () => finish('');
+    });
+  }
+  async function copyImgDirPath() {
+    const p = imgDirPath || await askImgDirPath(); // まだ登録していないときは、先に登録してもらう
+    if (!p) return false;
+    if (await copyText(p)) { toast(`フォルダのパスをコピーしました：${p}`, null, 4000); return true; }
+    showMessage(`コピーできませんでした。下のパスを選んで、コピーしてください。\n\n${p}`);
     return false;
   }
 
@@ -8678,7 +8737,7 @@
   $('#openSavedBtn').addEventListener('click', openSavedFolder);
   /*
    * 画像保存のメニュー（「記憶を表示」の右隣の「画像保存」）：ボタンの上に開く
-   *   上から：保存したフォルダを開く… ／ 記憶した絵を PNG 保存 ／ 今のフレームを PNG 保存（「PNG」の所は、環境設定で選んだ形式）
+   *   上から：フォルダのパスをコピー（デスクトップアプリでは、保存したフォルダを開く…） ／ 記憶した絵を PNG 保存 ／ 今のフレームを PNG 保存（「PNG」の所は、環境設定で選んだ形式）
    *   しまうのは：項目を押したとき・ほかの所を押したとき・Esc・ウインドウの大きさを変えたとき
    */
   const imgSaveBtn = $('#imgSaveBtn'), imgSaveMenu = $('#imgSaveMenu');
@@ -8768,9 +8827,11 @@
     $('#saveFrameBtn').lastElementChild.textContent = `今のフレームを ${F} 保存`;
     $('#memSaveBtn').title = `「記憶」（s キー）で覚えた絵を、${F} で保存します。まだ記憶していないときは押せません`;
     $('#saveFrameBtn').title = `いまのフレームを、出力の解像度の ${F} で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます。形式（PNG / JPG）は、環境設定の「一般」で選びます`;
-    $('#imgSaveBtn').title = `絵を ${F} で保存します。押すとメニューが開きます（保存したフォルダを開く／記憶した絵を保存／今のフレームを保存）。形式（PNG / JPG）は、環境設定の「一般」で選びます`;
+    $('#imgSaveBtn').title = `絵を ${F} で保存します。押すとメニューが開きます（フォルダのパスをコピー／記憶した絵を保存／今のフレームを保存）。形式（PNG / JPG）は、環境設定の「一般」で選びます`;
     $('#imgFormatNote').hidden = settings.imgFormat !== 'jpg';
   }
+  // 絵を保存しているフォルダのパス（「フォルダのパスをコピー」でコピーするもの）
+  $('#imgDirPath').addEventListener('change', (e) => { const p = setImgDirPath(e.target.value); e.target.value = p; toast(p ? `フォルダのパスを登録しました：${p}` : 'フォルダのパスの登録を消しました', null, 3000); });
   $('#imgFormat').addEventListener('change', (e) => {
     settings.imgFormat = e.target.value === 'jpg' ? 'jpg' : 'png';
     try { localStorage.setItem('checkEditor.imgFormat', settings.imgFormat); } catch { /* 覚えられない環境 */ }
@@ -8926,6 +8987,7 @@
     $('#uiMode').value = pref;
     if (document.body.classList.contains('mobile') === mobile) return;
     document.body.classList.toggle('mobile', mobile);
+    if (uiModeReady) syncImgDirUI(); // （開いたときは、あとの保存先の準備のところで合わせる。ここではまだ、デスクトップアプリかどうかが決まっていない）
     syncTlFold();
     placeExportBtns();
     placeTopTools();
@@ -8954,7 +9016,9 @@
     toast(document.body.classList.contains('mobile') ? 'スマホ用の画面にしました' : 'パソコン用の画面にしました');
   });
   if (coarseMq.addEventListener) coarseMq.addEventListener('change', applyUiMode);
+  let uiModeReady = false;
   applyUiMode();
+  uiModeReady = true;
   /*
    * スマホ用の画面：クリップ一覧とタイムラインを、タブで切り替える
    *   出すのは、選んでいるほうだけ（style.css の body.mobile.mtab-tl）。選んだタブは、このブラウザに覚えておく。
@@ -9579,7 +9643,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

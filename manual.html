@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210za の画面で説明しています</span>
+    <span class="ver">版 1210zb の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -852,10 +852,11 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <h3 id="imgsave">絵を保存する（画像保存）</h3>
       <p>絵の保存は、再生ボタンの並びの <span class="ui">画像保存</span>（<span class="ui">記憶を表示</span> の右隣。幅が狭いときは <span class="ui">保存</span>）にあります。押すと、ボタンの上にメニューが開きます。</p>
       <ul>
-        <li><span class="ui">保存したフォルダを開く…</span>：絵を最後に保存したフォルダを表示します。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）。保存先を選べないブラウザでは、この項目は出ません。</li>
+        <li><span class="ui long">フォルダのパスをコピー</span>：絵を保存しているフォルダのパスをコピーします。エクスプローラーのアドレス欄（Mac は Finder の「移動」→「フォルダへ移動」）に貼ると、そのフォルダを開けます。ブラウザのページからは、エクスプローラー（Finder）を開くことも、絵を保存した場所を知ることもできないので、フォルダのパスを、はじめに 1 回だけ登録します（下の「フォルダのパスを登録する」）。スマホ用の画面では、この項目は出ません。</li>
         <li><span class="ui long">記憶した絵を PNG 保存</span>：<span class="ui">記憶</span>（<kbd>s</kbd>）で覚えた絵を、そのまま PNG で保存します。まだ記憶していないときは押せません。</li>
         <li><span class="ui long">今のフレームを PNG 保存</span>：いまのフレームを、出力の大きさの PNG で保存します。保存する絵は、<span class="ui">実験機能</span> タブの <b>保存する絵</b> で選びます。</li>
       </ul>
+      <p><b>フォルダのパスを登録する</b>：はじめて <span class="ui long">フォルダのパスをコピー</span> を押すと、<b>フォルダのパスを登録</b> の画面が出ます。エクスプローラーで、絵を保存しているフォルダを開き、上のアドレス欄を押すと出るパスをコピーして貼り（Mac は、Finder でフォルダを option を押しながら右クリック →「パス名をコピー」）、<span class="ui">登録してコピー</span> を押します。2 回目からは、押すだけでそのパスをコピーします。登録したパスは、<span class="ui">⚙ 環境設定</span> の <span class="ui">一般</span> タブにある <b>画像保存</b> の <b>保存先フォルダのパス</b> で変えられます。ツールは、登録したパスが実際の保存先と同じかどうかを確かめられないので、保存先を変えたときは、登録も直してください。</p>
       <p><b>JPG で保存する</b>：<span class="ui">⚙ 環境設定</span> の <span class="ui">一般</span> タブにある <b>画像保存</b> の <span class="ui">保存する形式</span> で、PNG と JPG を選べます（はじめは PNG）。JPG にすると、メニューの名前も「JPG 保存」に変わります。JPG はファイルが小さくなりますが、透明は持てないので、透明な所は黒になります。透明を残したいときや、ほかのツールで描き直す元の絵には、PNG をおすすめします。</p>
 
       <h3>レイアウトカメラ</h3>
@@ -879,13 +880,13 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">13</span>環境設定</h2>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_general.webp" width="520" height="654" alt="環境設定の一般のタブ。画面の種類、画像保存の形式、キャッシュ、キーボードショートカットの欄がある">
+      <img src="manual-img/prefs_general.webp" width="520" height="822" alt="環境設定の一般のタブ。画面の種類、画像保存の形式と保存先フォルダのパス、キャッシュ、キーボードショートカットの欄がある">
       <figcaption>⚙ 環境設定 → 一般</figcaption>
     </figure>
     <div class="split-text">
       <p>上のバーの <span class="ui">⚙ 環境設定</span> で開きます。4 つのタブがあります。<span class="ui">閉じる</span> を押すか、ウインドウの外（暗くなっている所）を押すと閉じます（<kbd>Esc</kbd> でも閉じます）。</p>
       <div class="tbl"><table class="wrap">
-        <tr><td>一般</td><td><b>画面の種類</b>（自動・パソコン用・スマホ用）、<b>画像保存</b>の形式（PNG・JPG。→ <a href="#imgsave">絵を保存する</a>）、<b>キャッシュ</b>の解放、<b>キーボードショートカット</b>の一覧。</td></tr>
+        <tr><td>一般</td><td><b>画面の種類</b>（自動・パソコン用・スマホ用）、<b>画像保存</b>の形式（PNG・JPG）と、「フォルダのパスをコピー」でコピーする<b>保存先フォルダのパス</b>（→ <a href="#imgsave">絵を保存する</a>）、<b>キャッシュ</b>の解放、<b>キーボードショートカット</b>の一覧。</td></tr>
         <tr><td>重ねて表示</td><td>倍率表示・フレーム番号・サムネイル表示を出す位置。→ <a href="#view">9 章</a></td></tr>
         <tr><td>コンポジション設定</td><td>録画・レンダリングの設定と保存先。→ <a href="#recprefs">11 章</a></td></tr>
         <tr><td>このツールについて</td><td>版・お問い合わせ先・<b>環境の情報をコピー</b>・使用許諾・使っているライブラリ。</td></tr>
@@ -1057,7 +1058,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210za）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zb）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
