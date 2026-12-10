@@ -5,11 +5,15 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
  * テクスチャ解決
  *   ローカルの FBX を直接読む場合、FBX が保持しているテクスチャパスは
  *   ブラウザからは解決できない。ユーザーが一緒にドロップした画像を
- *   ファイル名で引き当てる。見つからないものは透明 1px に差し替えて
+ *   ファイル名で引き当てる。見つからないものは白 1px に差し替えて
  *   404 のノイズを防ぎつつ「不足テクスチャ」として記録する。
+ *   白（不透明）なのは、map は材質の色に掛け算されるため。白なら色が変わらない。
  * ------------------------------------------------------------------ */
 const BLANK_PNG =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=';
+
+/** 時刻の比較に使う小さな幅（秒） */
+const TIME_EPS = 1e-6;
 
 const textureURLs = new Map();      // 小文字ファイル名 -> objectURL
 export const missingTextures = new Set();
@@ -331,7 +335,21 @@ export class Actor {
     // 逆方向へのスクラブができるよう毎回解除しておく。
     this.action.paused = false;
     this.action.enabled = true;
-    this.mixer.setTime(Math.max(t, 1e-6));
+    this.mixer.setTime(this.loopSafeTime(Math.max(t, TIME_EPS)));
+  }
+
+  /**
+   * ループ（LoopRepeat）では、クリップの長さちょうどの時刻を three.js が 0 に
+   * 折り返すため、最後のフレームが最初のフレームの姿勢になってしまう。
+   * 長さの倍数ちょうど（の誤差内）のときだけ、わずかに手前を見せて末尾の姿勢にする。
+   * それ以外の時刻はそのまま（短いクリップが長いタイムラインで回るのは今までどおり）。
+   */
+  loopSafeTime(t) {
+    if (this.action.loop !== THREE.LoopRepeat) return t;
+    const d = this.duration;
+    if (!(d > 0) || t < d - TIME_EPS) return t;
+    const n = Math.round(t / d);
+    return Math.abs(t - n * d) < TIME_EPS ? n * d - TIME_EPS : t;
   }
 
   setOffsetX(x) {

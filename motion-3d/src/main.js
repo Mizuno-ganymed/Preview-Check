@@ -2567,22 +2567,16 @@ async function recordWholeClip() {
   recording = { mode: 'clip', cancel: false };
   beginRecordUI('停止');
 
-  viewer.beginCapture(w, h);
-  annotations.syncSize();
-
-  let built;
+  let built = null;
+  let failed = null;
+  let late = 0;          // 描画が間に合わず、待たずに次へ進んだコマの数
+  let cancelled = false;
   try {
+    viewer.beginCapture(w, h);
+    annotations.syncSize();
     built = await buildRecorder(w, h);
-  } catch (err) {
-    viewer.endCapture();
-    recording = null;
-    endRecordUI();
-    setRecStatus(err.message);
-    return;
-  }
-  const { rec, chunks, stopped, mime } = built;
+    const track = built.stream.getVideoTracks()[0];
 
-  try {
     // 出力解像度に切り替えた直後は 1 フレーム目が重く、先頭の時刻がずれる。
     // 録画を始める前に数コマ空回ししてから計測を始める。
     for (let i = 0; i < 3; i++) {
@@ -2591,7 +2585,7 @@ async function recordWholeClip() {
       await sleep(16);
     }
 
-    rec.start();
+    built.rec.start();
     const t0 = performance.now();
     for (let f = start; f <= end; f++) {
       if (recording.cancel) break;
@@ -2602,24 +2596,48 @@ async function recordWholeClip() {
       updateTransportUI();
       viewer.render();
       annotations.drawComposite(f);
-      built.stream.getVideoTracks()[0].requestFrame();
+      track.requestFrame();
 
       setRecStatus(`録画中 ${f - start} / ${count}`);
+      // 毎コマ、必ず一度はイベントループへ戻る。requestFrame() で頼んだコマは
+      // ここで戻らないと取り込まれない。描画が重くて待ち時間が 0 以下になっても
+      // 0ms は待つ（以前は待たずに回り切り、1 コマも録れないことがあった）。
       const wait = t0 + (f - start + 1) * frameMs - performance.now();
-      if (wait > 0) await sleep(wait);
+      if (wait < -frameMs / 2) late++;
+      await sleep(Math.max(wait, 0));
     }
-    rec.stop();
-    await stopped;
+  } catch (err) {
+    failed = err;
   } finally {
-    built.stream.getVideoTracks()[0].stop();
+    // 途中で失敗しても、録画中の印・出力サイズ・ボタンは必ず元へ戻す
+    // （戻さないと、ページを読み直すまで録画ボタンが効かなくなる）。
+    if (built) {
+      try {
+        if (built.rec.state !== 'inactive') {
+          built.rec.stop();
+          await built.stopped;
+        }
+      } catch (err) {
+        failed = failed || err;
+      }
+      for (const t of built.stream.getVideoTracks()) t.stop();
+    }
     viewer.endCapture();
     annotations.syncSize();
+    cancelled = !!recording?.cancel;
+    recording = null;
     endRecordUI();
   }
 
-  const cancelled = recording.cancel;
-  recording = null;
-  saveRecording(chunks, mime, `${cancelled ? '中断して保存' : '保存しました'} ${w}x${h}`);
+  if (failed) console.error(failed);
+  if (!built) { setRecStatus(failed ? failed.message : '録画できませんでした'); return; }
+  if (failed && !built.chunks.length) { setRecStatus(`録画できませんでした: ${failed.message}`); return; }
+
+  let note = failed ? `エラーで中断して保存（${failed.message}）`
+    : cancelled ? '中断して保存' : '保存しました';
+  note += ` ${w}x${h}`;
+  if (late) note += ` / 描画が間に合わないコマが ${late} 枚（動画の速さがずれている可能性があります）`;
+  saveRecording(built.chunks, built.mime, note);
 }
 
 /* --- 操作をそのまま録る ------------------------------------------- */
@@ -2627,39 +2645,58 @@ async function startLiveRecording() {
   const { w, h } = outputSize();
   hideContextMenu();
 
-  viewer.beginCapture(w, h);
-  annotations.syncSize();
-
-  let built;
+  let built = null;
   try {
+    viewer.beginCapture(w, h);
+    annotations.syncSize();
     built = await buildRecorder(w, h);
+    built.rec.start(1000);
   } catch (err) {
+    console.error(err);
+    if (built) for (const t of built.stream.getVideoTracks()) t.stop();
     viewer.endCapture();
+    annotations.syncSize();
     setRecStatus(err.message);
     return;
   }
 
-  recording = { mode: 'live', built, startedAt: performance.now() };
+  recording = { mode: 'live', built, startedAt: performance.now(), stopping: false };
   beginRecordUI('■ 停止');
   ui.center.classList.add('hide-cursor');   // 描き込むカーソルだけ見せる
-  built.rec.start(1000);
   setRecStatus(`録画中 0.0 秒${built.hasAudio ? '（音声あり）' : ''}`);
 }
 
 async function stopLiveRecording() {
-  const { built } = recording;
-  built.rec.stop();
-  await built.stopped;
-  for (const t of built.stream.getVideoTracks()) t.stop();
+  const current = recording;
+  if (current.stopping) return;     // 止めている途中の 2 度押し
+  current.stopping = true;
+  const { built } = current;
 
-  const secs = ((performance.now() - recording.startedAt) / 1000).toFixed(1);
+  let failed = null;
+  try {
+    if (built.rec.state !== 'inactive') {
+      built.rec.stop();
+      await built.stopped;
+    }
+  } catch (err) {
+    failed = err;
+  } finally {
+    // 失敗しても録画中の印とボタンは必ず元へ戻す
+    for (const t of built.stream.getVideoTracks()) t.stop();
+    recording = null;
+    viewer.endCapture();
+    annotations.syncSize();
+    endRecordUI();
+  }
+
+  const secs = ((performance.now() - current.startedAt) / 1000).toFixed(1);
   const { w, h } = outputSize();
-  recording = null;
-
-  viewer.endCapture();
-  annotations.syncSize();
-  endRecordUI();
-  saveRecording(built.chunks, built.mime, `保存しました ${w}x${h} / ${secs} 秒`);
+  if (failed) {
+    console.error(failed);
+    if (!built.chunks.length) { setRecStatus(`録画できませんでした: ${failed.message}`); return; }
+  }
+  const head = failed ? `エラーで中断して保存（${failed.message}）` : '保存しました';
+  saveRecording(built.chunks, built.mime, `${head} ${w}x${h} / ${secs} 秒`);
 }
 
 /* --- ボタン ------------------------------------------------------- */
