@@ -52,6 +52,7 @@ const ui = {
   lightAzimuthOut: $('light-azimuth-out'),
 
   btnFit: $('btn-fit'),
+  btnFitSel: $('btn-fit-sel'),
   camFollow: $('cam-follow'),
   btnShot: $('btn-shot'),
   info: $('info'),
@@ -1258,11 +1259,48 @@ function currentBox() {
   }
   return any ? _box.clone() : null;
 }
-ui.btnFit.addEventListener('click', () => {
+function fitAll() {
   backToFreeCamera();
   const box = currentBox();
   if (box) viewer.fit(box, 'persp');
-});
+}
+
+/** 選んでいるもの（ボーン → 無ければ選んでいるアクター）を囲む箱。何も選んでいなければ null */
+function selectionBox() {
+  const bone = state.selectedBone;
+  if (bone) {
+    bone.updateWorldMatrix(true, true);
+    // グループなど、下にメッシュを持つノードは、そのメッシュ全体
+    if (!bone.isBone) {
+      const box = new THREE.Box3().setFromObject(bone);
+      if (!box.isEmpty() && box.getSize(_v).lengthSq() > 0) return box;
+    }
+    // ボーンは点なので、親や子までの距離から、まわりの大きさを決める
+    const center = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
+    let reach = 0;
+    for (const n of [bone.parent, ...bone.children]) {
+      if (n && (n.isBone || !bone.isBone)) reach = Math.max(reach, _v.setFromMatrixPosition(n.matrixWorld).distanceTo(center));
+    }
+    const radius = Math.max(reach * 1.5, markerUnitFor(bone) * 0.25, 1e-3);
+    return new THREE.Box3().setFromCenterAndSize(center, _v.setScalar((radius * 2) / Math.sqrt(3)));
+  }
+  const actor = activeActor();
+  if (actor && actor.visible && state.actors.length > 1) {
+    const box = actor.boundingBox(new THREE.Box3());
+    if (!box.isEmpty()) return box;
+  }
+  return null;
+}
+
+function fitSelection() {
+  const box = selectionBox();
+  if (!box) { fitAll(); return; }       // 何も選んでいなければ、全体にフィット
+  backToFreeCamera();
+  viewer.fit(box, 'persp', { keepDirection: true });
+}
+
+ui.btnFit.addEventListener('click', fitAll);
+ui.btnFitSel.addEventListener('click', fitSelection);
 ui.btnShot.addEventListener('click', () => {
   viewer.screenshot(`${baseFileName()}_${fileStamp()}.png`);
 });
@@ -1555,7 +1593,8 @@ window.addEventListener('keydown', (e) => {
     case 'ArrowRight': e.preventDefault(); setPlaying(false); seekToFrame(currentFrame() + step); break;
     case 'Home': e.preventDefault(); setPlaying(false); seekToFrame(0); break;
     case 'End': e.preventDefault(); setPlaying(false); seekToFrame(totalFrames()); break;
-    case 'KeyF': { const b = currentBox(); if (b) viewer.fit(b, 'persp'); break; }
+    case 'KeyF': fitSelection(); break;
+    case 'KeyA': fitAll(); break;
     case 'KeyP': setPaintMode(!state.paintMode); break;
     case 'KeyZ':
       if (e.ctrlKey || e.metaKey) {

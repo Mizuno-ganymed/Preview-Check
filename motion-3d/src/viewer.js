@@ -547,7 +547,7 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
   }
 
   /** 与えられたバウンディングボックスが画面に収まるようカメラを配置 */
-  fit(box, view = 'persp') {
+  fit(box, view = 'persp', { keepDirection = false } = {}) {
     if (!box || box.isEmpty()) return;
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
@@ -555,12 +555,23 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     const fovR = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
     const dist = (radius / Math.sin(fovR)) * 1.05;
 
-    const dir = (VIEW_DIRS[view] || VIEW_DIRS.persp).clone().normalize();
-    this.camera.up.set(0, 1, 0);       // 傾いたままフィットすると見づらいので直す
+    let dir = (VIEW_DIRS[view] || VIEW_DIRS.persp).clone().normalize();
+    if (keepDirection) {
+      // 選択にフィット：いま見ている向きのまま寄る。全体の一部に寄るだけなので、
+      // 奥（ファー）は変えず、手前（ニア）だけ、寄った先が欠けないように詰める。
+      const now = this.camera.position.clone().sub(this.controls.target);
+      if (now.lengthSq() > 1e-12) dir = now.normalize();
+      this.clipAuto = {
+        near: Math.max(Math.min(this.clipAuto.near, (dist - radius) / 4, dist / 20), 0.001),
+        far: Math.max(this.clipAuto.far, dist * 4),
+      };
+    } else {
+      this.camera.up.set(0, 1, 0);       // 傾いたままフィットすると見づらいので直す
+      // near と far の比が大きいほど深度が粗くなる。ほぼ同じ高さに重なる
+      // 平面 / 床 / グリッドを描き分けられるよう、比を 10 万 → 2 万に詰める。
+      this.clipAuto = { near: Math.max(radius / 200, 0.001), far: radius * 100 };
+    }
     this.camera.position.copy(center).addScaledVector(dir, dist);
-    // near と far の比が大きいほど深度が粗くなる。ほぼ同じ高さに重なる
-    // 平面 / 床 / グリッドを描き分けられるよう、比を 10 万 → 2 万に詰める。
-    this.clipAuto = { near: Math.max(radius / 200, 0.001), far: radius * 100 };
     this._applyClip();
     this.controls.target.copy(center);
     this.controls.update();
