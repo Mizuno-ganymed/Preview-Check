@@ -60,6 +60,8 @@ const ui = {
   boneTree: $('bone-tree'),
   boneInfo: $('bone-info'),
   showBoneMarker: $('show-bone-marker'),
+  boneMarkerSize: $('bone-marker-size'),
+  boneMarkerSizeVal: $('bone-marker-size-val'),
   showTrail: $('show-trail'),
   trailGhost: $('trail-ghost'),
 
@@ -810,7 +812,7 @@ function refitWorld() {
   const unit = Math.max(size.length() * 0.6, 1e-3);
   viewer.buildHelpers(unit, center, _box.min.y);
   applyCellSizes();
-  boneMarker.scale.setScalar(unit * 0.018);
+  worldUnit = unit;
   applyVisibility();
   return _box.clone();
 }
@@ -1060,6 +1062,22 @@ function filterBoneTree() {
   }
 }
 
+/* マーカーの大きさは、そのボーンを持つモデルの大きさから決める。
+ * シーン全体の大きさから決めると、広い背景を読み込んだときに巨大になってしまう。 */
+let worldUnit = 100;
+const markerUnits = new WeakMap();    // アクター → 大きさの基準（最初に測った値）
+function markerUnitFor(bone) {
+  const actor = state.actors.find((a) => a.bones.includes(bone));
+  if (!actor) return worldUnit;
+  let unit = markerUnits.get(actor);
+  if (unit === undefined) {
+    const box = actor.boundingBox(new THREE.Box3());
+    unit = box.isEmpty() ? 0 : box.getSize(_v).length() * 0.6;
+    markerUnits.set(actor, unit);
+  }
+  return unit > 0 ? Math.min(unit, worldUnit) : worldUnit;
+}
+
 function updateBoneMarker() {
   const b = state.selectedBone;
   const show = !!b && ui.showBoneMarker.checked;
@@ -1067,6 +1085,8 @@ function updateBoneMarker() {
   if (show) {
     b.updateWorldMatrix(true, false);
     boneMarker.position.setFromMatrixPosition(b.matrixWorld);
+    const k = parseFloat(ui.boneMarkerSize.value) || 1;
+    boneMarker.scale.setScalar(Math.max(markerUnitFor(b), 1e-3) * 0.018 * k);
   }
 }
 
@@ -1454,6 +1474,10 @@ ui.envBg.addEventListener('change', () => viewer.setEnvAsBackground(ui.envBg.che
 
 ui.boneFilter.addEventListener('input', filterBoneTree);
 ui.showBoneMarker.addEventListener('change', updateBoneMarker);
+ui.boneMarkerSize.addEventListener('input', () => {
+  ui.boneMarkerSizeVal.textContent = (parseFloat(ui.boneMarkerSize.value) || 1).toFixed(2);
+  updateBoneMarker();
+});
 ui.showTrail.addEventListener('change', rebuildTrail);
 ui.trailGhost.addEventListener('change', rebuildTrail);
 
