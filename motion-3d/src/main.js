@@ -65,6 +65,9 @@ const ui = {
 
   cameraSelect: $('camera-select'),
   showCamIcons: $('show-cam-icons'),
+  clipManual: $('clip-manual'),
+  clipNear: $('clip-near'),
+  clipFar: $('clip-far'),
   camInfo: $('cam-info'),
   camBoneLock: $('cam-bonelock'),
   camAnim: $('cam-anim'),
@@ -1587,6 +1590,25 @@ viewer.onBeforeRender = updateCameraIcons;
 
 /* 選んでいる FBX のカメラの数値（Maya の値と見比べるため） */
 const _camDir = new THREE.Vector3();
+/* ニア / ファー（描く範囲の手前と奥）。自動のときは、いまの値を見せるだけ */
+const clipText = (v) => String(+v.toPrecision(4));
+viewer.onClipChange = ({ near, far }, manual) => {
+  ui.clipManual.checked = manual;
+  ui.clipNear.disabled = ui.clipFar.disabled = !manual;
+  if (document.activeElement !== ui.clipNear) ui.clipNear.value = clipText(near);
+  if (document.activeElement !== ui.clipFar) ui.clipFar.value = clipText(far);
+};
+function applyClipInputs() {
+  if (!ui.clipManual.checked) { viewer.setClip(null); return; }
+  const near = parseFloat(ui.clipNear.value);
+  const far = parseFloat(ui.clipFar.value);
+  if (near > 0 && far > near) viewer.setClip(near, far);
+}
+ui.clipManual.addEventListener('change', applyClipInputs);
+ui.clipNear.addEventListener('change', applyClipInputs);
+ui.clipFar.addEventListener('change', applyClipInputs);
+viewer.onClipChange(viewer.clip, false);
+
 let camInfoText = '';
 
 function updateCameraInfo() {
