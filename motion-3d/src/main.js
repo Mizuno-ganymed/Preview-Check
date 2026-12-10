@@ -247,6 +247,11 @@ async function handleFiles(fileList) {
   // requestAnimationFrame はタブが非表示だと発火しないので setTimeout を使う。
   await new Promise((r) => setTimeout(r, 30));
 
+  // _model と _anim の組は、モデルを先に読む（骨だけのアクターを一度も出さずに済む）
+  const order = (f) => (pairInfo(f.name)?.kind === 'anim' ? 1 : 0);
+  fbxs.sort((a, b) => order(a) - order(b));
+  pairNotes.length = 0;
+
   for (const file of fbxs) {
     try {
       missingTextures.clear();
@@ -262,6 +267,59 @@ async function handleFiles(fileList) {
   ui.loading.hidden = true;
   if (state.actors.length) ui.overlayHint.style.display = 'none';
   refreshAll();
+
+  if (pairNotes.length) {
+    const lines = pairNotes.map((n) => `<span class="ok">自動で適用:</span> ${esc(n.anim)} → <b>${esc(n.model)}</b>`
+      + ` <span class="${n.rate >= 95 ? 'ok' : n.rate >= 50 ? 'warn' : 'bad'}">(ボーン一致 ${n.rate}%)</span>`);
+    setReport(ui.matchReport, lines.join('\n'));
+    pairNotes.length = 0;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * _model と _anim の組
+ *
+ * Maya の書き出しスクリプト（maya/motioncheck3d_export.py）は、キャラクターごとに
+ *   xxx_model.fbx … T スタンスのモデル（メッシュ + スケルトン、アニメーションなし）
+ *   xxx_anim.fbx  … ベイクした骨のアニメーション（骨だけ）
+ * を作る。xxx が同じ組は、読み込んだ時点でアニメーションをモデルに当て、
+ * 骨だけのアクターは置かない。どちらが先に読まれても、別々にドロップしても組になる。
+ * ------------------------------------------------------------------ */
+const pairNotes = [];     // この読み込みで自動適用した組（最後にまとめて知らせる）
+let skeletonAutoOn = false; // 骨だけのアクターを置いたとき、こちらでスケルトン表示を入れたか
+
+function pairInfo(fileName) {
+  const m = /^(.+)_(model|anim)(?:\.fbx)?$/i.exec(fileName);
+  return m ? { key: m[1].toLowerCase(), kind: m[2].toLowerCase() } : null;
+}
+
+/** 同じ組のファイルのうち、いちばん新しく読んだもの */
+function findPairFile(key, kind) {
+  for (let i = state.files.length - 1; i >= 0; i--) {
+    const f = state.files[i];
+    const info = pairInfo(f.name);
+    if (info && info.kind === kind && info.key === key) return f;
+  }
+  return null;
+}
+
+function actorById(id) {
+  return state.actors.find((a) => a.id === id) || null;
+}
+
+/** アニメーションをモデルへ当てて、知らせる内容を控える */
+function applyPair(modelActor, animEntry) {
+  const clipEntry = animEntry.clips[0];
+  const { match } = retargetClip(clipEntry.clip, modelActor.boneNames,
+    { loose: ui.looseMatch.checked, mode: 'all', rootBoneName: modelActor.rootBoneName });
+  // 同じリグから書き出した組なので、適用は「全トラック」に固定する
+  applyClipToActor(modelActor, clipEntry, { silent: true, mode: 'all' });
+  const total = match.nodes.length;
+  pairNotes.push({
+    anim: animEntry.name,
+    model: modelActor.name,
+    rate: total ? Math.round((match.pairs.size / total) * 100) : 0,
+  });
 }
 
 function addLoadedFBX(fileName, root, animations) {
@@ -281,7 +339,15 @@ function addLoadedFBX(fileName, root, animations) {
   // 中身があるものはアクターとしてシーンに置く（モーション専用 FBX でも
   // ボーンだけは持っているので、スケルトン表示の対象になる）
   const actor = new Actor(root, fileName.replace(/\.fbx$/i, ''));
-  if (actor.hasMesh || actor.bones.length) {
+
+  // xxx_anim（骨だけ）で、同じ名前の xxx_model が先に入っていれば、アクターは置かずにモデルへ当てる
+  const pair = pairInfo(fileName);
+  let pairModel = null;
+  if (pair?.kind === 'anim' && entry.clips.length && !actor.hasMesh) {
+    pairModel = actorById(findPairFile(pair.key, 'model')?.actorId);
+  }
+
+  if (!pairModel && (actor.hasMesh || actor.bones.length)) {
     viewer.models.add(root);
     // スケルトンは「モデル」ではなく補助表示。gizmos に置いておくと
     // 回転中心のピッキング（深度パス）に写り込まない。
@@ -289,7 +355,10 @@ function addLoadedFBX(fileName, root, animations) {
     state.actors.push(actor);
     entry.actorId = actor.id;
     if (!state.activeActorId) state.activeActorId = actor.id;
-    if (!actor.hasMesh) ui.showSkeleton.checked = true;
+    if (!actor.hasMesh && !ui.showSkeleton.checked) {
+      ui.showSkeleton.checked = true;
+      skeletonAutoOn = true;      // こちらで入れた印（骨だけのアクターが無くなったら戻す）
+    }
   }
 
   if (entry.actorId) {
@@ -300,25 +369,46 @@ function addLoadedFBX(fileName, root, animations) {
   state.files.push(entry);
 
   // 自分のクリップがあれば自動で適用
-  if (entry.clips.length && entry.actorId) {
+  if (pairModel) {
+    applyPair(pairModel, entry);
+  } else if (entry.clips.length && entry.actorId) {
     applyClipToActor(actor, entry.clips[0], { silent: true });
   } else if (entry.clips.length) {
     const target = activeActor();
     if (target) applyClipToActor(target, entry.clips[0], { silent: true });
+  }
+
+  // xxx_model が後から来た場合：先に入っていた xxx_anim を当てて、骨だけのアクターを片付ける
+  if (pair?.kind === 'model' && entry.actorId && actor.hasMesh) {
+    const animEntry = findPairFile(pair.key, 'anim');
+    const animActor = animEntry ? actorById(animEntry.actorId) : null;
+    if (animEntry?.clips.length && !(animActor && animActor.hasMesh)) {
+      applyPair(actor, animEntry);
+      if (animActor) {
+        if (state.activeActorId === animActor.id) state.activeActorId = actor.id;
+        removeActor(animActor);
+        // 骨だけのアクターのために入れたスケルトン表示は、要らなくなったら戻す
+        if (skeletonAutoOn && state.actors.every((a) => a.hasMesh)) {
+          ui.showSkeleton.checked = false;
+          skeletonAutoOn = false;
+          applyVisibility();
+        }
+      }
+    }
   }
 }
 
 /* ================================================================== *
  * クリップ適用
  * ================================================================== */
-function applyClipToActor(actor, clipEntry, { silent = false } = {}) {
+function applyClipToActor(actor, clipEntry, { silent = false, mode = ui.applyMode.value } = {}) {
   if (!actor || !clipEntry) return;
   const { clip, match, droppedPosition, droppedScale } = retargetClip(
     clipEntry.clip,
     actor.boneNames,
     {
       loose: ui.looseMatch.checked,
-      mode: ui.applyMode.value,
+      mode,
       rootBoneName: actor.rootBoneName,
     },
   );
@@ -373,7 +463,10 @@ function reportMatch(actor, clipEntry, match, { ok, droppedPosition, droppedScal
     }
   }
 
-  const crossFile = clipEntry.fileName.replace(/\.fbx$/i, '') !== actor.name;
+  // 同じリグから書き出した _model / _anim の組は、流用（別ファイル）とは扱わない
+  const actorPair = pairInfo(actor.name);
+  const samePair = !!actorPair && actorPair.key === pairInfo(clipEntry.fileName)?.key;
+  const crossFile = !samePair && clipEntry.fileName.replace(/\.fbx$/i, '') !== actor.name;
   if (rate < 100 && !ui.looseMatch.checked) {
     html += `\n<span class="warn">ヒント:</span> 「ボーン名を緩く一致」を有効にすると一致率が上がる場合があります。`;
   }
