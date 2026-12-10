@@ -1,0 +1,3286 @@
+import * as THREE from 'three';
+import { Viewer } from './viewer.js';
+import {
+  Actor, parseFBX, registerTextureFile, retargetClip, missingTextures,
+} from './model.js';
+import { MotionTrail } from './trail.js';
+import { setupViewportInput } from './viewportInput.js';
+import { Annotations } from './annotations.js';
+import { PaintLayers } from './paint.js';
+import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
+import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
+
+/* ================================================================== *
+ * DOM 参照
+ * ================================================================== */
+const $ = (id) => document.getElementById(id);
+const ui = {
+  app: $('app'),
+  canvas: $('canvas'),
+  center: $('center'),
+  dropzone: $('dropzone'),
+  fileInput: $('file-input'),
+  btnOpen: $('btn-open'),
+  fileList: $('file-list'),
+  actorList: $('actor-list'),
+  compareMode: $('compare-mode'),
+  compareGap: $('compare-gap'),
+  compareGapOut: $('compare-gap-out'),
+
+  targetActor: $('target-actor'),
+  clipSelect: $('clip-select'),
+  applyMode: $('apply-mode'),
+  looseMatch: $('loose-match'),
+  btnApply: $('btn-apply'),
+  btnClearClip: $('btn-clear-clip'),
+  matchReport: $('match-report'),
+
+  showMesh: $('show-mesh'),
+  showSkeleton: $('show-skeleton'),
+  showWire: $('show-wire'),
+  showGrid: $('show-grid'),
+  showAxes: $('show-axes'),
+  showShadow: $('show-shadow'),
+  matMode: $('mat-mode'),
+  bgColor: $('bg-color'),
+  lightIntensity: $('light-intensity'),
+  lightIntensityOut: $('light-intensity-out'),
+  ambientIntensity: $('ambient-intensity'),
+  ambientIntensityOut: $('ambient-intensity-out'),
+  lightAzimuth: $('light-azimuth'),
+  lightAzimuthOut: $('light-azimuth-out'),
+
+  btnFit: $('btn-fit'),
+  camFollow: $('cam-follow'),
+  btnShot: $('btn-shot'),
+  info: $('info'),
+
+  boneFilter: $('bone-filter'),
+  boneTree: $('bone-tree'),
+  boneInfo: $('bone-info'),
+  showBoneMarker: $('show-bone-marker'),
+  showTrail: $('show-trail'),
+  trailGhost: $('trail-ghost'),
+
+  cameraSelect: $('camera-select'),
+  camBoneLock: $('cam-bonelock'),
+  camAnim: $('cam-anim'),
+  camKeyAdd: $('cam-key-add'),
+  camKeyDel: $('cam-key-del'),
+  camKeys: $('cam-keys'),
+  showOriginPlane: $('show-origin-plane'),
+  showBackdrop: $('show-backdrop'),
+  backdropScale: $('backdrop-scale'),
+  backdropScaleOut: $('backdrop-scale-out'),
+  cellUnit: $('cell-unit'),
+  annoCanvas: $('anno-canvas'),
+  annoEditor: $('anno-editor'),
+  annoAdd: $('anno-add'),
+  annoDel: $('anno-del'),
+  annoKeyShow: $('anno-key-show'),
+  annoKeyHide: $('anno-key-hide'),
+  annoKeyDel: $('anno-key-del'),
+  annoKeys: $('anno-keys'),
+  annoSave: $('anno-save'),
+  annoLoad: $('anno-load'),
+  annoFile: $('anno-file'),
+  warpPanel: $('panel-warp'),
+  warpEnable: $('warp-enable'),
+  warpCanvas: $('warp-canvas'),
+  warpReset: $('warp-reset'),
+  warpDel: $('warp-del'),
+  warpStatus: $('warp-status'),
+  dynEnable: $('dyn-enable'),
+  dynStiffness: $('dyn-stiffness'),
+  dynStiffnessOut: $('dyn-stiffness-out'),
+  dynDrag: $('dyn-drag'),
+  dynDragOut: $('dyn-drag-out'),
+  dynGravity: $('dyn-gravity'),
+  dynGravityOut: $('dyn-gravity-out'),
+  dynCollider: $('dyn-collider'),
+  dynColliderOut: $('dyn-collider-out'),
+  dynPattern: $('dyn-pattern'),
+  dynStatus: $('dyn-status'),
+  paintMode: $('paint-mode'),
+  paintToolPen: $('paint-tool-pen'),
+  paintToolEraser: $('paint-tool-eraser'),
+  paintColor: $('paint-color'),
+  paintSize: $('paint-size'),
+  paintSizeOut: $('paint-size-out'),
+  paintUndo: $('paint-undo'),
+  paintCamKey: $('paint-cam-key'),
+  paintBanner: $('paint-banner'),
+  paintBannerOff: $('paint-banner-off'),
+  paintLayerAdd: $('paint-layer-add'),
+  paintLayerDel: $('paint-layer-del'),
+  paintLayers: $('paint-layers'),
+  paintKeyShow: $('paint-key-show'),
+  paintKeyHide: $('paint-key-hide'),
+  paintKeyDel: $('paint-key-del'),
+  paintStatus: $('paint-status'),
+  recSize: $('rec-size'),
+  recMode: $('rec-mode'),
+  recMic: $('rec-mic'),
+  recLevel: $('rec-level'),
+  btnRecord: $('btn-record'),
+  recStatus: $('rec-status'),
+  planeColor: $('plane-color'),
+  planeCell: $('plane-cell'),
+  planeCellOut: $('plane-cell-out'),
+  backdropColor: $('backdrop-color'),
+  backdropCell: $('backdrop-cell'),
+  envLoad: $('env-load'),
+  envClear: $('env-clear'),
+  envFile: $('env-file'),
+  envIntensity: $('env-intensity'),
+  envIntensityOut: $('env-intensity-out'),
+  envRotation: $('env-rotation'),
+  envRotationOut: $('env-rotation-out'),
+  envBg: $('env-bg'),
+  envStatus: $('env-status'),
+  backdropCellOut: $('backdrop-cell-out'),
+
+  seek: $('seek'),
+  timeReadout: $('time-readout'),
+  fpsSelect: $('fps-select'),
+  fpsCustom: $('fps-custom'),
+  speedSelect: $('speed-select'),
+  loop: $('loop'),
+  btnPlay: $('btn-play'),
+  rangeStart: $('range-start'),
+  rangeEnd: $('range-end'),
+  rangeIn: $('range-in'),
+  rangeOut: $('range-out'),
+  rangeReset: $('range-reset'),
+  transport: $('transport'),
+  btnFirst: $('btn-first'),
+  btnPrev: $('btn-prev'),
+  btnNext: $('btn-next'),
+  btnLast: $('btn-last'),
+  btnSidebarL: $('btn-sidebar-l'),
+  btnSidebarR: $('btn-sidebar-r'),
+
+  overlayHint: $('overlay-hint'),
+  loading: $('loading'),
+  hud: $('hud'),
+  contextMenu: $('context-menu'),
+};
+
+/* ================================================================== *
+ * 状態
+ * ================================================================== */
+const viewer = new Viewer(ui.canvas);
+const trail = new MotionTrail(viewer.gizmos);
+
+let clipSeq = 0;
+const state = {
+  files: [],            // { id, name, actorId|null, clips: [{id,name,clip,fileName}] }
+  actors: [],           // Actor
+  activeActorId: null,
+  selectedBone: null,
+  playing: false,
+  time: 0,
+  duration: 0,
+  fps: 30,
+  speed: 1,
+  loop: true,
+  rangeStart: 0,       // 再生範囲の開始フレーム
+  rangeEnd: 0,         // 同・終了フレーム（0 のときはクリップ全体）
+  scrubbing: false,
+  boneLock: false,      // 選択ボーンにカメラを拘束するモード
+  paintMode: false,     // 2D ペイントモード（左ドラッグが描画になる）
+};
+
+const MATTE = new THREE.MeshStandardMaterial({ color: 0xb7c1cf, roughness: 0.72, metalness: 0.02 });
+const NORMAL_MAT = new THREE.MeshNormalMaterial();
+
+const boneMarker = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 16, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffc83d, depthTest: false, transparent: true, opacity: 0.9 }),
+);
+boneMarker.renderOrder = 13;
+boneMarker.visible = false;
+boneMarker.frustumCulled = false;
+viewer.gizmos.add(boneMarker);
+
+const _v = new THREE.Vector3();
+const _box = new THREE.Box3();
+let followPrev = null;
+
+/* ================================================================== *
+ * 小物
+ * ================================================================== */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (n, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : '--');
+const activeActor = () => state.actors.find((a) => a.id === state.activeActorId) || null;
+
+function allClips() {
+  return state.files.flatMap((f) => f.clips);
+}
+function findClip(id) {
+  return allClips().find((c) => c.id === id) || null;
+}
+
+/* ================================================================== *
+ * ファイル読み込み
+ * ================================================================== */
+async function handleFiles(fileList) {
+  const files = [...fileList];
+  const images = files.filter((f) => /\.(png|jpe?g|tga|bmp|gif|webp)$/i.test(f.name));
+  const fbxs = files.filter((f) => /\.fbx$/i.test(f.name));
+  const jsons = files.filter((f) => /\.json$/i.test(f.name));
+  const hdris = files.filter((f) => /\.(hdr|exr)$/i.test(f.name));
+
+  for (const f of jsons) await loadAnnotationFile(f);
+  for (const f of hdris) await loadEnvironmentFile(f);
+
+  images.forEach(registerTextureFile);
+  if (!fbxs.length) {
+    if (images.length) {
+      setReport(ui.matchReport, `テクスチャ ${images.length} 件を登録しました。FBX を読み直すと反映されます。`);
+    }
+    return;
+  }
+
+  ui.loading.hidden = false;
+  // スピナーを 1 度描かせてから同期パースに入る。
+  // requestAnimationFrame はタブが非表示だと発火しないので setTimeout を使う。
+  await new Promise((r) => setTimeout(r, 30));
+
+  for (const file of fbxs) {
+    try {
+      missingTextures.clear();
+      const { root, animations } = await parseFBX(file);
+      addLoadedFBX(file.name, root, animations);
+    } catch (err) {
+      console.error(err);
+      setReport(ui.matchReport,
+        `<span class="bad">${esc(file.name)} の読み込みに失敗しました。</span>\n${esc(err?.message || err)}`);
+    }
+  }
+
+  ui.loading.hidden = true;
+  if (state.actors.length) ui.overlayHint.style.display = 'none';
+  refreshAll();
+}
+
+function addLoadedFBX(fileName, root, animations) {
+  const entry = {
+    id: `file-${state.files.length + 1}`,
+    name: fileName,
+    actorId: null,
+    clips: animations.map((clip) => ({
+      id: `clip-${++clipSeq}`,
+      name: clip.name || '(無名)',
+      clip,
+      fileName,
+    })),
+    missingTextures: [...missingTextures],
+  };
+
+  // 中身があるものはアクターとしてシーンに置く（モーション専用 FBX でも
+  // ボーンだけは持っているので、スケルトン表示の対象になる）
+  const actor = new Actor(root, fileName.replace(/\.fbx$/i, ''));
+  if (actor.hasMesh || actor.bones.length) {
+    viewer.models.add(root);
+    // スケルトンは「モデル」ではなく補助表示。gizmos に置いておくと
+    // 回転中心のピッキング（深度パス）に写り込まない。
+    viewer.gizmos.add(actor.skeletonHelper);
+    state.actors.push(actor);
+    entry.actorId = actor.id;
+    if (!state.activeActorId) state.activeActorId = actor.id;
+    if (!actor.hasMesh) ui.showSkeleton.checked = true;
+  }
+
+  if (entry.actorId) {
+    entry.cameras = collectCameras(actor);
+    renderCameraSelect();
+  }
+
+  state.files.push(entry);
+
+  // 自分のクリップがあれば自動で適用
+  if (entry.clips.length && entry.actorId) {
+    applyClipToActor(actor, entry.clips[0], { silent: true });
+  } else if (entry.clips.length) {
+    const target = activeActor();
+    if (target) applyClipToActor(target, entry.clips[0], { silent: true });
+  }
+}
+
+/* ================================================================== *
+ * クリップ適用
+ * ================================================================== */
+function applyClipToActor(actor, clipEntry, { silent = false } = {}) {
+  if (!actor || !clipEntry) return;
+  const { clip, match, droppedPosition, droppedScale } = retargetClip(
+    clipEntry.clip,
+    actor.boneNames,
+    {
+      loose: ui.looseMatch.checked,
+      mode: ui.applyMode.value,
+      rootBoneName: actor.rootBoneName,
+    },
+  );
+
+  const ok = actor.setClip(clip, `${clipEntry.fileName} / ${clipEntry.name}`);
+  actor.setLoop(state.loop);
+  actor.clipEntryId = clipEntry.id;
+
+  recomputeDuration();
+  // 揺れものはクリップのトラックを読むので、当て直したら作り直す
+  actor.dynamics = null;
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+  state.time = 0;
+  applyTime(true);
+
+  if (!silent || actor.id === state.activeActorId) {
+    reportMatch(actor, clipEntry, match, { ok, droppedPosition, droppedScale });
+  }
+  buildBoneTree();
+  rebuildTrail();
+}
+
+function reportMatch(actor, clipEntry, match, { ok, droppedPosition, droppedScale }) {
+  const total = match.nodes.length;
+  const matched = match.pairs.size;
+  const rate = total ? Math.round((matched / total) * 100) : 0;
+  const cls = rate >= 95 ? 'ok' : rate >= 50 ? 'warn' : 'bad';
+
+  let html = '';
+  html += `<b>${esc(clipEntry.fileName)} / ${esc(clipEntry.name)}</b>\n`;
+  html += `→ <b>${esc(actor.name)}</b>\n`;
+  html += `ボーン一致: <span class="${cls}">${matched} / ${total} (${rate}%)</span>\n`;
+  html += `長さ: ${fmt(clipEntry.clip.duration, 3)} 秒 / ${Math.round(clipEntry.clip.duration * state.fps)} フレーム @${state.fps}fps\n`;
+  html += `トラック: ${clipEntry.clip.tracks.length} 本`;
+  if (droppedPosition || droppedScale) {
+    html += `（除外 位置${droppedPosition} / スケール${droppedScale}）`;
+  }
+  if (!ok) html += `\n<span class="bad">適用できるトラックがありません。</span>`;
+  if (match.missing.length) {
+    const head = match.missing.slice(0, 8).map(esc).join(', ');
+    html += `\n<span class="warn">未一致:</span> ${head}${match.missing.length > 8 ? ` … 他 ${match.missing.length - 8}` : ''}`;
+  }
+  // ボーンがあるのに 1 本もボーンに当たっていない＝コントロールリグ側にだけ
+  // カーブが乗っている状態。Maya の HIK などでベイクし忘れるとこうなる。
+  if (actor.bones.length && total > 0 && matched === 0) {
+    html += '\n<span class="bad">ボーンに乗ったアニメーションがありません。</span>';
+    html += '\nコントロールリグ側にだけキーがある可能性があります。';
+    html += '\nMaya から書き出すときは FBX Export の <b>Bake Animation</b> と';
+    html += ' <b>Resample All</b> を有効にしてください。';
+    if (actor.stats.curves) {
+      html += `\n（コントローラらしき曲線が ${actor.stats.curves} 本入っています）`;
+    }
+  }
+
+  const crossFile = clipEntry.fileName.replace(/\.fbx$/i, '') !== actor.name;
+  if (rate < 100 && !ui.looseMatch.checked) {
+    html += `\n<span class="warn">ヒント:</span> 「ボーン名を緩く一致」を有効にすると一致率が上がる場合があります。`;
+  }
+  if (crossFile && matched > 0 && ui.applyMode.value === 'all') {
+    html += `\n<span class="warn">ヒント:</span> 体格の異なるモデルへ流用する場合は、適用を「回転 + ルート位置」にすると破綻しにくくなります。`;
+  }
+  ui.matchReport.innerHTML = html;
+}
+
+function setReport(elm, html) { elm.innerHTML = html; }
+
+function recomputeDuration() {
+  let d = 0;
+  for (const a of state.actors) {
+    if (a.visible && a.action) d = Math.max(d, a.duration);
+  }
+  const changed = state.duration !== d;
+  state.duration = d;
+  ui.seek.step = '1';
+  if (changed) warp.reset(d);              // カーブは元の長さに合わせて直線へ戻す
+  if (state.time > playDuration()) state.time = playDuration();
+  // クリップが変わったときだけ範囲をクリップ全体へ戻す。
+  // FPS を変えただけなら指定した範囲はそのまま（はみ出す分は丸められる）。
+  if (changed) {
+    state.rangeStart = 0;
+    state.rangeEnd = Math.max(1, Math.round(d * state.fps));
+    lastPlayTotal = state.rangeEnd;
+  }
+  recomputeRange();
+}
+
+/* ================================================================== *
+ * 再生
+ * ================================================================== */
+function setPlaying(p) {
+  state.playing = p && state.duration > 0;
+  ui.btnPlay.textContent = state.playing ? '❚❚' : '▶';
+}
+
+function setSpeed(v) {
+  state.speed = v;
+  ui.speedSelect.value = String(v);
+}
+
+function applyTime(force = false) {
+  const src = sourceTime(state.time);
+  for (const a of state.actors) {
+    if (a.action) a.setTime(src, state.time);
+  }
+  applyCameraKeys(state.time * state.fps);   // 端数のまま渡してフレーム間も滑らかに
+  updateCameraFollow(force);
+  updateBoneMarker();
+}
+
+/* ------------------------------------------------------------------ *
+ * 選択ボーンへのカメラ拘束
+ *
+ * 毎フレーム、ボーンのワールド変換が前フレームからどれだけ動いたかを求め、
+ * その差分をカメラと注視点にそのまま適用する。ボーンから見た相対位置が
+ * 保たれるので、選択したボーンは画面上で止まって見え、体の他の部分だけが
+ * 動く。差分方式なので、拘束中でも回転・パン・ズームはそのまま効く。
+ * ------------------------------------------------------------------ */
+const _lockPos = new THREE.Vector3();
+const _lockQuat = new THREE.Quaternion();
+const _lockScale = new THREE.Vector3();
+const _lockPrevPos = new THREE.Vector3();
+const _lockPrevQuat = new THREE.Quaternion();
+const _lockDelta = new THREE.Quaternion();
+const _lockInv = new THREE.Quaternion();
+let lockBone = null;
+let lockPrimed = false;
+
+/**
+ * カメラを動かす仕組みは 3 つとも排他にする。
+ * 指定した 1 つだけを残し、他は必ず落とす。
+ * @param {'anim'|'follow'|'bonelock'|null} mode
+ */
+function setCameraMode(mode) {
+  if (mode !== 'anim') ui.camAnim.checked = false;
+
+  if (mode !== 'follow') {
+    ui.camFollow.checked = false;
+    followPrev = null;
+  }
+
+  if (mode !== 'bonelock') {
+    // setBoneLock を呼ぶと再帰するので、ここでは状態だけ落とす
+    state.boneLock = false;
+    lockBone = null;
+    lockPrimed = false;
+    ui.camBoneLock.checked = false;
+  }
+}
+
+function setBoneLock(on) {
+  state.boneLock = !!on && !!state.selectedBone;
+  lockBone = state.boneLock ? state.selectedBone : null;
+  lockPrimed = false;
+  ui.camBoneLock.checked = state.boneLock;
+  if (state.boneLock) setCameraMode('bonelock');
+}
+
+function updateBoneLock() {
+  if (!state.boneLock || !viewer.usingFreeCamera) return;
+
+  if (lockBone !== state.selectedBone) {
+    lockBone = state.selectedBone;      // 選択が変われば追従先も変える
+    lockPrimed = false;
+  }
+  if (!lockBone) {
+    state.boneLock = false;
+    return;
+  }
+
+  lockBone.updateWorldMatrix(true, false);
+  lockBone.matrixWorld.decompose(_lockPos, _lockQuat, _lockScale);
+
+  if (lockPrimed) {
+    _lockInv.copy(_lockPrevQuat).invert();
+    _lockDelta.copy(_lockQuat).multiply(_lockInv);
+
+    viewer.camera.position.sub(_lockPrevPos).applyQuaternion(_lockDelta).add(_lockPos);
+    viewer.controls.target.sub(_lockPrevPos).applyQuaternion(_lockDelta).add(_lockPos);
+    viewer.camera.quaternion.premultiply(_lockDelta);
+    // up も回す。回さないと OrbitControls の lookAt がロールを戻してしまい、
+    // ボーンがねじれる動きのときに画面上で滑る。
+    viewer.camera.up.applyQuaternion(_lockDelta).normalize();
+    viewer.camera.updateMatrixWorld(true);
+  }
+
+  _lockPrevPos.copy(_lockPos);
+  _lockPrevQuat.copy(_lockQuat);
+  lockPrimed = true;
+}
+
+function updateCameraFollow(reset) {
+  const a = activeActor();
+  if (!ui.camFollow.checked || !a || !a.rootBone || !a.action) { followPrev = null; return; }
+  a.root.updateMatrixWorld(true);
+  _v.setFromMatrixPosition(a.rootBone.matrixWorld);
+  if (followPrev && !reset) {
+    const d = new THREE.Vector3(_v.x - followPrev.x, 0, _v.z - followPrev.z);
+    if (d.lengthSq() > 0) viewer.panBy(d);
+  }
+  followPrev = _v.clone();
+}
+
+/* --- 再生範囲（開始フレーム / 終了フレーム） ------------------------ *
+ * 指定した区間だけを再生・スクラブ・書き出しの対象にする。
+ * 内部はフレーム番号で持つので、FPS を変えても番号はそのまま
+ * （表示キーフレームと同じ扱い）。
+ * ------------------------------------------------------------------ */
+
+/** クリップ全体のフレーム数 */
+function totalFrames() {
+  return Math.max(1, Math.round(playDuration() * state.fps));
+}
+
+/* --- タイムワープ（モーションの速さを 1 本のカーブで変える） ---------- *
+ * state.time は「再生の時刻」。ポーズを取るときだけ元の時刻へ写す。
+ * カメラキー・付箋・ペイントのキーは再生の時間軸のままにしてある
+ * （確認のために打つものなので、モーションの伸縮に引きずられない方がよい）。
+ * ------------------------------------------------------------------ */
+const warp = new TimeWarp();
+
+/** 再生したときの長さ（秒）。ワープを掛けていると伸び縮みする */
+function playDuration() {
+  return warp.enabled && state.duration > 0 ? warp.outDuration : state.duration;
+}
+
+/** 再生時刻 → 元のモーションの時刻（秒） */
+function sourceTime(t) {
+  if (!warp.enabled || state.duration <= 0) return t;
+  return Math.min(Math.max(warp.toSource(t), 0), state.duration);
+}
+
+/** 今の再生範囲。クリップ全体を超えないように毎回丸める */
+function playRange() {
+  const total = totalFrames();
+  const start = Math.min(Math.max(Math.round(state.rangeStart), 0), total);
+  const raw = state.rangeEnd > 0 ? Math.round(state.rangeEnd) : total;
+  const end = Math.min(Math.max(raw, start), total);
+  return { start, end, total };
+}
+
+/** 範囲を書き換えて UI と再生位置を合わせる */
+function setRange(start, end) {
+  const total = totalFrames();
+  let a = Math.min(Math.max(Math.round(start), 0), total);
+  let b = Math.min(Math.max(Math.round(end), 0), total);
+  if (b < a) [a, b] = [b, a];      // 逆に入れられても困らないように
+  state.rangeStart = a;
+  state.rangeEnd = b;
+  applyRange();
+  // 範囲の外にいたら中へ引き戻す
+  const f = currentFrame();
+  if (f < a || f > b) seekToFrame(Math.min(Math.max(f, a), b));
+  else updateTransportUI();
+  rebuildTrail();     // 軌跡も範囲に合わせる
+}
+
+/** 範囲をクリップ全体に戻す */
+function resetRange() {
+  setRange(0, totalFrames());
+}
+
+/** 範囲を UI へ反映する（シークバーの端・入力欄・色） */
+function applyRange() {
+  const { start, end, total } = playRange();
+  ui.seek.min = String(start);
+  ui.seek.max = String(end);
+  ui.rangeStart.value = String(start);
+  ui.rangeEnd.value = String(end);
+  ui.rangeStart.max = String(total);
+  ui.rangeEnd.max = String(total);
+  ui.transport.classList.toggle('ranged', start > 0 || end < total);
+}
+
+function seekToFrame(frame) {
+  // ループ再生でも「送り」は端で止める。ここで % total すると
+  // 最終フレーム（= total）が 0 に折り返されて、末尾へ行けなくなる。
+  // 巻き戻すのは再生ループ側の役目。
+  const { start, end } = playRange();
+  const f = Math.min(Math.max(Math.round(frame), start), end);
+  state.time = Math.min(f / state.fps, playDuration());
+  applyTime();
+  updateTransportUI();
+}
+
+function currentFrame() {
+  return Math.round(state.time * state.fps);
+}
+
+function updateTransportUI() {
+  const { start, end, total } = playRange();
+  if (!state.scrubbing) {
+    ui.seek.value = String(Math.min(Math.max(currentFrame(), start), end));
+  }
+  if (annotations.selected) renderAnnoKeys();
+  if (paintRows.length) refreshPaintRows();
+  if (cameraKeys.length) renderCameraKeys();
+  if (!ui.warpPanel.hidden) { redrawWarp(); updateWarpStatus(); }
+
+  // 範囲を絞っているときは「/ 終了」の後ろにクリップ全体の長さも出す
+  const tail = end < total || start > 0 ? `${end} f （全 ${total}）` : `${total} f`;
+  ui.timeReadout.textContent = state.duration > 0
+    ? `${String(currentFrame()).padStart(4, ' ')} / ${tail}  (${fmt(state.time, 2)}s)`
+    : '-- / --';
+}
+
+/* ================================================================== *
+ * 表示設定
+ * ================================================================== */
+function forEachMesh(cb) {
+  for (const a of state.actors) a.root.traverse((o) => { if (o.isMesh) cb(o, a); });
+}
+
+function applyMaterialMode() {
+  const mode = ui.matMode.value;
+  forEachMesh((mesh, actor) => {
+    if (mode === 'matte') mesh.material = MATTE;
+    else if (mode === 'normal') mesh.material = NORMAL_MAT;
+    else mesh.material = actor.originalMaterials.get(mesh) || mesh.material;
+  });
+  applyWireframe();
+}
+
+function applyWireframe() {
+  const on = ui.showWire.checked;
+  forEachMesh((mesh) => {
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (m && 'wireframe' in m) m.wireframe = on;
+    }
+  });
+}
+
+function restoreMaterials(actor) {
+  actor.root.traverse((o) => {
+    if (o.isMesh) {
+      const orig = actor.originalMaterials.get(o);
+      if (orig) o.material = orig;
+    }
+  });
+}
+
+function applyVisibility() {
+  const showMesh = ui.showMesh.checked;
+  for (const a of state.actors) {
+    a.root.visible = a.visible;
+    a.skeletonHelper.visible = a.visible && ui.showSkeleton.checked;
+    a.root.traverse((o) => { if (o.isMesh) o.visible = showMesh; });
+  }
+  viewer.grid.visible = ui.showGrid.checked;
+  viewer.axes.visible = ui.showAxes.checked;
+  viewer.setShadowEnabled(ui.showShadow.checked);
+}
+
+/** 表示中アクターのバウンディングから、グリッド・ライト・影の縮尺を決め直す */
+function refitWorld() {
+  _box.makeEmpty();
+  let any = false;
+  for (const a of state.actors) {
+    if (!a.visible) continue;
+    const b = a.boundingBox(new THREE.Box3());
+    if (!b.isEmpty()) { _box.union(b); any = true; }
+  }
+  if (!any) {
+    viewer.buildHelpers(100, new THREE.Vector3(), 0);
+    return null;
+  }
+  const size = _box.getSize(new THREE.Vector3());
+  const center = _box.getCenter(new THREE.Vector3());
+  const unit = Math.max(size.length() * 0.6, 1e-3);
+  viewer.buildHelpers(unit, center, _box.min.y);
+  applyCellSizes();
+  boneMarker.scale.setScalar(unit * 0.018);
+  applyVisibility();
+  return _box.clone();
+}
+
+function layoutActors() {
+  for (const a of state.actors) a.setOffsetX(0);
+
+  if (ui.compareMode.checked && state.actors.length > 1) {
+    const boxes = state.actors.map((a) => a.boundingBox(new THREE.Box3()));
+    let maxW = 0;
+    for (const b of boxes) if (!b.isEmpty()) maxW = Math.max(maxW, b.getSize(_v).x);
+    if (maxW <= 0) maxW = 1;
+    const gap = parseFloat(ui.compareGap.value) * maxW;
+    state.actors.forEach((a, i) => a.setOffsetX((i - (state.actors.length - 1) / 2) * gap));
+  }
+  return refitWorld();
+}
+
+/* ================================================================== *
+ * リスト UI
+ * ================================================================== */
+function refreshAll() {
+  layoutActors();
+  applyMaterialMode();
+  applyVisibility();
+  recomputeDuration();
+  renderFileList();
+  renderActorList();
+  renderClipSelect();
+  buildBoneTree();
+  updateInfo();
+  updateTransportUI();
+  const box = refitWorld();
+  if (box) viewer.fit(box, 'persp');
+  rebuildTrail();
+}
+
+function renderFileList() {
+  ui.fileList.innerHTML = '';
+  for (const f of state.files) {
+    const li = document.createElement('li');
+    const tag = f.clips.length ? `${f.clips.length} clip` : 'model';
+    li.innerHTML = `<span class="name" title="${esc(f.name)}">${esc(f.name)}</span><span class="tag">${tag}</span>`;
+    ui.fileList.appendChild(li);
+  }
+  if (!state.files.length) ui.fileList.innerHTML = '<li class="name" style="color:var(--muted)">なし</li>';
+}
+
+function renderActorList() {
+  ui.actorList.innerHTML = '';
+  for (const a of state.actors) {
+    const li = document.createElement('li');
+    li.className = a.id === state.activeActorId ? 'active' : '';
+
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.checked = a.visible;
+    chk.title = '表示';
+    chk.addEventListener('change', () => {
+      a.visible = chk.checked;
+      applyVisibility();
+      recomputeDuration();
+      layoutActors();
+    });
+
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = a.name;
+    name.title = a.name;
+    name.style.cursor = 'pointer';
+    name.addEventListener('click', () => {
+      state.activeActorId = a.id;
+      state.selectedBone = null;
+      renderActorList();
+      renderClipSelect();
+      buildBoneTree();
+      updateInfo();
+      rebuildTrail();
+    });
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = a.hasMesh ? `${a.stats.bones}b` : 'skel';
+
+    const del = document.createElement('button');
+    del.className = 'x';
+    del.textContent = '×';
+    del.title = '削除';
+    del.addEventListener('click', () => removeActor(a));
+
+    li.append(chk, name, tag, del);
+    ui.actorList.appendChild(li);
+  }
+  if (!state.actors.length) ui.actorList.innerHTML = '<li class="name" style="color:var(--muted)">なし</li>';
+
+  ui.targetActor.innerHTML = '';
+  for (const a of state.actors) {
+    const opt = document.createElement('option');
+    opt.value = a.id;
+    opt.textContent = a.name;
+    ui.targetActor.appendChild(opt);
+  }
+  ui.targetActor.value = state.activeActorId || '';
+}
+
+function removeActor(actor) {
+  restoreMaterials(actor);
+  actor.dispose();
+  state.actors = state.actors.filter((a) => a !== actor);
+  for (let i = fbxCameras.length - 1; i >= 0; i--) {
+    if (fbxCameras[i].actor === actor) fbxCameras.splice(i, 1);
+  }
+  renderCameraSelect();
+  for (const f of state.files) if (f.actorId === actor.id) f.actorId = null;
+  if (state.activeActorId === actor.id) {
+    state.activeActorId = state.actors[0]?.id || null;
+    state.selectedBone = null;
+  }
+  trail.clear();
+  refreshAll();
+}
+
+function renderClipSelect() {
+  const prev = ui.clipSelect.value;
+  ui.clipSelect.innerHTML = '';
+  const clips = allClips();
+  for (const c of clips) {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = `${c.fileName} / ${c.name}  (${fmt(c.clip.duration, 2)}s)`;
+    ui.clipSelect.appendChild(opt);
+  }
+  if (!clips.length) {
+    const opt = document.createElement('option');
+    opt.textContent = 'アニメーションなし';
+    opt.value = '';
+    ui.clipSelect.appendChild(opt);
+  }
+  const a = activeActor();
+  const want = (a && a.clipEntryId) || prev;
+  if (want && clips.some((c) => c.id === want)) ui.clipSelect.value = want;
+}
+
+function updateInfo() {
+  const a = activeActor();
+  if (!a) { ui.info.textContent = 'FBX が読み込まれていません。'; return; }
+  const s = a.stats;
+  const missing = state.files.flatMap((f) => f.missingTextures || []);
+  let html = '';
+  html += `<b>${esc(a.name)}</b>\n`;
+  html += `メッシュ ${s.meshes}（スキン ${s.skinned}）\n`;
+  html += `頂点 ${s.vertices.toLocaleString()} / 三角 ${s.triangles.toLocaleString()}\n`;
+  html += `ボーン ${s.bones} / マテリアル ${s.materials}\n`;
+  if (s.cameras || s.curves) {
+    html += `カメラ ${s.cameras} / 曲線 ${s.curves}\n`;
+  }
+  html += `クリップ ${a.clipLabel ? esc(a.clipLabel) : '（なし）'}\n`;
+  html += `全体 ${fmt(state.duration, 3)} 秒 / ${Math.round(state.duration * state.fps)} フレーム`;
+  if (missing.length) {
+    html += `\n<span class="warn">不足テクスチャ ${missing.length} 件</span>\n${esc(missing.slice(0, 5).join(', '))}`;
+    html += `\n画像を一緒にドロップしてから FBX を読み直すと反映されます。`;
+  }
+  ui.info.innerHTML = html;
+}
+
+/* ================================================================== *
+ * ボーンツリー / 選択ボーン
+ * ================================================================== */
+/** ボーン -> ツリーのボタン。ビューポートから選んだときの反映に使う */
+const boneButtons = new Map();
+
+function buildBoneTree() {
+  ui.boneTree.innerHTML = '';
+  boneButtons.clear();
+  const a = activeActor();
+  if (!a || !a.bones.length) {
+    ui.boneTree.innerHTML = '<div class="hint">ボーンがありません</div>';
+    return;
+  }
+
+  const animated = new Set();
+  if (a.action) {
+    for (const t of a.action.getClip().tracks) animated.add(t.name.split('.')[0]);
+  }
+
+  const depthOf = (bone) => {
+    let d = 0;
+    let p = bone.parent;
+    while (p && p !== a.root) { d++; p = p.parent; }
+    return d;
+  };
+
+  for (const bone of a.bones) {
+    const btn = document.createElement('button');
+    btn.className = 'tree-item';
+    if (animated.has(bone.name)) btn.classList.add('animated');
+    if (state.selectedBone === bone) btn.classList.add('sel');
+    btn.style.paddingLeft = `${4 + depthOf(bone) * 10}px`;
+    btn.textContent = bone.name;
+    btn.title = bone.name;
+    btn.dataset.name = bone.name.toLowerCase();
+    btn.addEventListener('click', () => selectBone(bone));
+    ui.boneTree.appendChild(btn);
+    boneButtons.set(bone, btn);
+  }
+  filterBoneTree();
+}
+
+/** ボーンを選択する。別アクターのボーンなら対象アクターも切り替える */
+function selectBone(bone, actor = null) {
+  if (actor && actor.id !== state.activeActorId) {
+    state.activeActorId = actor.id;
+    state.selectedBone = bone;
+    renderActorList();
+    renderClipSelect();
+    updateInfo();
+    buildBoneTree();
+  }
+  state.selectedBone = bone;
+
+  for (const el of ui.boneTree.querySelectorAll('.tree-item')) el.classList.remove('sel');
+  const btn = boneButtons.get(bone);
+  if (btn) {
+    btn.classList.add('sel');
+    btn.scrollIntoView({ block: 'nearest' });
+  }
+  updateBoneMarker();
+  rebuildTrail();
+}
+
+function clearBoneSelection() {
+  if (!state.selectedBone) return;
+  state.selectedBone = null;
+  for (const el of ui.boneTree.querySelectorAll('.tree-item')) el.classList.remove('sel');
+  updateBoneMarker();
+  rebuildTrail();
+}
+
+function filterBoneTree() {
+  const q = ui.boneFilter.value.trim().toLowerCase();
+  for (const el of ui.boneTree.querySelectorAll('.tree-item')) {
+    el.classList.toggle('hidden', !!q && !el.dataset.name.includes(q));
+  }
+}
+
+function updateBoneMarker() {
+  const b = state.selectedBone;
+  const show = !!b && ui.showBoneMarker.checked;
+  boneMarker.visible = show;
+  if (show) {
+    b.updateWorldMatrix(true, false);
+    boneMarker.position.setFromMatrixPosition(b.matrixWorld);
+  }
+}
+
+const _e = new THREE.Euler();
+function updateBoneInfo() {
+  const b = state.selectedBone;
+  if (!b) { ui.boneInfo.textContent = '未選択'; return; }
+  b.updateWorldMatrix(true, false);
+  _e.setFromQuaternion(b.quaternion, 'XYZ');
+  _v.setFromMatrixPosition(b.matrixWorld);
+  const deg = (r) => fmt(THREE.MathUtils.radToDeg(r), 1);
+  ui.boneInfo.innerHTML =
+    `<b>${esc(b.name)}</b>\n` +
+    `親: ${esc(b.parent && b.parent.name ? b.parent.name : '-')}\n` +
+    `local T  ${fmt(b.position.x)}, ${fmt(b.position.y)}, ${fmt(b.position.z)}\n` +
+    `local R  ${deg(_e.x)}, ${deg(_e.y)}, ${deg(_e.z)}\n` +
+    `local S  ${fmt(b.scale.x)}, ${fmt(b.scale.y)}, ${fmt(b.scale.z)}\n` +
+    `world T  ${fmt(_v.x)}, ${fmt(_v.y)}, ${fmt(_v.z)}`;
+}
+
+/* ================================================================== *
+ * トレイル
+ * ================================================================== */
+function rebuildTrail() {
+  trail.clear();
+  const a = activeActor();
+  const bone = state.selectedBone;
+  if (!ui.showTrail.checked || !a || !bone || !a.action) return;
+
+  const dur = a.duration;
+  if (dur <= 0) return;
+
+  // 再生範囲のぶんだけ引く。密度はフレームレート固定で 1 フレーム 1 点。
+  const { start, end } = playRange();
+  const from = Math.min(start / state.fps, dur);
+  const to = Math.min(end / state.fps, dur);
+  const n = Math.max(2, (end - start) + 1);
+  const pts = new Float32Array(n * 3);
+  const saved = state.time;
+
+  for (let i = 0; i < n; i++) {
+    const pt = from + ((to - from) * i) / (n - 1);
+    a.setTime(sourceTime(pt), pt);
+    a.root.updateMatrixWorld(true);
+    _v.setFromMatrixPosition(bone.matrixWorld);
+    pts[i * 3] = _v.x; pts[i * 3 + 1] = _v.y; pts[i * 3 + 2] = _v.z;
+  }
+  a.setTime(sourceTime(saved), saved);
+  a.root.updateMatrixWorld(true);
+
+  const stride = ui.trailGhost.checked ? Math.max(1, Math.round(n / 24)) : 0;
+  trail.build(pts, stride, viewer.unit * 0.012);
+}
+
+/* ================================================================== *
+ * イベント
+ * ================================================================== */
+ui.btnOpen.addEventListener('click', () => ui.fileInput.click());
+ui.fileInput.addEventListener('change', () => {
+  handleFiles(ui.fileInput.files);
+  ui.fileInput.value = '';
+});
+
+for (const ev of ['dragenter', 'dragover']) {
+  window.addEventListener(ev, (e) => { e.preventDefault(); ui.dropzone.classList.add('hover'); });
+}
+for (const ev of ['dragleave', 'drop']) {
+  window.addEventListener(ev, (e) => { e.preventDefault(); ui.dropzone.classList.remove('hover'); });
+}
+window.addEventListener('drop', (e) => {
+  if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files);
+});
+
+ui.btnApply.addEventListener('click', () => {
+  const actor = state.actors.find((a) => a.id === ui.targetActor.value) || activeActor();
+  const clip = findClip(ui.clipSelect.value);
+  if (actor && clip) applyClipToActor(actor, clip);
+});
+ui.btnClearClip.addEventListener('click', () => {
+  const actor = state.actors.find((a) => a.id === ui.targetActor.value) || activeActor();
+  if (!actor) return;
+  actor.dynamics = null;
+  actor.clearClip();
+  actor.clipEntryId = null;
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+  recomputeDuration();
+  setPlaying(false);
+  trail.clear();
+  updateInfo();
+  updateTransportUI();
+});
+ui.clipSelect.addEventListener('change', () => {
+  const actor = state.actors.find((a) => a.id === ui.targetActor.value) || activeActor();
+  const clip = findClip(ui.clipSelect.value);
+  if (actor && clip) applyClipToActor(actor, clip);
+});
+ui.targetActor.addEventListener('change', () => {
+  state.activeActorId = ui.targetActor.value;
+  state.selectedBone = null;
+  renderActorList();
+  buildBoneTree();
+  updateInfo();
+  rebuildTrail();
+});
+ui.applyMode.addEventListener('change', reapplyCurrent);
+ui.looseMatch.addEventListener('change', reapplyCurrent);
+
+function reapplyCurrent() {
+  const actor = state.actors.find((a) => a.id === ui.targetActor.value) || activeActor();
+  const clip = findClip(ui.clipSelect.value);
+  if (actor && clip) applyClipToActor(actor, clip);
+}
+
+ui.compareMode.addEventListener('change', () => {
+  const box = layoutActors();
+  if (box) viewer.fit(box, 'persp');
+});
+ui.compareGap.addEventListener('input', () => {
+  ui.compareGapOut.value = fmt(parseFloat(ui.compareGap.value));
+  layoutActors();
+});
+
+for (const el of [ui.showMesh, ui.showSkeleton, ui.showGrid, ui.showAxes, ui.showShadow]) {
+  el.addEventListener('change', applyVisibility);
+}
+ui.showWire.addEventListener('change', applyWireframe);
+ui.matMode.addEventListener('change', applyMaterialMode);
+ui.bgColor.addEventListener('input', () => viewer.setBackground(ui.bgColor.value));
+for (const sw of document.querySelectorAll('.sw')) {
+  sw.addEventListener('click', () => {
+    ui.bgColor.value = sw.dataset.bg;
+    viewer.setBackground(sw.dataset.bg);
+  });
+}
+ui.lightIntensity.addEventListener('input', () => {
+  viewer.key.intensity = parseFloat(ui.lightIntensity.value);
+  ui.lightIntensityOut.value = fmt(viewer.key.intensity);
+});
+ui.ambientIntensity.addEventListener('input', () => {
+  viewer.hemi.intensity = parseFloat(ui.ambientIntensity.value);
+  ui.ambientIntensityOut.value = fmt(viewer.hemi.intensity);
+});
+ui.lightAzimuth.addEventListener('input', () => {
+  viewer.setLightAzimuth(parseFloat(ui.lightAzimuth.value));
+  ui.lightAzimuthOut.value = ui.lightAzimuth.value;
+});
+
+function backToFreeCamera() {
+  if (viewer.usingFreeCamera) return;
+  ui.cameraSelect.value = '';
+  applyCameraSelect();
+}
+
+for (const btn of document.querySelectorAll('[data-view]')) {
+  btn.addEventListener('click', () => {
+    backToFreeCamera();
+    const box = currentBox();
+    if (box) viewer.fit(box, btn.dataset.view);
+  });
+}
+function currentBox() {
+  _box.makeEmpty();
+  let any = false;
+  for (const a of state.actors) {
+    if (!a.visible) continue;
+    const b = a.boundingBox(new THREE.Box3());
+    if (!b.isEmpty()) { _box.union(b); any = true; }
+  }
+  return any ? _box.clone() : null;
+}
+ui.btnFit.addEventListener('click', () => {
+  backToFreeCamera();
+  const box = currentBox();
+  if (box) viewer.fit(box, 'persp');
+});
+ui.btnShot.addEventListener('click', () => {
+  viewer.screenshot(`${baseFileName()}_${fileStamp()}.png`);
+});
+ui.camFollow.addEventListener('change', () => {
+  followPrev = null;
+  if (ui.camFollow.checked) setCameraMode('follow');
+});
+
+/* --- ビュー左上のカメラパネル --- */
+/* --- フローティングパネル：見出しをつまんで移動、クリックで開閉 --- */
+let panelZ = 20;
+
+function clampPanel(panel, left, top) {
+  const area = panel.parentElement.getBoundingClientRect();
+  const r = panel.getBoundingClientRect();
+  const maxL = Math.max(4, area.width - r.width - 4);
+  const maxT = Math.max(4, area.height - r.height - 4);
+  panel.style.left = `${Math.min(Math.max(left, 4), maxL)}px`;
+  panel.style.top = `${Math.min(Math.max(top, 4), maxT)}px`;
+}
+
+function setupFloatingPanel(panel) {
+  const head = panel.querySelector('.float-panel-head');
+  let drag = null;
+
+  panel.addEventListener('pointerdown', () => { panel.style.zIndex = ++panelZ; }, true);
+
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const r = panel.getBoundingClientRect();
+    const area = panel.parentElement.getBoundingClientRect();
+    drag = { x: e.clientX, y: e.clientY, left: r.left - area.left, top: r.top - area.top, moved: false };
+    head.setPointerCapture(e.pointerId);
+  });
+
+  head.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;   // 4px までは「クリック」
+    drag.moved = true;
+    clampPanel(panel, drag.left + dx, drag.top + dy);
+  });
+
+  for (const ev of ['pointerup', 'pointercancel']) {
+    head.addEventListener(ev, () => {
+      if (!drag) return;
+      const moved = drag.moved;
+      drag = null;
+      if (!moved) panel.classList.toggle('collapsed');   // 動かさなければ開閉
+    });
+  }
+}
+
+const floatPanels = [...document.querySelectorAll('.float-panel')];
+floatPanels.forEach(setupFloatingPanel);
+
+/* --- パネルごとの表示 / 非表示（右クリックの「表示パネル」から） --- */
+
+/** 見出しの文字（開閉キャレットを除いたもの）をパネルの名前として使う */
+function panelTitle(panel) {
+  return panel.querySelector('.float-panel-head').firstChild.textContent.trim();
+}
+
+function setPanelVisible(panel, on) {
+  panel.hidden = !on;
+  if (!on) return;
+  panel.style.zIndex = ++panelZ;
+  // 前に置いた場所が今のビューより外なら引き戻す
+  if (panel.style.left) clampPanel(panel, parseFloat(panel.style.left), parseFloat(panel.style.top));
+}
+
+function panelMenuItems() {
+  return [
+    ...floatPanels.map((panel) => ({
+      label: panelTitle(panel),
+      checked: !panel.hidden,
+      action: () => setPanelVisible(panel, panel.hidden),
+    })),
+    { separator: true },
+    { label: '全て表示', action: () => floatPanels.forEach((p) => setPanelVisible(p, true)) },
+    { label: '全て非表示', action: () => floatPanels.forEach((p) => setPanelVisible(p, false)) },
+  ];
+}
+
+// ビューが狭くなってもパネルが画面外に出ないようにする
+window.addEventListener('resize', () => {
+  for (const panel of floatPanels) {
+    if (!panel.style.left) continue;
+    clampPanel(panel, parseFloat(panel.style.left), parseFloat(panel.style.top));
+  }
+});
+ui.camBoneLock.addEventListener('change', () => setBoneLock(ui.camBoneLock.checked));
+// 無限平面はグリッドの代わりになるので、出したらグリッドは伏せる。
+// 消したときは元の状態に戻す。
+let gridBeforePlane = null;
+
+ui.showOriginPlane.addEventListener('change', () => {
+  const on = ui.showOriginPlane.checked;
+  viewer.setOriginPlaneVisible(on);
+  if (on) {
+    if (gridBeforePlane === null) gridBeforePlane = ui.showGrid.checked;
+    ui.showGrid.checked = false;
+  } else if (gridBeforePlane !== null) {
+    ui.showGrid.checked = gridBeforePlane;
+    gridBeforePlane = null;
+  }
+  applyVisibility();
+});
+
+ui.showBackdrop.addEventListener('change', () => viewer.setBackdropVisible(ui.showBackdrop.checked));
+
+ui.backdropScale.addEventListener('input', () => {
+  const v = parseFloat(ui.backdropScale.value);
+  ui.backdropScaleOut.value = fmt(v, 1);
+  viewer.setBackdropScale(v);
+  updateCellReadouts();
+});
+ui.planeCell.addEventListener('input', applyCellSizes);
+ui.backdropCell.addEventListener('input', applyCellSizes);
+ui.cellUnit.addEventListener('change', updateCellReadouts);
+ui.planeColor.addEventListener('input', () => viewer.setPlaneColor(ui.planeColor.value));
+ui.backdropColor.addEventListener('input', () => viewer.setBackdropColor(ui.backdropColor.value));
+
+/**
+ * 1 ワールド単位が何 cm か。
+ * FBX の GlobalSettings.UnitScaleFactor から取る（cm 製なら 1、m 製なら 100）。
+ */
+function cmPerUnit() {
+  const a = activeActor() || state.actors[0];
+  return (a && a.cmPerUnit) || 1;
+}
+
+/** cm で書かれた長さを表示用の文字列にする */
+function formatLength(cm) {
+  return ui.cellUnit.value === 'm' ? `${fmt(cm / 100, 2)} m` : `${fmt(cm, 0)} cm`;
+}
+
+/** スライダーは cm 指定。ファイルの単位に合わせてワールド単位へ換算する */
+function applyCellSizes() {
+  const k = cmPerUnit();
+  viewer.setPlaneCellSize(parseFloat(ui.planeCell.value) / k);
+  viewer.setBackdropCellSize(parseFloat(ui.backdropCell.value) / k);
+  updateCellReadouts();
+}
+
+function updateCellReadouts() {
+  ui.planeCellOut.value = formatLength(parseFloat(ui.planeCell.value));
+  ui.backdropCellOut.value = formatLength(parseFloat(ui.backdropCell.value));
+}
+
+/* --- HDRI 環境光 --- */
+async function loadEnvironmentFile(file) {
+  ui.envStatus.textContent = `${file.name} を読み込み中…`;
+  try {
+    const size = await viewer.loadEnvironment(file);
+    viewer.setEnvIntensity(parseFloat(ui.envIntensity.value));
+    viewer.setEnvRotation(parseFloat(ui.envRotation.value));
+    viewer.setEnvAsBackground(ui.envBg.checked);
+    ui.envStatus.textContent = size
+      ? `${file.name}（${size[0]}x${size[1]}）`
+      : file.name;
+  } catch (err) {
+    ui.envStatus.textContent = `読み込めませんでした: ${err.message}`;
+  }
+}
+
+ui.envLoad.addEventListener('click', () => ui.envFile.click());
+ui.envFile.addEventListener('change', () => {
+  if (ui.envFile.files[0]) loadEnvironmentFile(ui.envFile.files[0]);
+  ui.envFile.value = '';
+});
+ui.envClear.addEventListener('click', () => {
+  viewer.clearEnvironment();
+  ui.envStatus.textContent = 'HDRI 未読み込み';
+});
+ui.envIntensity.addEventListener('input', () => {
+  const v = parseFloat(ui.envIntensity.value);
+  ui.envIntensityOut.value = fmt(v);
+  viewer.setEnvIntensity(v);
+});
+ui.envRotation.addEventListener('input', () => {
+  const v = parseFloat(ui.envRotation.value);
+  ui.envRotationOut.value = String(Math.round(v));
+  viewer.setEnvRotation(v);
+});
+ui.envBg.addEventListener('change', () => viewer.setEnvAsBackground(ui.envBg.checked));
+
+ui.boneFilter.addEventListener('input', filterBoneTree);
+ui.showBoneMarker.addEventListener('change', updateBoneMarker);
+ui.showTrail.addEventListener('change', rebuildTrail);
+ui.trailGhost.addEventListener('change', rebuildTrail);
+
+ui.btnPlay.addEventListener('click', () => setPlaying(!state.playing));
+ui.btnFirst.addEventListener('click', () => { setPlaying(false); seekToFrame(playRange().start); });
+ui.btnLast.addEventListener('click', () => { setPlaying(false); seekToFrame(playRange().end); });
+ui.btnPrev.addEventListener('click', () => { setPlaying(false); seekToFrame(currentFrame() - 1); });
+ui.btnNext.addEventListener('click', () => { setPlaying(false); seekToFrame(currentFrame() + 1); });
+
+ui.seek.addEventListener('pointerdown', () => { state.scrubbing = true; });
+window.addEventListener('pointerup', () => { state.scrubbing = false; });
+ui.seek.addEventListener('input', () => {
+  seekToFrame(parseInt(ui.seek.value, 10));
+});
+
+/* --- 範囲の入力欄 --- */
+ui.rangeStart.addEventListener('change', () => {
+  setRange(parseInt(ui.rangeStart.value, 10) || 0, state.rangeEnd);
+});
+ui.rangeEnd.addEventListener('change', () => {
+  setRange(state.rangeStart, parseInt(ui.rangeEnd.value, 10) || 0);
+});
+ui.rangeIn.addEventListener('click', () => setRange(currentFrame(), state.rangeEnd));
+ui.rangeOut.addEventListener('click', () => setRange(state.rangeStart, currentFrame()));
+ui.rangeReset.addEventListener('click', resetRange);
+
+ui.fpsSelect.addEventListener('change', () => {
+  if (ui.fpsSelect.value === 'custom') {
+    ui.fpsCustom.hidden = false;
+    state.fps = parseInt(ui.fpsCustom.value, 10) || 30;
+  } else {
+    ui.fpsCustom.hidden = true;
+    state.fps = parseInt(ui.fpsSelect.value, 10);
+  }
+  recomputeDuration();
+  updateTransportUI();
+  updateInfo();
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+  rebuildTrail();
+});
+ui.fpsCustom.addEventListener('input', () => {
+  state.fps = Math.max(1, parseInt(ui.fpsCustom.value, 10) || 30);
+  recomputeDuration();
+  updateTransportUI();
+  updateInfo();
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+  rebuildTrail();
+});
+ui.speedSelect.addEventListener('change', () => setSpeed(parseFloat(ui.speedSelect.value)));
+ui.loop.addEventListener('change', () => {
+  state.loop = ui.loop.checked;
+  for (const a of state.actors) a.setLoop(state.loop);
+});
+
+ui.btnSidebarL.addEventListener('click', () => {
+  ui.app.classList.toggle('hide-left');
+  requestAnimationFrame(() => viewer.resize());
+});
+ui.btnSidebarR.addEventListener('click', () => {
+  ui.app.classList.toggle('hide-right');
+  requestAnimationFrame(() => viewer.resize());
+});
+
+window.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+  const step = e.shiftKey ? 10 : 1;
+  switch (e.code) {
+    case 'Space': e.preventDefault(); setPlaying(!state.playing); break;
+    case 'ArrowLeft': e.preventDefault(); setPlaying(false); seekToFrame(currentFrame() - step); break;
+    case 'ArrowRight': e.preventDefault(); setPlaying(false); seekToFrame(currentFrame() + step); break;
+    case 'Home': e.preventDefault(); setPlaying(false); seekToFrame(0); break;
+    case 'End': e.preventDefault(); setPlaying(false); seekToFrame(totalFrames()); break;
+    case 'KeyF': { const b = currentBox(); if (b) viewer.fit(b, 'persp'); break; }
+    case 'KeyP': setPaintMode(!state.paintMode); break;
+    case 'KeyZ':
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        paint.undo();
+        renderPaintLayers();
+      }
+      break;
+    case 'KeyS': ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
+    case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
+    default: break;
+  }
+});
+
+/* ================================================================== *
+ * カメラの選択（FBX 内のカメラ）とカメラアニメ（キーフレーム）
+ * ================================================================== */
+const fbxCameras = [];      // { id, name, camera, actor }
+let cameraSeq = 0;
+
+function collectCameras(actor) {
+  const found = [];
+  actor.root.traverse((o) => { if (o.isCamera) found.push(o); });
+  for (const cam of found) {
+    fbxCameras.push({
+      id: `cam-${++cameraSeq}`,
+      name: cam.name || `camera${cameraSeq}`,
+      camera: cam,
+      actor,
+    });
+  }
+  return found.length;
+}
+
+function renderCameraSelect() {
+  const prev = ui.cameraSelect.value;
+  ui.cameraSelect.innerHTML = '';
+
+  const free = document.createElement('option');
+  free.value = '';
+  free.textContent = 'フリーカメラ';
+  ui.cameraSelect.appendChild(free);
+
+  for (const c of fbxCameras) {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = `${c.actor.name} / ${c.name}`;
+    ui.cameraSelect.appendChild(opt);
+  }
+  ui.cameraSelect.value = fbxCameras.some((c) => c.id === prev) ? prev : '';
+  applyCameraSelect();
+}
+
+function applyCameraSelect() {
+  const entry = fbxCameras.find((c) => c.id === ui.cameraSelect.value);
+  viewer.setActiveCamera(entry ? entry.camera : null);
+  // FBX のカメラを見ているあいだは、自由カメラ向けの追従系を止める
+  const free = viewer.usingFreeCamera;
+  ui.camFollow.disabled = !free;
+  ui.camBoneLock.disabled = !free;
+  ui.camAnim.disabled = !free;
+  ui.camKeyAdd.disabled = !free;
+  ui.paintCamKey.disabled = !free;
+  ui.paintCamKey.title = free
+    ? '今の視点をこのフレームのカメラキーとして打つ'
+    : 'FBX のカメラを使用中はフリーカメラにキーを打てません';
+}
+
+ui.cameraSelect.addEventListener('change', applyCameraSelect);
+
+/* --- 自由カメラのキーフレーム --------------------------------------- *
+ * 位置・注視点・up をそのまま記録して、フレーム間で線形に補間する。
+ * OrbitControls は毎フレーム lookAt(target) するので、この 3 つを
+ * 入れてやれば向きも決まる。
+ * ------------------------------------------------------------------ */
+const cameraKeys = [];      // { frame, pos:[x,y,z], target:[x,y,z], up:[x,y,z] }
+
+function addCameraKey(frame) {
+  const f = Math.round(frame);
+  const key = {
+    frame: f,
+    pos: viewer.camera.position.toArray(),
+    target: viewer.controls.target.toArray(),
+    up: viewer.camera.up.toArray(),
+  };
+  const at = cameraKeys.findIndex((k) => k.frame === f);
+  if (at >= 0) cameraKeys[at] = key;
+  else cameraKeys.push(key);
+  cameraKeys.sort((a, b) => a.frame - b.frame);
+}
+
+function removeCameraKey(frame) {
+  const f = Math.round(frame);
+  const at = cameraKeys.findIndex((k) => k.frame === f);
+  if (at >= 0) cameraKeys.splice(at, 1);
+}
+
+/**
+ * キー j での速度（1 フレームあたりの変化量）。
+ * 前後のキーから求めるので、途中のキーでは止まらずに流れる。
+ * 最初と最後だけ速度 0 にして、動き出しと止まりをイーズにする。
+ */
+function keyTangent(j, field, comp) {
+  const n = cameraKeys.length;
+  if (j <= 0 || j >= n - 1) return 0;
+  const dt = cameraKeys[j + 1].frame - cameraKeys[j - 1].frame;
+  if (dt <= 0) return 0;
+  return (cameraKeys[j + 1][field][comp] - cameraKeys[j - 1][field][comp]) / dt;
+}
+
+/**
+ * 3 次エルミート補間（キー間隔が不揃いでも速度がつながる Catmull-Rom 相当）。
+ * @param {number} i 区間の開始キー番号
+ * @param {number} s 区間内の 0..1
+ * @param {number} h 区間のフレーム数
+ */
+function hermiteField(i, s, h, field, out) {
+  const a = cameraKeys[i][field];
+  const b = cameraKeys[i + 1][field];
+  const s2 = s * s;
+  const s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1;
+  const h10 = s3 - 2 * s2 + s;
+  const h01 = -2 * s3 + 3 * s2;
+  const h11 = s3 - s2;
+
+  for (let c = 0; c < 3; c++) {
+    out[c] = h00 * a[c]
+      + h10 * h * keyTangent(i, field, c)
+      + h01 * b[c]
+      + h11 * h * keyTangent(i + 1, field, c);
+  }
+  return out;
+}
+
+const _camOut = [0, 0, 0];
+
+/** キーに従って自由カメラを動かす。最初のキーより手前と最後より後ろは固定 */
+function applyCameraKeys(frame) {
+  if (!ui.camAnim.checked || !cameraKeys.length || !viewer.usingFreeCamera) return;
+
+  const last = cameraKeys.length - 1;
+
+  // キーが 1 本、または範囲外ならそのキーの値をそのまま使う
+  if (last === 0 || frame <= cameraKeys[0].frame || frame >= cameraKeys[last].frame) {
+    const k = frame <= cameraKeys[0].frame ? cameraKeys[0] : cameraKeys[last];
+    viewer.camera.position.fromArray(k.pos);
+    viewer.controls.target.fromArray(k.target);
+    viewer.camera.up.fromArray(k.up).normalize();
+    viewer.camera.updateMatrixWorld(true);
+    return;
+  }
+
+  let i = 0;
+  for (; i < last; i++) {
+    if (frame >= cameraKeys[i].frame && frame <= cameraKeys[i + 1].frame) break;
+  }
+  const h = cameraKeys[i + 1].frame - cameraKeys[i].frame;
+  const s = h > 0 ? (frame - cameraKeys[i].frame) / h : 0;
+
+  viewer.camera.position.fromArray(hermiteField(i, s, h, 'pos', _camOut));
+  viewer.controls.target.fromArray(hermiteField(i, s, h, 'target', _camOut));
+  viewer.camera.up.fromArray(hermiteField(i, s, h, 'up', _camOut)).normalize();
+  viewer.camera.updateMatrixWorld(true);
+}
+
+function renderCameraKeys() {
+  if (!cameraKeys.length) {
+    ui.camKeys.textContent = 'キーなし';
+    return;
+  }
+  const f = currentFrame();
+  ui.camKeys.textContent = cameraKeys
+    .map((k) => `${k.frame === f ? '▶' : ''}${k.frame}`)
+    .join('  ');
+}
+
+/** 今の視点を現在フレームのキーにする。カメラパネルとペイントパネルの両方から使う */
+function keyCurrentCamera() {
+  addCameraKey(currentFrame());
+  if (!ui.camAnim.checked) {
+    // 1 本目を打った時点で再生に反映させる（打ったのに動かないと分かりにくい）
+    ui.camAnim.checked = true;
+    ui.camAnim.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  renderCameraKeys();
+}
+
+ui.camKeyAdd.addEventListener('click', keyCurrentCamera);
+
+ui.camKeyDel.addEventListener('click', () => {
+  removeCameraKey(currentFrame());
+  renderCameraKeys();
+});
+
+ui.camAnim.addEventListener('change', () => {
+  if (ui.camAnim.checked) setCameraMode('anim');
+});
+
+/* ================================================================== *
+ * テキスト注釈（修正指示の書き込み）
+ *
+ * モードは無い。カーソルが付箋に乗っているときだけ付箋の操作が優先され、
+ * それ以外はいつもどおりビューポートの操作になる。
+ * ================================================================== */
+const annotations = new Annotations(ui.annoCanvas, ui.canvas);
+
+// 音声入力ボタンはエディタに追従させるので JS で作る
+const micButton = document.createElement('button');
+micButton.type = 'button';
+micButton.className = 'btn anno-mic';
+micButton.textContent = '🎤 音声入力';
+micButton.hidden = true;
+ui.canvas.parentElement.appendChild(micButton);
+
+let recognition = null;
+
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+/* --- 当たり判定とドラッグ --- */
+
+/** 画面座標がどの付箋に当たるか（当たらなければ null） */
+function annoHitAt(clientX, clientY) {
+  const r = ui.annoCanvas.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const nx = (clientX - r.left) / r.width;
+  const ny = (clientY - r.top) / r.height;
+  if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+  return annotations.hitTest(nx, ny, currentFrame());
+}
+
+/** 付箋のドラッグ（移動 / 横幅） */
+function startNoteDrag(hit, clientX, clientY) {
+  const rect = ui.annoCanvas.getBoundingClientRect();
+  const box = hit.box;
+
+  annotations.selected = box;
+  // 掴んだものを手前に出す
+  annotations.boxes = annotations.boxes.filter((b) => b !== box).concat(box);
+
+  const nx = (clientX - rect.left) / rect.width;
+  const ny = (clientY - rect.top) / rect.height;
+  const off = { dx: nx - box.x, dy: ny - box.y };
+
+  const move = (e) => {
+    const mx = (e.clientX - rect.left) / rect.width;
+    const my = (e.clientY - rect.top) / rect.height;
+    if (hit.mode === 'move') {
+      box.x = Math.min(Math.max(mx - off.dx, 0), 1 - box.w);
+      box.y = Math.min(Math.max(my - off.dy, 0), 0.98);
+    } else {
+      box.w = Math.min(Math.max(mx - box.x, 0.06), 1 - box.x);
+    }
+  };
+  const end = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+
+  renderAnnoKeys();
+}
+
+/** カーソルが付箋に乗っているかを見て、枠とカーソル形状を切り替える */
+function updateNoteHover(clientX, clientY) {
+  if (state.paintMode) { annotations.hovered = null; return; }
+  const hit = annoHitAt(clientX, clientY);
+  annotations.hovered = hit ? hit.box : null;
+  ui.canvas.style.cursor = !hit ? '' : hit.mode === 'resize' ? 'nwse-resize' : 'move';
+}
+
+ui.canvas.addEventListener('pointermove', (e) => updateNoteHover(e.clientX, e.clientY));
+ui.canvas.addEventListener('pointerleave', () => {
+  annotations.hovered = null;
+  ui.canvas.style.cursor = '';
+});
+ui.canvas.addEventListener('dblclick', (e) => {
+  const hit = annoHitAt(e.clientX, e.clientY);
+  if (hit) openEditor(hit.box);
+});
+
+/* --- テキスト編集 --- */
+function annoScale() {
+  const c = ui.annoCanvas;
+  return c.width ? c.clientWidth / c.width : 1;
+}
+
+function openEditor(box) {
+  annotations.selected = box;
+  const r = annotations.rectOf(box);
+  const k = annoScale();
+  const c = ui.annoCanvas;
+  const el = ui.annoEditor;
+
+  el.style.left = `${c.offsetLeft + r.x * k}px`;
+  el.style.top = `${c.offsetTop + r.y * k}px`;
+  el.style.width = `${r.w * k}px`;
+  el.style.height = `${Math.max(r.h * k, r.fontPx * k * 3)}px`;
+  el.style.fontSize = `${r.fontPx * k}px`;
+  el.value = box.text;
+  el.hidden = false;
+  el.focus();
+  el.setSelectionRange(el.value.length, el.value.length);
+
+  micButton.hidden = !SpeechRec;
+  micButton.style.left = el.style.left;
+  micButton.style.top = `${c.offsetTop + r.y * k - 26}px`;
+  renderAnnoKeys();
+}
+
+function closeEditor() {
+  stopRecognition();
+  ui.annoEditor.hidden = true;
+  micButton.hidden = true;
+}
+
+ui.annoEditor.addEventListener('input', () => {
+  if (annotations.selected) annotations.selected.text = ui.annoEditor.value;
+});
+ui.annoEditor.addEventListener('keydown', (e) => {
+  e.stopPropagation();     // ビューポートのショートカットを走らせない
+  if (e.code === 'Escape' || (e.code === 'Enter' && (e.ctrlKey || e.metaKey))) {
+    e.preventDefault();
+    closeEditor();
+  }
+});
+ui.annoEditor.addEventListener('blur', () => {
+  // マイクボタンを押したときは閉じない
+  setTimeout(() => { if (document.activeElement !== micButton) closeEditor(); }, 0);
+});
+
+/* --- 音声入力 --- */
+function stopRecognition() {
+  if (recognition) {
+    try { recognition.stop(); } catch { /* すでに止まっている */ }
+    recognition = null;
+  }
+  micButton.classList.remove('on');
+  micButton.textContent = '🎤 音声入力';
+}
+
+micButton.addEventListener('click', () => {
+  if (recognition) { stopRecognition(); return; }
+  if (!SpeechRec) return;
+
+  recognition = new SpeechRec();
+  recognition.lang = 'ja-JP';
+  recognition.interimResults = true;
+  recognition.continuous = true;
+
+  const base = ui.annoEditor.value;
+  recognition.onresult = (ev) => {
+    let text = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) text += ev.results[i][0].transcript;
+    ui.annoEditor.value = base + text;
+    if (annotations.selected) annotations.selected.text = ui.annoEditor.value;
+  };
+  recognition.onerror = (ev) => {
+    micButton.textContent = `🎤 ${ev.error}`;
+    stopRecognition();
+  };
+  recognition.onend = () => stopRecognition();
+
+  try {
+    recognition.start();
+    micButton.classList.add('on');
+    micButton.textContent = '■ 停止';
+  } catch {
+    stopRecognition();
+  }
+});
+
+/* --- 追加・削除・キーフレーム --- */
+/**
+ * 付箋を出す場所を決める。
+ *
+ * ビュー上のパネルは付箋より手前にあるので、下敷きになった付箋は
+ * 掴むことも開くこともできなくなる。表示中のパネルと当たらない場所を
+ * 左上から順に探し、見つからなければ既定の位置に置く。
+ */
+function freeNoteSpot() {
+  const c = ui.annoCanvas.getBoundingClientRect();
+  if (!c.width || !c.height) return { x: 0.24, y: 0.08 };
+
+  const NOTE_W = 0.30;                        // 付箋の既定の横幅（相対）
+  const NOTE_H = 0.11;                        // 数行ぶんの高さの目安
+  const panels = floatPanels.filter((p) => !p.hidden).map((p) => p.getBoundingClientRect());
+
+  for (const x of [0.24, 0.62, 0.04]) {
+    for (let i = 0; i < 8; i++) {
+      const y = 0.08 + i * 0.07;
+      if (y + NOTE_H > 0.98) break;
+
+      const box = {
+        left: c.left + x * c.width,
+        right: c.left + (x + NOTE_W) * c.width,
+        top: c.top + y * c.height,
+        bottom: c.top + (y + NOTE_H) * c.height,
+      };
+      const underPanel = panels.some((p) => !(
+        box.right < p.left || box.left > p.right || box.bottom < p.top || box.top > p.bottom
+      ));
+      // 既にある付箋とも重ねない
+      const onNote = annotations.boxes.some((b) => Math.abs(b.x - x) < 0.03 && Math.abs(b.y - y) < 0.03);
+      if (!underPanel && !onNote) return { x, y };
+    }
+  }
+  return { x: 0.24, y: 0.08 };
+}
+
+ui.annoAdd.addEventListener('click', () => openEditor(annotations.add('', freeNoteSpot())));
+
+ui.annoDel.addEventListener('click', () => {
+  if (!annotations.selected) return;
+  closeEditor();
+  annotations.remove(annotations.selected);
+  renderAnnoKeys();
+});
+
+ui.annoKeyShow.addEventListener('click', () => {
+  if (!annotations.selected) return;
+  annotations.setKey(annotations.selected, currentFrame(), true);
+  renderAnnoKeys();
+});
+ui.annoKeyHide.addEventListener('click', () => {
+  if (!annotations.selected) return;
+  annotations.setKey(annotations.selected, currentFrame(), false);
+  renderAnnoKeys();
+});
+ui.annoKeyDel.addEventListener('click', () => {
+  if (!annotations.selected) return;
+  annotations.removeKey(annotations.selected, currentFrame());
+  renderAnnoKeys();
+});
+
+function renderAnnoKeys() {
+  const b = annotations.selected;
+  if (!b) {
+    ui.annoKeys.textContent = annotations.boxes.length
+      ? `テキスト ${annotations.boxes.length} 件（未選択）`
+      : 'テキスト未選択';
+    return;
+  }
+  if (!b.keys.length) {
+    ui.annoKeys.textContent = 'キーなし（常に表示）';
+    return;
+  }
+  const f = currentFrame();
+  ui.annoKeys.textContent = b.keys
+    .map((k) => `${k.frame === f ? '▶' : ''}${k.frame}:${k.visible ? '表示' : '非表示'}`)
+    .join('  ');
+}
+
+/* --- ファイル名のもとになる名前と時刻 --- */
+
+/** 保存名のもとにする FBX 名。複数読み込んでいれば最初のもの */
+function baseFileName() {
+  const first = state.files[0];
+  return first ? first.name.replace(/\.fbx$/i, '') : 'motioncheck';
+}
+
+/** ローカル時刻の YYYYMMDD_HHMMSS */
+function fileStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`
+    + `_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/** Blob をダウンロードさせる */
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // 保存ダイアログが開いたままでも困らないよう、長めに保持してから解放する
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
+}
+
+/* --- 注釈の保存 / 読み込み --- */
+function saveAnnotations() {
+  if (!annotations.boxes.length && paint.empty) {
+    ui.annoKeys.textContent = '保存するテキストもペイントもありません';
+    return;
+  }
+  const data = annotations.serialize({
+    fbx: state.files[0] ? state.files[0].name : null,
+    fps: state.fps,
+    savedAt: new Date().toISOString(),
+  });
+  data.paint = paint.serialize();   // ペイントレイヤーも同じファイルに入れる
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const name = `${baseFileName()}.json`;
+  downloadBlob(blob, name);
+  ui.annoKeys.textContent = `${name} に テキスト ${data.boxes.length} 件`
+    + ` / ペイント ${data.paint.length} レイヤーを保存しました`;
+}
+
+async function loadAnnotationFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const n = annotations.load(data);
+    const layers = paint.load(data.paint);
+    setPaintMode(false);
+    closeEditor();
+    renderAnnoKeys();
+    renderPaintLayers();
+    let msg = `${file.name} から テキスト ${n} 件 / ペイント ${layers} レイヤーを読み込みました`;
+    if (data.fps && data.fps !== state.fps) {
+      msg += `（保存時 ${data.fps}fps / 現在 ${state.fps}fps。キーはフレーム番号で保持しています）`;
+    }
+    ui.annoKeys.textContent = msg;
+  } catch (err) {
+    ui.annoKeys.textContent = `読み込めませんでした: ${err.message}`;
+  }
+}
+
+ui.annoSave.addEventListener('click', saveAnnotations);
+ui.annoLoad.addEventListener('click', () => ui.annoFile.click());
+ui.annoFile.addEventListener('change', () => {
+  if (ui.annoFile.files[0]) loadAnnotationFile(ui.annoFile.files[0]);
+  ui.annoFile.value = '';
+});
+
+/* ================================================================== *
+ * タイムワープのカーブ編集
+ *
+ * 横軸が再生のフレーム、縦軸が元のモーションのフレーム。
+ * 点をドラッグすると、その時刻に「元のどこを映すか」が変わる。
+ * 傾きがそのまま速さ（45°＝等倍）で、寝かせると遅く、立てると速い。
+ * 遅くしたぶん全体は長くなる（右端の点を動かせば長さも直に決められる）。
+ * ================================================================== */
+let warpSel = -1;      // 選んでいる点
+let warpDrag = -1;     // 掴んでいる点
+
+/** キャンバスの実ピクセル座標へ（CSS で伸び縮みしているので換算する） */
+function warpPoint(e) {
+  const r = ui.warpCanvas.getBoundingClientRect();
+  return [
+    ((e.clientX - r.left) / r.width) * ui.warpCanvas.width,
+    ((e.clientY - r.top) / r.height) * ui.warpCanvas.height,
+  ];
+}
+
+function redrawWarp() {
+  drawWarp(ui.warpCanvas, warp, { fps: state.fps, playTime: state.time, selected: warpSel });
+}
+
+function updateWarpStatus() {
+  if (!warp.enabled) {
+    ui.warpStatus.textContent = 'オフ';
+    return;
+  }
+  if (state.duration <= 0) {
+    ui.warpStatus.textContent = 'クリップを適用すると使えます';
+    return;
+  }
+  const srcF = Math.round(state.duration * state.fps);
+  const outF = Math.round(warp.outDuration * state.fps);
+  const speed = warp.speedAt(state.time);
+  ui.warpStatus.textContent =
+    `${srcF}f → ${outF}f（${outF > srcF ? '+' : ''}${outF - srcF}）　この位置 ${fmt(speed)}x`;
+}
+
+/** カーブを変えたあとの後始末。長さが変わるので、再生位置と各所を作り直す */
+function warpChanged({ rebake = true } = {}) {
+  if (state.time > playDuration()) state.time = playDuration();
+  recomputeRange();
+  if (rebake && ui.dynEnable.checked) rebuildAllDynamics();   // 揺れは再生の速さで揺れる
+  else { applyTime(true); rebuildTrail(); }
+  updateTransportUI();
+  updateWarpStatus();
+  redrawWarp();
+}
+
+/**
+ * 再生の長さが変わったので、シークバーと再生範囲を合わせ直す。
+ * 全体を選んでいたなら全体のまま、一部を選んでいたならその数字を保つ。
+ */
+let lastPlayTotal = 0;
+function recomputeRange() {
+  const total = totalFrames();
+  const wasFull = state.rangeStart <= 0 && (state.rangeEnd <= 0 || state.rangeEnd >= lastPlayTotal);
+  if (wasFull) {
+    state.rangeStart = 0;
+    state.rangeEnd = total;
+  } else {
+    state.rangeStart = Math.min(state.rangeStart, Math.max(0, total - 1));
+    state.rangeEnd = Math.min(state.rangeEnd, total);
+  }
+  lastPlayTotal = total;
+  applyRange();
+}
+
+ui.warpEnable.addEventListener('change', () => {
+  warp.enabled = ui.warpEnable.checked;
+  warpChanged();
+});
+
+ui.warpReset.addEventListener('click', () => {
+  warp.reset(state.duration || 1);
+  warpSel = -1;
+  warpChanged();
+});
+
+ui.warpDel.addEventListener('click', () => {
+  if (warp.removeKey(warpSel)) {
+    warpSel = -1;
+    warpChanged();
+  }
+});
+
+ui.warpCanvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const [px, py] = warpPoint(e);
+  warpSel = hitKey(ui.warpCanvas, warp, px, py);
+  warpDrag = warpSel;
+  if (warpDrag >= 0) ui.warpCanvas.setPointerCapture(e.pointerId);
+  redrawWarp();
+});
+
+ui.warpCanvas.addEventListener('pointermove', (e) => {
+  if (warpDrag < 0) return;
+  const [px, py] = warpPoint(e);
+  const M = warpMapping(ui.warpCanvas, warp);
+  const [x, y] = M.toTime(px, py);
+  warp.moveKey(warpDrag, x, y);
+  // 掴んでいる間は揺れものの焼き直しをしない（重いので離してから）
+  warpChanged({ rebake: false });
+});
+
+const endWarpDrag = (e) => {
+  if (warpDrag < 0) return;
+  warpDrag = -1;
+  try { ui.warpCanvas.releasePointerCapture(e.pointerId); } catch { /* 既に外れている */ }
+  warpChanged();
+};
+ui.warpCanvas.addEventListener('pointerup', endWarpDrag);
+ui.warpCanvas.addEventListener('pointercancel', endWarpDrag);
+
+ui.warpCanvas.addEventListener('dblclick', (e) => {
+  const [px, py] = warpPoint(e);
+  if (hitKey(ui.warpCanvas, warp, px, py) >= 0) return;    // 点の上は追加しない
+  const M = warpMapping(ui.warpCanvas, warp);
+  warpSel = warp.addKey(M.toTime(px, py)[0]);
+  warpChanged();
+});
+
+
+/* ================================================================== *
+ * 揺れもの（髪・衣服のスプリングボーン）
+ *
+ * クリップ全体を先に計算して、フレームごとの回転を覚えておく
+ * （src/dynamics.js）。再生・スクラブ・書き出し・軌跡はそれを読むだけなので、
+ * 同じフレームはいつ見ても同じ形になる。
+ * クリップ・FPS・係数が変わったら計算し直す。
+ * ================================================================== */
+const dynState = {
+  pattern: DEFAULT_PATTERN,
+  params: { ...DEFAULT_PARAMS },
+};
+
+/** 1 体ぶんを作り直して計算する。無効なら関節をアニメーションの向きへ戻して外す */
+function rebuildDynamics(actor) {
+  if (!ui.dynEnable.checked || !actor.action) {
+    if (actor.dynamics) {
+      // ミキサーは一定のキーを書き直さないので、外す前に元の向きを書いておく
+      actor.dynamics.enabled = false;
+      actor.dynamics.apply(state.time, sourceTime(state.time));
+      actor.dynamics = null;
+    }
+    return null;
+  }
+  const dyn = new SpringBones(actor, { pattern: dynState.pattern, params: dynState.params });
+  const result = dyn.bake(state.fps, { frames: totalFrames(), toSource: sourceTime });
+  actor.dynamics = dyn;
+  return { dyn, ...result };
+}
+
+function rebuildAllDynamics() {
+  let chains = 0;
+  let joints = 0;
+  let colliders = 0;
+  let ms = 0;
+  let frames = 0;
+  const roots = [];
+
+  for (const a of state.actors) {
+    const r = rebuildDynamics(a);
+    if (!r) continue;
+    chains += r.dyn.chains.length;
+    joints += r.dyn.jointCount;
+    colliders += r.dyn.colliders.length;
+    ms += r.ms;
+    frames = Math.max(frames, r.frames);
+    roots.push(...r.dyn.chains.map((c) => `${c.root.name}（${c.bones.length}）`));
+  }
+
+  // 計算で姿勢を動かしたので、今の時刻へ戻す
+  applyTime(true);
+  rebuildTrail();
+
+  if (!ui.dynEnable.checked) {
+    ui.dynStatus.textContent = 'オフ';
+    ui.dynStatus.title = '';
+  } else if (!state.actors.some((a) => a.action)) {
+    ui.dynStatus.textContent = 'クリップを適用すると計算します';
+    ui.dynStatus.title = '';
+  } else if (!joints) {
+    ui.dynStatus.textContent = '揺らすボーンが見つかりません（「対象」の名前を確認）';
+    ui.dynStatus.title = '';
+  } else {
+    ui.dynStatus.textContent =
+      `${chains} 本 / ${joints} ボーン / 当たり ${colliders}　${frames}f を ${Math.round(ms)}ms`;
+    ui.dynStatus.title = `揺らしているボーン:\n${roots.join('\n')}`;
+  }
+}
+
+// スライダーを動かしている間は間引いて計算する
+let dynTimer = 0;
+function scheduleDynamics() {
+  clearTimeout(dynTimer);
+  dynTimer = setTimeout(rebuildAllDynamics, 120);
+}
+
+function setDynamicsEnabled(on) {
+  ui.dynEnable.checked = !!on;
+  rebuildAllDynamics();
+}
+
+ui.dynEnable.addEventListener('change', rebuildAllDynamics);
+
+for (const [key, input, output] of [
+  ['stiffness', ui.dynStiffness, ui.dynStiffnessOut],
+  ['drag', ui.dynDrag, ui.dynDragOut],
+  ['gravity', ui.dynGravity, ui.dynGravityOut],
+  ['colliderScale', ui.dynCollider, ui.dynColliderOut],
+]) {
+  input.value = String(dynState.params[key]);
+  output.value = fmt(dynState.params[key]);
+  input.addEventListener('input', () => {
+    dynState.params[key] = parseFloat(input.value);
+    output.value = fmt(dynState.params[key]);
+    if (ui.dynEnable.checked) scheduleDynamics();
+  });
+}
+
+ui.dynPattern.value = dynState.pattern;
+ui.dynPattern.addEventListener('keydown', (e) => e.stopPropagation());   // ショートカットを走らせない
+ui.dynPattern.addEventListener('change', () => {
+  dynState.pattern = ui.dynPattern.value.trim() || DEFAULT_PATTERN;
+  ui.dynPattern.value = dynState.pattern;
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+});
+
+
+/* ================================================================== *
+ * ペイント
+ *
+ * ペイントモードの間だけ、左ドラッグがビューのスクラブではなく
+ * 描画になる。中ドラッグのパンと右クリックのメニューはそのまま使えるので、
+ * 描いてから少し動かして描き足す、といった行き来ができる。
+ *
+ * 描いたものは注釈と同じ 2D キャンバスへ重ねるので、MP4 にも焼き込まれる。
+ * ================================================================== */
+const paint = new PaintLayers();
+
+// 注釈より下（＝先）に描く。ペイントの上に付箋が載る形。
+annotations.underlay = (ctx, frame) => paint.render(ctx, frame);
+
+const paintTool = { tool: 'pen', color: '#ff3b30', size: 6 };
+
+/** スライダーの値（px）をキャンバス高さに対する比に直す。1080 を基準にする */
+function paintStrokeSize() {
+  return paintTool.size / 1080;
+}
+
+function setPaintTool(tool) {
+  paintTool.tool = tool;
+  ui.paintToolPen.classList.toggle('on', tool === 'pen');
+  ui.paintToolEraser.classList.toggle('on', tool === 'eraser');
+}
+
+function setPaintMode(on) {
+  // レイヤーが無いまま入ろうとしたら 1 枚作る
+  if (on && !paint.layers.length) paint.add();
+  state.paintMode = !!on;
+  ui.paintMode.checked = state.paintMode;
+  ui.center.classList.toggle('paint-on', state.paintMode);
+  ui.paintBanner.hidden = !state.paintMode;
+  if (state.paintMode) {
+    annotations.hovered = null;      // 付箋の枠を出しっぱなしにしない
+    ui.canvas.style.cursor = '';
+  }
+  renderPaintLayers();
+}
+
+/* --- レイヤー一覧 --- */
+
+/** キーから作った「表示されている期間」の文字列 */
+function paintSpanLabel(layer) {
+  const ranges = paint.visibleRanges(layer);
+  if (!ranges) return { text: '全区間', always: true };
+  if (!ranges.length) return { text: '非表示', always: false };
+  const total = Math.round(state.duration * state.fps);
+  const text = ranges
+    .map(([a, b]) => `${a}-${b === null ? (total || '末尾') : b}`)
+    .join(', ');
+  return { text, always: false };
+}
+
+const paintRows = [];
+
+/** フレームが動いたときは、行を作り直さず「今出ているか」の薄さだけ変える */
+function refreshPaintRows() {
+  const frame = currentFrame();
+  for (const row of paintRows) {
+    row.li.style.opacity = row.layer.visible && paint.visibleAt(row.layer, frame) ? '1' : '.55';
+  }
+}
+
+function renderPaintLayers() {
+  const list = ui.paintLayers;
+  list.innerHTML = '';
+  paintRows.length = 0;
+  const frame = currentFrame();
+
+  for (const layer of paint.layers) {
+    const li = document.createElement('li');
+    li.className = layer === paint.active ? 'sel' : '';
+
+    const eye = document.createElement('button');
+    eye.type = 'button';
+    eye.className = `eye${layer.visible ? '' : ' off'}`;
+    eye.textContent = layer.visible ? '👁' : '–';
+    eye.title = '表示 / 非表示（キーとは別の手動の切り替え）';
+    eye.addEventListener('click', (e) => {
+      e.stopPropagation();
+      layer.visible = !layer.visible;
+      renderPaintLayers();
+    });
+
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'name';
+    name.textContent = layer.name;
+    name.title = `${layer.strokes.length} ストローク / ダブルクリックで名前を変更`;
+    // exe（Electron）には window.prompt が無いので、その場で書き換える
+    name.addEventListener('dblclick', () => {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'name';
+      input.value = layer.name;
+
+      let done = false;
+      const commit = (keep) => {
+        if (done) return;
+        done = true;
+        if (keep && input.value.trim()) layer.name = input.value.trim();
+        renderPaintLayers();
+      };
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();          // ビューポートのショートカットを走らせない
+        if (e.code === 'Enter' || e.code === 'NumpadEnter') commit(true);
+        else if (e.code === 'Escape') commit(false);
+      });
+      input.addEventListener('blur', () => commit(true));
+      input.addEventListener('click', (e) => e.stopPropagation());
+
+      name.replaceWith(input);
+      input.focus();
+      input.select();
+    });
+
+    const span = document.createElement('span');
+    const label = paintSpanLabel(layer);
+    span.className = `span${label.always ? ' always' : ''}`;
+    span.textContent = label.text;
+    span.title = layer.keys.length
+      ? layer.keys.map((k) => `${k.frame}:${k.visible ? '表示' : '非表示'}`).join('  ')
+      : 'キーなし（常に表示）';
+
+    li.append(eye, name, span);
+    li.addEventListener('click', () => {
+      paint.active = layer;
+      renderPaintLayers();
+    });
+    // 今のフレームで実際に出ているかどうかを薄さで見せる
+    li.style.opacity = layer.visible && paint.visibleAt(layer, frame) ? '1' : '.55';
+    paintRows.push({ layer, li });
+    list.appendChild(li);
+  }
+
+  const a = paint.active;
+  if (!a) {
+    ui.paintStatus.textContent = 'レイヤーなし';
+  } else if (state.paintMode && !(a.visible && paint.visibleAt(a, frame))) {
+    // 描いても見えない状態は分かりにくいので言っておく
+    ui.paintStatus.textContent = `${a.name} はこのフレームでは非表示です`;
+  } else {
+    ui.paintStatus.textContent =
+      `${a.name}: ${a.strokes.length} ストローク${state.paintMode ? '' : '（ペイントモード オフ）'}`;
+  }
+}
+
+/* --- ストローク入力 --- */
+
+/** 画面座標 -> キャンバス内の 0..1。外なら null */
+function paintPoint(clientX, clientY) {
+  const r = ui.annoCanvas.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const nx = (clientX - r.left) / r.width;
+  const ny = (clientY - r.top) / r.height;
+  if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+  return { nx, ny };
+}
+
+/** 左ドラッグを描画として受け取る。受け取ったら true（ビュー操作に渡さない）*/
+function startPaintStroke(clientX, clientY) {
+  if (!state.paintMode) return false;
+  if (!ui.contextMenu.hidden) return false;   // メニューを閉じる押下では描かない
+  const p = paintPoint(clientX, clientY);
+  if (!p) return false;
+  if (!paint.active) return false;
+
+  paint.beginStroke({
+    erase: paintTool.tool === 'eraser',
+    color: paintTool.color,
+    size: paintStrokeSize(),
+  });
+  paint.addPoint(p.nx, p.ny);
+
+  const rect = ui.annoCanvas.getBoundingClientRect();
+  const move = (e) => {
+    paint.addPoint((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+  };
+  const end = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    paint.endStroke();
+    renderPaintLayers();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  return true;
+}
+
+/* --- パネルの配線 --- */
+ui.paintMode.addEventListener('change', () => setPaintMode(ui.paintMode.checked));
+ui.paintToolPen.addEventListener('click', () => setPaintTool('pen'));
+ui.paintToolEraser.addEventListener('click', () => setPaintTool('eraser'));
+
+ui.paintColor.addEventListener('input', () => { paintTool.color = ui.paintColor.value; });
+for (const sw of document.querySelectorAll('.sw[data-paint]')) {
+  sw.addEventListener('click', () => {
+    paintTool.color = sw.dataset.paint;
+    ui.paintColor.value = paintTool.color;
+    setPaintTool('pen');
+  });
+}
+ui.paintSize.addEventListener('input', () => {
+  paintTool.size = parseInt(ui.paintSize.value, 10);
+  ui.paintSizeOut.value = ui.paintSize.value;
+});
+ui.paintUndo.addEventListener('click', () => {
+  paint.undo();
+  renderPaintLayers();
+});
+
+// 描いた絵と視点をそろえたいので、ペイントの手を止めずにキーを打てるようにする
+ui.paintCamKey.addEventListener('click', () => {
+  keyCurrentCamera();
+  ui.paintStatus.textContent = `フレーム ${currentFrame()} にカメラキーを打ちました`;
+});
+
+ui.paintBannerOff.addEventListener('click', () => setPaintMode(false));
+
+ui.paintLayerAdd.addEventListener('click', () => {
+  paint.add();
+  renderPaintLayers();
+});
+ui.paintLayerDel.addEventListener('click', () => {
+  if (!paint.active) return;
+  paint.remove(paint.active);
+  if (!paint.layers.length) setPaintMode(false);
+  renderPaintLayers();
+});
+
+ui.paintKeyShow.addEventListener('click', () => {
+  if (!paint.active) return;
+  paint.setKey(paint.active, currentFrame(), true);
+  renderPaintLayers();
+});
+ui.paintKeyHide.addEventListener('click', () => {
+  if (!paint.active) return;
+  paint.setKey(paint.active, currentFrame(), false);
+  renderPaintLayers();
+});
+ui.paintKeyDel.addEventListener('click', () => {
+  if (!paint.active) return;
+  paint.removeKey(paint.active, currentFrame());
+  renderPaintLayers();
+});
+
+ui.paintSizeOut.value = ui.paintSize.value;
+renderPaintLayers();
+
+
+/* ================================================================== *
+ * MP4 書き出し
+ *
+ * 2 通りある。
+ *  - クリップ全体 : タイムラインをこちらで回して 1 フレームずつ送る。
+ *                   コマ落ちせず、長さがクリップ長と一致する。
+ *  - リアルタイム : 押してから止めるまでの操作をそのまま録る。
+ *                   視点移動・スクラブ・カーソル・音声が入る。
+ * どちらも「GL の絵 + 注釈」を合成した注釈キャンバスから取り込む。
+ * ================================================================== */
+const RECORD_MIME_CANDIDATES = [
+  'video/mp4;codecs=avc1.640028,mp4a.40.2',
+  'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+  'video/mp4;codecs=avc1,mp4a.40.2',
+  'video/mp4;codecs=avc1.640028',
+  'video/mp4;codecs=avc1.42E01E',
+  'video/mp4',
+  'video/webm;codecs=vp9,opus',
+  'video/webm',
+];
+
+let recording = null;
+
+/** 録画に写すマウスカーソルの位置（キャンバス内の 0..1）とクリック演出 */
+const pointerState = { nx: -1, ny: -1, inside: false, clickAt: -1 };
+const CLICK_FLASH_MS = 320;
+
+function pickRecorderMime(withAudio) {
+  if (typeof MediaRecorder === 'undefined') return null;
+  const list = withAudio
+    ? RECORD_MIME_CANDIDATES.filter((t) => /mp4a|opus/.test(t))
+    : RECORD_MIME_CANDIDATES;
+  return list.find((t) => MediaRecorder.isTypeSupported(t))
+    || RECORD_MIME_CANDIDATES.find((t) => MediaRecorder.isTypeSupported(t))
+    || null;
+}
+
+/** 出力解像度。H.264 は偶数サイズが前提なので偶数に丸める */
+function outputSize() {
+  const v = ui.recSize.value;
+  if (v) {
+    const [w, h] = v.split('x').map(Number);
+    return { w, h };
+  }
+  const r = ui.canvas.getBoundingClientRect();
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  return { w: even(r.width), h: even(r.height) };
+}
+
+function setRecStatus(text) {
+  ui.recStatus.textContent = text || '';
+  ui.recStatus.hidden = !text;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* --- マイク ------------------------------------------------------- */
+let micStream = null;
+let micAnalyser = null;
+let micAudioCtx = null;
+
+async function openMic() {
+  if (micStream) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true },
+  });
+  micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = micAudioCtx.createMediaStreamSource(micStream);
+  micAnalyser = micAudioCtx.createAnalyser();
+  micAnalyser.fftSize = 512;
+  src.connect(micAnalyser);
+  return micStream;
+}
+
+function closeMic() {
+  micStream?.getTracks().forEach((t) => t.stop());
+  micAudioCtx?.close();
+  micStream = null;
+  micAnalyser = null;
+  micAudioCtx = null;
+  ui.recLevel.firstElementChild.style.width = '0%';
+}
+
+const _micBuf = new Uint8Array(256);
+function updateMicLevel() {
+  if (!micAnalyser) return;
+  micAnalyser.getByteTimeDomainData(_micBuf);
+  let peak = 0;
+  for (let i = 0; i < _micBuf.length; i++) peak = Math.max(peak, Math.abs(_micBuf[i] - 128));
+  ui.recLevel.firstElementChild.style.width = `${Math.min(100, (peak / 128) * 220)}%`;
+}
+
+ui.recMic.addEventListener('change', async () => {
+  if (!ui.recMic.checked) { closeMic(); setRecStatus(''); return; }
+  try {
+    await openMic();
+    setRecStatus('マイクを使用します');
+  } catch (err) {
+    ui.recMic.checked = false;
+    setRecStatus(`マイクを使えません: ${err.name}`);
+  }
+});
+
+/* --- 共通 --------------------------------------------------------- */
+/** 録画していないときのボタン表記 */
+function recordButtonLabel() {
+  if (ui.recMode.value === 'live') return '● 録画開始';
+  return pickRecorderMime()?.startsWith('video/mp4') ? 'MP4 で保存' : 'WebM で保存';
+}
+
+function beginRecordUI(label) {
+  ui.btnRecord.textContent = label;
+  ui.btnRecord.classList.add('rec-on');
+  ui.recSize.disabled = true;
+  ui.recMode.disabled = true;
+  ui.recMic.disabled = true;   // 録画中に切ると音声トラックが途切れる
+}
+
+function endRecordUI() {
+  ui.btnRecord.textContent = recordButtonLabel();
+  ui.btnRecord.classList.remove('rec-on');
+  ui.recSize.disabled = false;
+  ui.recMode.disabled = false;
+  ui.recMic.disabled = false;
+  ui.center.classList.remove('hide-cursor');
+}
+
+async function buildRecorder(w, h) {
+  const useMic = ui.recMic.checked && micStream;
+  const mime = pickRecorderMime(useMic);
+  if (!mime) throw new Error('この環境では録画できません');
+
+  const stream = ui.annoCanvas.captureStream(
+    ui.recMode.value === 'live' ? state.fps : 0,
+  );
+  if (useMic) for (const t of micStream.getAudioTracks()) stream.addTrack(t);
+
+  const rec = new MediaRecorder(stream, {
+    mimeType: mime,
+    videoBitsPerSecond: Math.min(Math.round(w * h * state.fps * 0.12), 60000000),
+    audioBitsPerSecond: 128000,
+  });
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise((res) => { rec.onstop = res; });
+  return { rec, chunks, stopped, mime, stream, hasAudio: !!useMic };
+}
+
+function saveRecording(chunks, mime, note) {
+  if (!chunks.length) { setRecStatus('録画できませんでした'); return; }
+  const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+  const blob = new Blob(chunks, { type: mime });
+  downloadBlob(blob, `${baseFileName()}_${fileStamp()}.${ext}`);
+  setRecStatus(`${note} / ${(blob.size / 1048576).toFixed(1)} MB`);
+}
+
+/* --- クリップ全体を確実に書き出す -------------------------------- */
+async function recordWholeClip() {
+  if (state.duration <= 0) { setRecStatus('再生できるクリップがありません'); return; }
+
+  const { w, h } = outputSize();
+  const { start, end } = playRange();
+  const count = Math.max(1, end - start);
+  const frameMs = 1000 / state.fps;
+
+  setPlaying(false);
+  hideContextMenu();
+  recording = { mode: 'clip', cancel: false };
+  beginRecordUI('停止');
+
+  viewer.beginCapture(w, h);
+  annotations.syncSize();
+
+  let built;
+  try {
+    built = await buildRecorder(w, h);
+  } catch (err) {
+    viewer.endCapture();
+    recording = null;
+    endRecordUI();
+    setRecStatus(err.message);
+    return;
+  }
+  const { rec, chunks, stopped, mime } = built;
+
+  try {
+    // 出力解像度に切り替えた直後は 1 フレーム目が重く、先頭の時刻がずれる。
+    // 録画を始める前に数コマ空回ししてから計測を始める。
+    for (let i = 0; i < 3; i++) {
+      viewer.render();
+      annotations.drawComposite(0);
+      await sleep(16);
+    }
+
+    rec.start();
+    const t0 = performance.now();
+    for (let f = start; f <= end; f++) {
+      if (recording.cancel) break;
+
+      state.time = Math.min(f / state.fps, playDuration());
+      applyTime();
+      updateBoneLock();
+      updateTransportUI();
+      viewer.render();
+      annotations.drawComposite(f);
+      built.stream.getVideoTracks()[0].requestFrame();
+
+      setRecStatus(`録画中 ${f - start} / ${count}`);
+      const wait = t0 + (f - start + 1) * frameMs - performance.now();
+      if (wait > 0) await sleep(wait);
+    }
+    rec.stop();
+    await stopped;
+  } finally {
+    built.stream.getVideoTracks()[0].stop();
+    viewer.endCapture();
+    annotations.syncSize();
+    endRecordUI();
+  }
+
+  const cancelled = recording.cancel;
+  recording = null;
+  saveRecording(chunks, mime, `${cancelled ? '中断して保存' : '保存しました'} ${w}x${h}`);
+}
+
+/* --- 操作をそのまま録る ------------------------------------------- */
+async function startLiveRecording() {
+  const { w, h } = outputSize();
+  hideContextMenu();
+
+  viewer.beginCapture(w, h);
+  annotations.syncSize();
+
+  let built;
+  try {
+    built = await buildRecorder(w, h);
+  } catch (err) {
+    viewer.endCapture();
+    setRecStatus(err.message);
+    return;
+  }
+
+  recording = { mode: 'live', built, startedAt: performance.now() };
+  beginRecordUI('■ 停止');
+  ui.center.classList.add('hide-cursor');   // 描き込むカーソルだけ見せる
+  built.rec.start(1000);
+  setRecStatus(`録画中 0.0 秒${built.hasAudio ? '（音声あり）' : ''}`);
+}
+
+async function stopLiveRecording() {
+  const { built } = recording;
+  built.rec.stop();
+  await built.stopped;
+  for (const t of built.stream.getVideoTracks()) t.stop();
+
+  const secs = ((performance.now() - recording.startedAt) / 1000).toFixed(1);
+  const { w, h } = outputSize();
+  recording = null;
+
+  viewer.endCapture();
+  annotations.syncSize();
+  endRecordUI();
+  saveRecording(built.chunks, built.mime, `保存しました ${w}x${h} / ${secs} 秒`);
+}
+
+/* --- ボタン ------------------------------------------------------- */
+ui.btnRecord.addEventListener('click', () => {
+  if (recording) {
+    if (recording.mode === 'live') stopLiveRecording();
+    else recording.cancel = true;      // クリップ全体はループ側で止める
+    return;
+  }
+  if (ui.recMode.value === 'live') startLiveRecording();
+  else recordWholeClip();
+});
+
+ui.recMode.addEventListener('change', () => {
+  ui.btnRecord.textContent = recordButtonLabel();
+  setRecStatus(ui.recMode.value === 'live'
+    ? '押してから止めるまでの操作をそのまま録ります'
+    : '');
+});
+
+function applyRecSize() {
+  const v = ui.recSize.value;
+  if (!v) {
+    viewer.setOutputAspect(null);
+    return;
+  }
+  const [w, h] = v.split('x').map(Number);
+  viewer.setOutputAspect(w / h);
+}
+
+ui.recSize.addEventListener('change', applyRecSize);
+
+/* リアルタイム録画に写すカーソル。実カーソルは録画に写らないので、
+   位置だけ拾っておいて注釈レイヤーに矢印を描き足す。 */
+window.addEventListener('pointermove', (e) => {
+  const r = ui.annoCanvas.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  const ny = (e.clientY - r.top) / r.height;
+  pointerState.inside = nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1;
+  pointerState.nx = nx;
+  pointerState.ny = ny;
+}, true);
+
+window.addEventListener('pointerdown', () => { pointerState.clickAt = performance.now(); }, true);
+
+/* ================================================================== *
+ * ビューポートのマウス操作
+ * ================================================================== */
+
+/**
+ * 右クリックメニューの中身。開くたびに組み立てるので、
+ * ラベルやチェックが現在の状態を反映する。
+ *
+ *   { label, action, enabled?, checked? }  項目
+ *   { separator: true }                    区切り線
+ *   { header: '…' }                        見出し
+ */
+function buildContextMenuItems() {
+  const hasClip = state.duration > 0;
+
+  // 速度はトランスポートバーの選択肢をそのまま使う（二重管理を避ける）
+  const speeds = [...ui.speedSelect.options].map((opt) => {
+    const value = parseFloat(opt.value);
+    return {
+      label: opt.textContent,
+      checked: Math.abs(state.speed - value) < 1e-6,
+      action: () => setSpeed(value),
+    };
+  });
+  const current = ui.speedSelect.selectedOptions[0];
+
+  return [
+    {
+      label: '再生',
+      checked: state.playing,
+      enabled: hasClip,
+      action: () => setPlaying(!state.playing),
+    },
+    {
+      label: '再生速度',
+      hint: current ? current.textContent : '',
+      submenu: speeds,
+    },
+    { separator: true },
+    {
+      label: '軌跡を表示',
+      checked: ui.showTrail.checked,
+      action: () => {
+        ui.showTrail.checked = !ui.showTrail.checked;
+        ui.showTrail.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+    },
+    {
+      label: 'ボーンマーカーを表示',
+      checked: ui.showBoneMarker.checked,
+      action: () => {
+        ui.showBoneMarker.checked = !ui.showBoneMarker.checked;
+        ui.showBoneMarker.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+    },
+    {
+      label: '無限平面 (Y=0)',
+      checked: ui.showOriginPlane.checked,
+      action: () => {
+        ui.showOriginPlane.checked = !ui.showOriginPlane.checked;
+        ui.showOriginPlane.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+    },
+    {
+      label: '表示パネル',
+      hint: `${floatPanels.filter((p) => !p.hidden).length} / ${floatPanels.length}`,
+      submenu: panelMenuItems(),
+    },
+    { separator: true },
+    {
+      label: 'タイムワープ',
+      checked: ui.warpEnable.checked,
+      enabled: state.duration > 0,
+      action: () => {
+        ui.warpEnable.checked = !ui.warpEnable.checked;
+        ui.warpEnable.dispatchEvent(new Event('change'));
+      },
+    },
+    {
+      label: '揺れもの（髪・衣服）',
+      checked: ui.dynEnable.checked,
+      enabled: state.actors.some((a) => a.action),
+      action: () => setDynamicsEnabled(!ui.dynEnable.checked),
+    },
+    {
+      label: 'ペイントモード',
+      checked: state.paintMode,
+      hint: state.paintMode ? (paint.active ? paint.active.name : '') : 'P',
+      action: () => setPaintMode(!state.paintMode),
+    },
+    { separator: true },
+    {
+      label: '選択ボーンにカメラを拘束',
+      checked: state.boneLock,
+      enabled: !!state.selectedBone,
+      hint: state.selectedBone ? '' : 'ボーン未選択',
+      action: () => setBoneLock(!state.boneLock),
+    },
+  ];
+}
+
+/**
+ * メニュー項目 1 つ分のボタンを作る（親メニュー / 子メニュー共通）
+ * @param {object} item
+ * @param {boolean} inSubmenu 子メニューの中の項目か
+ */
+function createMenuButton(item, inSubmenu = false) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'menu-item';
+
+  const check = document.createElement('span');
+  check.className = 'check';
+  check.textContent = item.checked ? '✔' : '';
+
+  const label = document.createElement('span');
+  label.className = 'label';
+  label.textContent = item.label;
+
+  btn.append(check, label);
+
+  if (item.hint) {
+    const hint = document.createElement('span');
+    hint.className = 'menu-hint';
+    hint.textContent = item.hint;
+    btn.appendChild(hint);
+  }
+  if (item.submenu) {
+    const arrow = document.createElement('span');
+    arrow.className = 'menu-arrow';
+    arrow.textContent = '▶';
+    btn.appendChild(arrow);
+  }
+
+  btn.disabled = typeof item.enabled === 'function' ? !item.enabled() : item.enabled === false;
+
+  if (item.submenu) {
+    btn.addEventListener('mouseenter', () => openSubmenu(btn, item.submenu));
+    btn.addEventListener('click', () => openSubmenu(btn, item.submenu));
+  } else {
+    // 子メニューの中身に「閉じる」を付けると、選ぶ前に自分が消えてしまう。
+    // 閉じるのは親メニューの他の項目に移ったときだけ。
+    if (!inSubmenu) btn.addEventListener('mouseenter', scheduleSubmenuClose);
+    btn.addEventListener('click', () => {
+      hideContextMenu();
+      item.action?.();
+    });
+  }
+  return btn;
+}
+
+/**
+ * 子メニュー。親メニューの DOM の中に入れておく
+ * （外に出すと「メニューの外を押した」と判定されて閉じてしまう）。
+ */
+let submenuEl = null;
+let submenuCloseTimer = 0;
+
+function closeSubmenu() {
+  cancelSubmenuClose();
+  if (!submenuEl) return;
+  submenuEl.remove();
+  submenuEl = null;
+}
+
+/** 斜めに動かして子メニューへ向かう途中で消えないよう、少し待ってから閉じる */
+function scheduleSubmenuClose() {
+  if (!submenuEl) return;
+  clearTimeout(submenuCloseTimer);
+  submenuCloseTimer = setTimeout(closeSubmenu, 250);
+}
+
+function cancelSubmenuClose() {
+  clearTimeout(submenuCloseTimer);
+  submenuCloseTimer = 0;
+}
+
+function openSubmenu(anchor, items) {
+  cancelSubmenuClose();
+  if (submenuEl && submenuEl.dataset.anchor === anchor.textContent) return;
+  closeSubmenu();
+
+  const sub = document.createElement('div');
+  sub.className = 'context-menu submenu';
+  sub.dataset.anchor = anchor.textContent;
+  sub.addEventListener('mouseenter', cancelSubmenuClose);
+  for (const it of items) {
+    if (it.separator) sub.appendChild(document.createElement('hr'));
+    else sub.appendChild(createMenuButton(it, true));
+  }
+  ui.contextMenu.appendChild(sub);
+
+  // 画面からはみ出すなら左側 / 上側へ寄せる
+  sub.style.left = '0px';
+  sub.style.top = '0px';
+  const parent = ui.contextMenu.getBoundingClientRect();
+  const self = sub.getBoundingClientRect();
+  const anchorRect = anchor.getBoundingClientRect();
+
+  let left = parent.right - 2;
+  if (left + self.width > window.innerWidth - 4) left = parent.left - self.width + 2;
+  let top = anchorRect.top - 4;
+  if (top + self.height > window.innerHeight - 4) top = window.innerHeight - self.height - 4;
+
+  sub.style.left = `${Math.max(4, left)}px`;
+  sub.style.top = `${Math.max(4, top)}px`;
+  submenuEl = sub;
+}
+
+function showContextMenu(x, y) {
+  const menu = ui.contextMenu;
+  menu.innerHTML = '';
+
+  for (const item of buildContextMenuItems()) {
+    if (item.separator) {
+      menu.appendChild(document.createElement('hr'));
+      continue;
+    }
+    if (item.header) {
+      const h = document.createElement('div');
+      h.className = 'menu-header';
+      h.textContent = item.header;
+      menu.appendChild(h);
+      continue;
+    }
+    menu.appendChild(createMenuButton(item));
+  }
+
+  // いったん左上に置いて実寸を測り、画面からはみ出さない位置へ寄せる
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  menu.hidden = false;
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
+}
+
+function hideContextMenu() {
+  closeSubmenu();
+  ui.contextMenu.hidden = true;
+}
+
+// メニューを閉じるためのクリックで再生まで切り替わらないよう、
+// 「今の押下はメニューを閉じるためのものだった」ことを覚えておく。
+let dismissedMenu = false;
+
+window.addEventListener('pointerdown', (e) => {
+  if (ui.contextMenu.hidden) {
+    dismissedMenu = false;
+    return;
+  }
+  const inside = e.target instanceof Node && ui.contextMenu.contains(e.target);
+  if (!inside) {
+    hideContextMenu();
+    dismissedMenu = true;
+  }
+});
+window.addEventListener('wheel', hideContextMenu, { passive: true });
+window.addEventListener('blur', hideContextMenu);
+window.addEventListener('keydown', (e) => { if (e.code === 'Escape') hideContextMenu(); });
+
+let scrubBaseTime = 0;
+
+/* --- カーソル下の点を拾う ------------------------------------------- *
+ * 左クリックのボーン選択と、右ドラッグの回転中心の両方で使う。
+ * 戻り値は { point, bone, actor, source }。source は
+ * 'mesh' | 'bone' | 'ground' のいずれか。
+ * ------------------------------------------------------------------ */
+const raycaster = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
+const _pickPoint = new THREE.Vector3();
+const _orbitPivot = new THREE.Vector3();
+let pivotHideAt = 0;   // このミリ秒を過ぎたら回転中心マーカーを消す
+const _projected = new THREE.Vector3();
+const _boneWorld = new THREE.Vector3();
+const _segA = new THREE.Vector3();
+const _segB = new THREE.Vector3();
+const _segAB = new THREE.Vector3();
+const _segAP = new THREE.Vector3();
+const _closest = new THREE.Vector3();
+
+const BONE_PICK_RADIUS_PX = 24;
+
+function pickScenePoint(clientX, clientY) {
+  const rect = ui.canvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return null;
+
+  _ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  _ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(_ndc, viewer.camera);
+
+  // 1) モデル表面との交点。GPU の深度読み戻しなら三角形数によらず一定コスト。
+  //    使えない環境（EXT_color_buffer_float 無し）だけ CPU レイキャストに落ちる。
+  if (viewer.gpuPickAvailable) {
+    const gpu = viewer.pickModelPoint(clientX, clientY);
+    if (gpu) return { point: _pickPoint.copy(gpu), bone: null, actor: null, source: 'mesh' };
+  } else {
+    const meshes = [];
+    for (const a of state.actors) {
+      if (!a.visible) continue;
+      a.root.traverse((o) => { if (o.isMesh && o.visible) meshes.push(o); });
+    }
+    if (meshes.length) {
+      const hits = raycaster.intersectObjects(meshes, false);
+      if (hits.length) return { point: _pickPoint.copy(hits[0].point), bone: null, actor: null, source: 'mesh' };
+    }
+  }
+
+  // 2) メッシュを消してスケルトンだけ見ているときは、カーソルに近いボーン
+  let bestBone = null;
+  let bestActor = null;
+  let bestPx = BONE_PICK_RADIUS_PX;
+  for (const a of state.actors) {
+    if (!a.visible) continue;
+    a.root.updateMatrixWorld(true);
+    for (const b of a.bones) {
+      _boneWorld.setFromMatrixPosition(b.matrixWorld);
+      _projected.copy(_boneWorld).project(viewer.camera);
+      if (_projected.z < -1 || _projected.z > 1) continue;
+      const dx = (_projected.x - _ndc.x) * rect.width * 0.5;
+      const dy = (_projected.y - _ndc.y) * rect.height * 0.5;
+      const px = Math.hypot(dx, dy);
+      if (px < bestPx) {
+        bestPx = px;
+        bestBone = b;
+        bestActor = a;
+        _pickPoint.copy(_boneWorld);
+      }
+    }
+  }
+  if (bestBone) return { point: _pickPoint, bone: bestBone, actor: bestActor, source: 'bone' };
+
+  return null;   // 何にも当たらなかった
+}
+
+/**
+ * 右ドラッグの回転中心を決める。
+ * カーソルの下に何も無いときは、一番上の階層のボーン（ルートボーン）を使う。
+ */
+function resolveOrbitPivot(clientX, clientY) {
+  const hit = pickScenePoint(clientX, clientY);
+  if (hit) return _orbitPivot.copy(hit.point);
+
+  const actor = activeActor() || state.actors.find((a) => a.visible);
+  if (actor && actor.rootBone) {
+    actor.root.updateMatrixWorld(true);
+    return _orbitPivot.setFromMatrixPosition(actor.rootBone.matrixWorld);
+  }
+
+  const box = currentBox();
+  if (box) return box.getCenter(_orbitPivot);
+
+  return _orbitPivot.copy(viewer.controls.target);
+}
+
+/** 点と線分の距離 */
+function distanceToSegment(p, a, b) {
+  _segAB.copy(b).sub(a);
+  const lenSq = Math.max(_segAB.lengthSq(), 1e-9);
+  const t = THREE.MathUtils.clamp(_segAP.copy(p).sub(a).dot(_segAB) / lenSq, 0, 1);
+  _closest.copy(a).addScaledVector(_segAB, t);
+  return p.distanceTo(_closest);
+}
+
+/**
+ * ワールド座標に一番近いボーンを探す。
+ * 関節の位置ではなく「親→子の線分」との距離で測るので、
+ * 前腕の途中をクリックしても前腕のボーンが選ばれる。
+ */
+function nearestBoneToPoint(p) {
+  let best = null;
+  let bestActor = null;
+  let bestDist = Infinity;
+
+  for (const a of state.actors) {
+    if (!a.visible) continue;
+    a.root.updateMatrixWorld(true);
+    const boneSet = new Set(a.bones);
+
+    for (const b of a.bones) {
+      _segB.setFromMatrixPosition(b.matrixWorld);
+
+      // 親がボーンなら「親→子」を親ボーンの実体とみなす
+      if (b.parent && boneSet.has(b.parent)) {
+        _segA.setFromMatrixPosition(b.parent.matrixWorld);
+        const d = distanceToSegment(p, _segA, _segB);
+        if (d < bestDist) { bestDist = d; best = b.parent; bestActor = a; }
+      }
+
+      const d = p.distanceTo(_segB);
+      if (d < bestDist) { bestDist = d; best = b; bestActor = a; }
+    }
+  }
+  return best ? { bone: best, actor: bestActor } : null;
+}
+
+setupViewportInput(ui.canvas, {
+  // 付箋の上なら、ビューポート操作ではなく付箋のドラッグにする
+  onPointerDownPre: (x, y) => {
+    // ペイントモードのあいだは左ドラッグが描画。スクラブも付箋掴みもしない
+    if (startPaintStroke(x, y)) return true;
+
+    const hit = annoHitAt(x, y);
+    if (!hit) return false;
+    startNoteDrag(hit, x, y);
+    return true;
+  },
+
+  // 左クリック（動かさずに離した）: ボーン選択
+  onClick: (x, y) => {
+    if (dismissedMenu) { dismissedMenu = false; return; }
+
+    const hit = pickScenePoint(x, y);
+    if (!hit) { clearBoneSelection(); return; }
+
+    if (hit.bone) {
+      selectBone(hit.bone, hit.actor);
+      return;
+    }
+    if (hit.source === 'mesh') {
+      const near = nearestBoneToPoint(hit.point);
+      if (near) selectBone(near.bone, near.actor);
+      else clearBoneSelection();
+      return;
+    }
+    clearBoneSelection();   // 床や背景をクリックしたら選択解除
+  },
+
+  // 左ドラッグ: スクラブ。ビューポートの横幅いっぱいでクリップ 1 周分。
+  onScrubStart: () => {
+    scrubBaseTime = state.time;
+    setPlaying(false);
+    ui.canvas.style.cursor = 'ew-resize';
+  },
+  onScrub: (dx, width) => {
+    if (state.duration <= 0) return;
+    // 画面の横幅いっぱいで再生範囲の端から端まで動くようにする
+    const { start, end } = playRange();
+    const span = Math.max((end - start) / state.fps, 1e-6);
+    const t = scrubBaseTime + (dx / Math.max(width, 1)) * span;
+    seekToFrame(t * state.fps);
+  },
+  onScrubEnd: () => {
+    ui.canvas.style.cursor = '';
+  },
+
+  // 右ドラッグ: カーソルの下にある点を中心にカメラを回す
+  onRightDown: (x, y) => {
+    if (!viewer.usingFreeCamera) return;
+    resolveOrbitPivot(x, y);
+    viewer.showPivot(_orbitPivot);
+    pivotHideAt = Infinity;      // ボタンを離すまで出しておく
+  },
+  onRightDrag: (dx, dy, height) => {
+    if (!viewer.usingFreeCamera) return;
+    const h = Math.max(height, 1);
+    viewer.orbitAroundPivot(
+      _orbitPivot,
+      (2 * Math.PI * dx) / h,
+      (2 * Math.PI * dy) / h,
+    );
+  },
+  onRightUp: () => {
+    // 離してからも少しだけ残して、どこを中心に回ったか見えるようにする
+    pivotHideAt = performance.now() + 800;
+  },
+
+  onContextMenu: showContextMenu,
+});
+
+/* ================================================================== *
+ * メインループ
+ * ================================================================== */
+let last = performance.now();
+let fpsAccum = 0;
+let fpsCount = 0;
+let renderFps = 0;
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+
+  fpsAccum += dt; fpsCount++;
+  if (fpsAccum >= 0.5) { renderFps = fpsCount / fpsAccum; fpsAccum = 0; fpsCount = 0; }
+
+  if (state.playing && state.duration > 0) {
+    const { start, end } = playRange();
+    const from = start / state.fps;
+    const to = Math.min(end / state.fps, playDuration());
+    const span = Math.max(to - from, 1e-6);
+    state.time += dt * state.speed;
+    if (state.time < from) state.time = from;
+    if (state.time >= to) {
+      if (state.loop) state.time = from + ((state.time - from) % span);
+      else { state.time = to; setPlaying(false); }
+    }
+    applyTime();
+    updateTransportUI();
+  }
+
+  updateBoneLock();
+
+  if (pivotHideAt && now > pivotHideAt) {
+    viewer.hidePivot();
+    pivotHideAt = 0;
+  }
+
+  updateBoneInfo();
+  updateHUD();
+  viewer.render();
+
+  updateMicLevel();
+
+  if (!recording) {
+    annotations.syncSize();
+    annotations.draw(currentFrame());
+  } else if (recording.mode === 'live') {
+    // 画面に見えているものをそのまま 1 枚に焼いて録画へ送る。
+    // 実カーソルは写らないので、同じ位置に矢印を描き足す。
+    annotations.drawComposite(currentFrame());
+    if (pointerState.inside) {
+      const age = now - pointerState.clickAt;
+      const click = pointerState.clickAt > 0 && age < CLICK_FLASH_MS
+        ? 1 - age / CLICK_FLASH_MS
+        : 0;
+      annotations.drawPointer(pointerState.nx, pointerState.ny, click);
+    }
+  }
+}
+
+function updateHUD() {
+  const a = activeActor();
+  // パネルを畳んでいても状況がわかるよう、選択ボーンと拘束状態もここに出す
+  let text = `${Math.round(renderFps)} fps`;
+  if (a) text += `　|　${a.name}${a.clipLabel ? `　|　${a.clipLabel}` : ''}`;
+  text += `　|　グリッド 1マス = ${formatLength(viewer.gridStep * cmPerUnit())}`;
+  if (state.selectedBone) text += `　|　選択: ${state.selectedBone.name}`;
+  if (state.boneLock) text += '　|　[ボーン拘束]';
+  ui.hud.textContent = text;
+}
+
+/* 初期化 */
+ui.compareGapOut.value = fmt(parseFloat(ui.compareGap.value));
+ui.backdropScaleOut.value = fmt(parseFloat(ui.backdropScale.value), 1);
+viewer.setBackdropScale(parseFloat(ui.backdropScale.value));
+viewer.setPlaneColor(ui.planeColor.value);
+viewer.setBackdropColor(ui.backdropColor.value);
+applyCellSizes();
+applyRecSize();
+applyRange();
+warp.reset(1);
+redrawWarp();
+updateWarpStatus();
+// 既定でオンにしているものを実際の表示へ反映する（軌跡はクリップ読み込み時に張られる）
+ui.showOriginPlane.dispatchEvent(new Event('change', { bubbles: true }));
+renderAnnoKeys();
+renderCameraKeys();
+applyCameraSelect();
+if (!pickRecorderMime()) {
+  ui.btnRecord.disabled = true;
+  setRecStatus('この環境では録画できません');
+} else {
+  ui.btnRecord.textContent = recordButtonLabel();
+  if (!pickRecorderMime().startsWith('video/mp4')) setRecStatus('MP4 非対応のため WebM で保存します');
+}
+ui.lightIntensityOut.value = fmt(parseFloat(ui.lightIntensity.value));
+ui.ambientIntensityOut.value = fmt(parseFloat(ui.ambientIntensity.value));
+ui.lightAzimuthOut.value = ui.lightAzimuth.value;
+viewer.key.intensity = parseFloat(ui.lightIntensity.value);
+viewer.hemi.intensity = parseFloat(ui.ambientIntensity.value);
+viewer.setBackground(ui.bgColor.value);
+renderFileList();
+renderActorList();
+renderClipSelect();
+requestAnimationFrame(tick);
+
+// デバッグ用
+window.__mc = { state, viewer, THREE, annotations, warp, sourceTime, playDuration, rebuildAllDynamics, setDynamicsEnabled, paint, setPaintMode, renderPaintLayers, handleFiles, refreshAll, pickScenePoint, nearestBoneToPoint, setBoneLock, updateBoneLock, collectCameras, renderCameraSelect, applyClipToActor };
