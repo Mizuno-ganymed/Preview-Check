@@ -183,6 +183,7 @@
     fit: recPrefs.fit === 'cover' ? 'cover' : 'contain', fps: [24, 30, 60].includes(recPrefs.fps) ? recPrefs.fps : 30,
     noAudio: recPrefs.noAudio === true, // 完成動画から音声をすべて削除
     clipMuted: recPrefs.clipMuted !== false, // 読み込んだクリップの音声を、はじめは off にしておく（♪ で on にする）
+    imgFormat: (() => { try { return localStorage.getItem('checkEditor.imgFormat') === 'jpg' ? 'jpg' : 'png'; } catch { return 'png'; } })(), // 「画像保存」の形式（環境設定の「一般」で選ぶ）
     badge: true,               // クリップ尺の倍率を表示（最初は右上）
     frameNo: true,             // クリップのフレーム番号を表示（最初は左下）
     // 重ねて表示を置く隅（'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下）。環境設定の「重ねて表示」で選び、このブラウザに覚えておく
@@ -3529,8 +3530,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210z'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-10 12:40:49'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210za'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-10 14:40:27'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6502,7 +6503,9 @@
     mp4: { description: 'MP4 動画', mime: 'video/mp4', startIn: 'videos' },
     webm: { description: 'WebM 動画', mime: 'video/webm', startIn: 'videos' },
     png: { description: 'PNG 画像', mime: 'image/png', startIn: 'pictures' },
+    jpg: { description: 'JPEG 画像', mime: 'image/jpeg', startIn: 'pictures' },
   };
+  const isImageExt = (ext) => ext === 'png' || ext === 'jpg';
   // dirKey（'rec' / 'render'）を渡すと、環境設定で選んである保存先のフォルダを先に使う
   async function chooseSaveTarget(ext, name = exportName(ext), dirKey = '') {
     if (dirKey) { const t = await defaultDirTarget(dirKey, name); if (t) return t; }
@@ -6510,8 +6513,8 @@
     if (window.showSaveFilePicker && !(desktop && desktop.fs)) {
       try {
         const handle = await window.showSaveFilePicker({
-          suggestedName: name, id: ext === 'png' ? 'checkeditor-frame' : 'clipjoiner-export', startIn: ty.startIn,
-          types: [{ description: ty.description, accept: { [ty.mime]: ['.' + ext] } }],
+          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : 'clipjoiner-export', startIn: ty.startIn,
+          types: [{ description: ty.description, accept: { [ty.mime]: ext === 'jpg' ? ['.jpg', '.jpeg'] : ['.' + ext] } }],
         });
         return { kind: 'handle', handle, name: handle.name, label: handle.name };
       } catch (e) {
@@ -6519,7 +6522,7 @@
         // 別のサイトの枠の中（公開ページ）などでは使えない：次の方法へ
       }
     }
-    if (desktop && desktop.fs) return chooseDesktopPath(name, ext === 'png');
+    if (desktop && desktop.fs) return chooseDesktopPath(name, isImageExt(ext));
     return { kind: 'download', name, label: name };
   }
   // デスクトップアプリ：保存先のパスを入れてもらう（前回のフォルダを覚えておく）
@@ -6641,10 +6644,24 @@
     return { canvas: cv, label: what === 'all' ? 'コンポジション' : what };
   }
   let lastPngSave = null; // 絵を最後に保存した先（「保存したフォルダを開く」用。このページを開いている間だけ）
-  async function savePngCanvas(canvas, name) {
-    const target = await chooseSaveTarget('png', name); // 保存ダイアログは押した直後に開く
+  // 絵を、環境設定で選んだ形式（PNG / JPG）で保存する。base：拡張子を除いたファイル名
+  //   JPG：透明を持てないので、透明な所は黒にする（このツールの背景と同じ）。画質は 92%
+  const IMG_JPG_QUALITY = 0.92;
+  const imgFormatLabel = () => (settings.imgFormat === 'jpg' ? 'JPG' : 'PNG');
+  async function saveImageCanvas(canvas, base) {
+    const jpg = settings.imgFormat === 'jpg', ext = jpg ? 'jpg' : 'png';
+    const target = await chooseSaveTarget(ext, `${base}.${ext}`); // 保存ダイアログは押した直後に開く
     if (!target) return false;
-    const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+    let src = canvas;
+    if (jpg) {
+      src = document.createElement('canvas');
+      src.width = canvas.width; src.height = canvas.height;
+      const g = src.getContext('2d');
+      g.fillStyle = '#000'; g.fillRect(0, 0, src.width, src.height);
+      g.drawImage(canvas, 0, 0);
+    }
+    const blob = await new Promise((res) => (jpg ? src.toBlob(res, 'image/jpeg', IMG_JPG_QUALITY) : src.toBlob(res, 'image/png')));
+    if (!blob) { showMessage('絵を作れませんでした（絵が大きすぎる可能性があります）'); return false; }
     try {
       const ok = await saveToTarget(target, blob);
       if (ok !== false) { lastPngSave = target; toast(`保存しました: ${target.label}`); }
@@ -6659,12 +6676,12 @@
     stop();
     const r = renderFrame($('#frameWhat').value);
     if (r.error) { showMessage(r.error); return; }
-    return savePngCanvas(r.canvas, `frame_${r.label}_${frameStamp()}.png`);
+    return saveImageCanvas(r.canvas, `frame_${r.label}_${frameStamp()}`);
   }
-  // 「記憶」で覚えた絵を、そのまま PNG で保存する（動画ビューに出ていた絵。小窓・鉛筆の書き込みも入る）
+  // 「記憶」で覚えた絵を、そのまま保存する（動画ビューに出ていた絵。小窓・鉛筆の書き込みも入る）
   async function saveMemImage() {
     if (!mem.canvas) { toast('まだ絵を記憶していません（「記憶」ボタン、または s キー）'); return false; }
-    return savePngCanvas(mem.canvas, `memory_${mem.where}_${mem.stamp}.png`);
+    return saveImageCanvas(mem.canvas, `memory_${mem.where}_${mem.stamp}`);
   }
   // 絵を最後に保存したフォルダを開く
   //   デスクトップアプリ：エクスプローラー（Finder）で、保存したファイルを選んだ状態で開く（まだ保存していなければ、前回のフォルダ）
@@ -8661,7 +8678,7 @@
   $('#openSavedBtn').addEventListener('click', openSavedFolder);
   /*
    * 画像保存のメニュー（「記憶を表示」の右隣の「画像保存」）：ボタンの上に開く
-   *   上から：保存したフォルダを開く… ／ 記憶した絵を PNG 保存 ／ 今のフレームを PNG 保存
+   *   上から：保存したフォルダを開く… ／ 記憶した絵を PNG 保存 ／ 今のフレームを PNG 保存（「PNG」の所は、環境設定で選んだ形式）
    *   しまうのは：項目を押したとき・ほかの所を押したとき・Esc・ウインドウの大きさを変えたとき
    */
   const imgSaveBtn = $('#imgSaveBtn'), imgSaveMenu = $('#imgSaveMenu');
@@ -8743,6 +8760,24 @@
     toast(settings.noAudio ? '完成動画：音声off' : '完成動画：音声on');
     refreshAll();
   });
+  // 「画像保存」の形式（PNG / JPG）。メニューの名前と説明も、選んだ形式に合わせる
+  function syncImgFormatUI() {
+    const F = imgFormatLabel();
+    $('#imgFormat').value = settings.imgFormat;
+    $('#memSaveBtn').lastElementChild.textContent = `記憶した絵を ${F} 保存`;
+    $('#saveFrameBtn').lastElementChild.textContent = `今のフレームを ${F} 保存`;
+    $('#memSaveBtn').title = `「記憶」（s キー）で覚えた絵を、${F} で保存します。まだ記憶していないときは押せません`;
+    $('#saveFrameBtn').title = `いまのフレームを、出力の解像度の ${F} で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます。形式（PNG / JPG）は、環境設定の「一般」で選びます`;
+    $('#imgSaveBtn').title = `絵を ${F} で保存します。押すとメニューが開きます（保存したフォルダを開く／記憶した絵を保存／今のフレームを保存）。形式（PNG / JPG）は、環境設定の「一般」で選びます`;
+    $('#imgFormatNote').hidden = settings.imgFormat !== 'jpg';
+  }
+  $('#imgFormat').addEventListener('change', (e) => {
+    settings.imgFormat = e.target.value === 'jpg' ? 'jpg' : 'png';
+    try { localStorage.setItem('checkEditor.imgFormat', settings.imgFormat); } catch { /* 覚えられない環境 */ }
+    syncImgFormatUI();
+    toast(`画像保存：${imgFormatLabel()} で保存します`);
+  });
+  syncImgFormatUI();
   // これから読み込むクリップの音声の、はじめの状態（いま並んでいるクリップは変えない）
   $('#clipMutedPref').addEventListener('change', (e) => {
     settings.clipMuted = e.target.checked;

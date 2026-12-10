@@ -373,7 +373,7 @@
         <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
         <button class="btn block primary" id="layoutCamBtn" title="いまのフレーム（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
         <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
-        <p class="note" id="openSavedNote">いまのフレーム・記憶した絵の PNG 保存と、「保存したフォルダを開く」は、再生ボタンの並びの「画像保存」に移りました。上の「保存する絵」は、そこの「今のフレームを PNG 保存」と、レイアウトカメラで使います。</p>
+        <p class="note" id="openSavedNote">いまのフレーム・記憶した絵の保存（PNG / JPG。形式は、環境設定の「一般」で選びます）と、「保存したフォルダを開く」は、再生ボタンの並びの「画像保存」に移りました。上の「保存する絵」は、そこの「今のフレームを保存」と、レイアウトカメラで使います。</p>
         <p class="note">「画像保存」で保存したフレームを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
       </div>
 
@@ -543,6 +543,18 @@
       </select>
     </div>
     <p class="note">スマホ用は、再生・フレーム送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・スライド・マスクなどは隠します（録画・レンダリングは、画面の上のボタンから。「詳細設定を開く」から、構図ガイドなどが使えます）。</p>
+  </section>
+  <section class="prefs-sec">
+    <h4>画像保存</h4>
+    <div class="row">
+      <span class="lbl">保存する形式</span>
+      <select id="imgFormat" aria-label="画像保存の形式">
+        <option value="png">PNG（劣化なし・透明も残る）</option>
+        <option value="jpg">JPG（ファイルが小さい）</option>
+      </select>
+    </div>
+    <p class="note">再生ボタンの並びの「画像保存」（今のフレーム・記憶した絵）で保存するときの形式です。このブラウザに覚えておきます。</p>
+    <p class="note" id="imgFormatNote" hidden>JPG は、画質 92% で保存します。透明は持てないので、透明な所（色抜きしたクリップ、タイムラインごとの保存）は黒になります。透明を残したいときや、ほかのツールで描き直す元の絵には、PNG をおすすめします。</p>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
