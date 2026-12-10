@@ -391,7 +391,14 @@
             </div>
           </div>
           <canvas id="curve-canvas" class="curve-canvas"
-                  title="ホイール：拡大縮小（Shift 横だけ / Ctrl 縦だけ）　中ボタンドラッグ・Alt+左ドラッグ：移動　Alt+右ドラッグ：拡大縮小　上の目盛りをドラッグ：フレーム移動　A / F：全体を収める"></canvas>
+                  title="キーをクリック：選択（Shift で追加）　左ドラッグ：囲んで選択　選んだキーをドラッグ：値を上下に動かす　Delete：キーを削除　Ctrl+Z：元に戻す　ホイール：拡大縮小（Shift 横だけ / Ctrl 縦だけ）　中ボタンドラッグ・Alt+左ドラッグ：移動　Alt+右ドラッグ：拡大縮小　上の目盛りをドラッグ：フレーム移動　A：全体を収める　F：選択を収める"></canvas>
+        </div>
+        <div class="row curve-tools">
+          <label class="grow" title="キーを動かすとき、前後のキーも一緒になだらかに動かす幅（フレーム）。0 なら選んだキーだけ動く">なじませ幅
+            <input type="number" id="curve-falloff" min="0" max="999" step="1" value="0"> f</label>
+          <button id="curve-delete" class="btn" title="選んだキーを消す（カーブの上で Delete）" disabled>キーを削除</button>
+          <button id="curve-undo" class="btn" title="カーブの編集を 1 つ取り消す（カーブの上で Ctrl+Z）" disabled>元に戻す</button>
+          <button id="curve-reset" class="btn" title="この対象のカーブを、読み込んだときの状態に戻す" disabled>最初の状態に戻す</button>
         </div>
         <div id="curve-status" class="hint">ボーンかカメラを選ぶとカーブが出ます</div>
       </div>

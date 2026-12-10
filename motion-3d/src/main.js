@@ -9,7 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
-import { CurveView, extractChannels } from './curves.js';
+import { CurveView, CurveSet } from './curves.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
 /* ================================================================== *
@@ -103,6 +103,10 @@ const ui = {
   curveShowRot: $('curve-show-rot'),
   curveCanvas: $('curve-canvas'),
   curveStatus: $('curve-status'),
+  curveFalloff: $('curve-falloff'),
+  curveDelete: $('curve-delete'),
+  curveUndo: $('curve-undo'),
+  curveReset: $('curve-reset'),
   warpPanel: $('panel-warp'),
   warpEnable: $('warp-enable'),
   warpCanvas: $('warp-canvas'),
@@ -1604,15 +1608,20 @@ window.addEventListener('keydown', (e) => {
     case 'Home': e.preventDefault(); setPlaying(false); seekToFrame(0); break;
     case 'End': e.preventDefault(); setPlaying(false); seekToFrame(totalFrames()); break;
     // カーブエディタの上にマウスがあるときは、カーブの表示を合わせる（Maya と同じ）
-    case 'KeyF': if (curveHovered()) curveView.fit(); else fitSelection(); break;
+    case 'KeyF': if (curveHovered()) curveView.fit(true); else fitSelection(); break;
     case 'KeyA': if (curveHovered()) curveView.fit(); else fitAll(); break;
     case 'KeyP': setPaintMode(!state.paintMode); break;
     case 'KeyZ':
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
+        if (curveHovered()) { curveView.undo(); break; }
         paint.undo();
         renderPaintLayers();
       }
+      break;
+    case 'Delete':
+    case 'Backspace':
+      if (curveHovered()) { e.preventDefault(); curveView.deleteSelected(); }
       break;
     case 'KeyS': ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
     case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
@@ -1627,8 +1636,45 @@ window.addEventListener('keydown', (e) => {
  * 横軸は元のモーションのフレーム。タイムワープを掛けていても、カーブの形は変わらず、
  * 今のフレームの線だけがワープに合わせて動く。
  * ================================================================== */
-const curveView = new CurveView(ui.curveCanvas, { onScrub: scrubToSourceFrame });
+const curveView = new CurveView(ui.curveCanvas, {
+  onScrub: scrubToSourceFrame,
+  onEdit: () => applyTime(true),              // クリップの値は書き換え済み。今のフレームを当て直す
+  onEditEnd: () => {
+    rebuildTrail();
+    if (ui.dynEnable.checked) rebuildAllDynamics();   // 揺れものは、直した動きで揺れ直す
+    updateCurveStatus();
+  },
+  onSelect: () => updateCurveStatus(),
+});
 let curveKey = null;         // いま表示しているもの（対象・クリップ・FPS）の目印
+/* 編集できるカーブの束。クリップとノードの組ごとに 1 つ作って使い回す
+ * （間引いたキーや取り消しの履歴は、対象を切り替えても残る）。 */
+const curveSets = new Map();
+
+function curveSetFor(node, clip) {
+  if (!node || !clip) return new CurveSet(null, null);
+  const key = `${clip.uuid}|${node.uuid}`;
+  let set = curveSets.get(key);
+  if (!set) {
+    set = new CurveSet(node, clip);
+    curveSets.set(key, set);
+  }
+  return set;
+}
+
+function updateCurveStatus() {
+  const set = curveView.set;
+  const has = !!set && set.channels.length > 0;
+  ui.curveDelete.disabled = !has || !curveView.selectedCount;
+  ui.curveUndo.disabled = !has || !set.undoStack.length;
+  ui.curveReset.disabled = !has || !set.edited;
+  if (!has) return;
+  const n = Math.max(...set.channels.map((c) => c.times.length));
+  let text = `${set.node.name}　キー ${n} 個 @${state.fps}fps`;
+  if (curveView.selectedCount) text += `　|　選択 ${curveView.selectedCount} 個`;
+  if (set.edited) text += '　|　編集あり（保存はまだできません）';
+  ui.curveStatus.textContent = text;
+}
 let curveTargetSig = '';     // 「対象」の選択肢の目印
 
 function curveHovered() {
@@ -1717,8 +1763,9 @@ function refreshCurves() {
   const key = `${target.node?.uuid}|${clip?.uuid}|${state.fps}`;
   if (key !== curveKey) {
     curveKey = key;
-    const channels = extractChannels(target.node, clip);
-    curveView.setChannels(channels, state.fps);
+    const set = curveSetFor(target.node, clip);
+    const channels = set.channels;
+    curveView.setCurveSet(set, state.fps);
     renderCurveChannels();
     curveView.fit();
     if (!target.node) {
@@ -1729,12 +1776,8 @@ function refreshCurves() {
     } else if (!channels.length) {
       curveView.emptyText = clip ? 'この対象にはキーがありません' : 'クリップが適用されていません';
       ui.curveStatus.textContent = `${target.node.name}：${curveView.emptyText}`;
-    } else {
-      const n = Math.max(...channels.map((c) => c.times.length));
-      const end = Math.max(...channels.map((c) => c.times[c.times.length - 1]));
-      ui.curveStatus.textContent =
-        `${target.node.name}　キー ${n} 個 / ${Math.round(end * state.fps)} フレームまで @${state.fps}fps（表示のみ）`;
     }
+    updateCurveStatus();
   }
   curveView.setFrame(sourceTime(state.time) * state.fps);
 }
@@ -1760,6 +1803,13 @@ function scrubToSourceFrame(frame) {
 
 ui.curveTarget.addEventListener('change', () => { curveKey = null; });
 ui.curveFit.addEventListener('click', () => curveView.fit());
+ui.curveFalloff.addEventListener('input', () => {
+  curveView.falloff = Math.max(0, parseFloat(ui.curveFalloff.value) || 0);
+});
+ui.curveFalloff.addEventListener('keydown', (e) => e.stopPropagation());   // ショートカットを走らせない
+ui.curveDelete.addEventListener('click', () => curveView.deleteSelected());
+ui.curveUndo.addEventListener('click', () => curveView.undo());
+ui.curveReset.addEventListener('click', () => curveView.reset());
 ui.curveShowAll.addEventListener('click', () => showCurveGroup(null));
 ui.curveShowPos.addEventListener('click', () => showCurveGroup('pos'));
 ui.curveShowRot.addEventListener('click', () => showCurveGroup('rot'));

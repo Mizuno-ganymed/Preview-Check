@@ -9,6 +9,11 @@
  * 残らない）。ここでは各キーをノードの回転順のオイラー角に直し、前のキーから 180 度以上
  * 飛ばないようにつないで表示する。FBX の「回転の前置き」（Maya のジョイントの方向など）が
  * 回転に含まれるので、Maya のチャンネルボックスの数値とは一致しないことがある。
+ *
+ * 編集について：ここで直すのは、クリップに入っているキーそのもの（Maya から書き出した
+ * ベイク済みのキー）。チャンネルごとのキーを CurveSet として持ち、変えたら元のトラックの
+ * 時刻（ベイクの刻み）で値を取り直して、クリップへ書き戻す。キーを間引いたところは、
+ * 残ったキーを通るなめらかなカーブ（前後のキーから傾きを決めるスプライン）でつなぐ。
  */
 import * as THREE from 'three';
 
@@ -71,31 +76,172 @@ export function quaternionsToEuler(values, order = 'XYZ') {
 }
 
 /**
- * ノードの動きを、クリップからチャンネルごとのカーブとして取り出す。
- * キーの無いチャンネルは入らない。
- * @returns {{id:string,label:string,group:string,color:string,times:Float32Array,values:Float32Array}[]}
+ * チャンネルの、時刻 t（秒）の値。キーの間は、前後のキーから傾きを決める 3 次のカーブ。
+ * キーのある時刻では、そのキーの値がそのまま返る。端より外は端の値。
  */
-export function extractChannels(node, clip) {
-  if (!node || !clip) return [];
-  const found = new Map();
-  for (const track of clip.tracks) {
-    const { node: name, prop } = splitTrackName(track.name);
-    if (name !== node.name && name !== node.uuid) continue;
-    if (prop === 'position') {
-      const n = track.times.length;
-      for (let k = 0; k < 3; k++) {
-        const values = new Float32Array(n);
-        for (let i = 0; i < n; i++) values[i] = track.values[i * 3 + k];
-        found.set(['tx', 'ty', 'tz'][k], { times: track.times, values });
+export function evalChannel(c, t) {
+  const T = c.times;
+  const V = c.values;
+  const n = T.length;
+  if (!n) return 0;
+  if (t <= T[0]) return V[0];
+  if (t >= T[n - 1]) return V[n - 1];
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (T[mid] <= t) lo = mid; else hi = mid;
+  }
+  if (t === T[lo]) return V[lo];
+  const slope = (k) => {
+    const a = Math.max(k - 1, 0);
+    const b = Math.min(k + 1, n - 1);
+    return (V[b] - V[a]) / Math.max(T[b] - T[a], 1e-9);
+  };
+  const h = T[hi] - T[lo];
+  const u = (t - T[lo]) / h;
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * V[lo] + (u3 - 2 * u2 + u) * h * slope(lo)
+    + (-2 * u3 + 3 * u2) * V[hi] + (u3 - u2) * h * slope(hi);
+}
+
+/** t にいちばん近いキーの番号（キーが無ければ -1） */
+function nearestKey(c, t) {
+  const T = c.times;
+  const n = T.length;
+  if (!n) return -1;
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (T[mid] <= t) lo = mid; else hi = mid;
+  }
+  return Math.abs(T[hi] - t) < Math.abs(T[lo] - t) ? hi : lo;
+}
+
+const GROUP_IDS = { pos: ['tx', 'ty', 'tz'], rot: ['rx', 'ry', 'rz'], lens: ['fl'] };
+
+/**
+ * ノード 1 つ分の、編集できるカーブの束。
+ *   channels … 表示・編集するカーブ（キーの無いチャンネルは入らない）
+ *   tracks   … 書き戻す先（クリップのトラック）。時刻の刻みは変えず、値だけ書き換える
+ */
+export class CurveSet {
+  constructor(node, clip) {
+    this.node = node;
+    this.clip = clip;
+    this.tracks = {};
+    this.undoStack = [];
+    this.touched = new Set();      // 読み込んだ状態から書き換えてあるグループ（pos / rot / lens）
+    this.everTouched = new Set();  // 一度でも書き換えたグループ（取り消しで書き戻す範囲）
+    const found = new Map();
+    if (node && clip) {
+      for (const track of clip.tracks) {
+        const { node: name, prop } = splitTrackName(track.name);
+        if (name !== node.name && name !== node.uuid) continue;
+        if (prop === 'position' && !this.tracks.pos) {
+          this.tracks.pos = track;
+          const n = track.times.length;
+          for (let k = 0; k < 3; k++) {
+            const values = new Float32Array(n);
+            for (let i = 0; i < n; i++) values[i] = track.values[i * 3 + k];
+            found.set(GROUP_IDS.pos[k], { times: Float32Array.from(track.times), values });
+          }
+        } else if (prop === 'quaternion' && !this.tracks.rot) {
+          this.tracks.rot = track;
+          const eul = quaternionsToEuler(track.values, node.rotation.order);
+          for (let k = 0; k < 3; k++) {
+            found.set(GROUP_IDS.rot[k], { times: Float32Array.from(track.times), values: eul[k] });
+          }
+        } else if (prop === FOCAL_PROP && !this.tracks.lens) {
+          this.tracks.lens = track;
+          found.set('fl', { times: Float32Array.from(track.times), values: Float32Array.from(track.values) });
+        }
       }
-    } else if (prop === 'quaternion') {
-      const eul = quaternionsToEuler(track.values, node.rotation.order);
-      for (let k = 0; k < 3; k++) found.set(['rx', 'ry', 'rz'][k], { times: track.times, values: eul[k] });
-    } else if (prop === FOCAL_PROP) {
-      found.set('fl', { times: track.times, values: track.values });
+    }
+    this.channels = CHANNELS.filter((c) => found.has(c.id)).map((c) => ({ ...c, ...found.get(c.id) }));
+    this.original = this.snapshot();
+    // トラックの元の値。「最初の状態に戻す」で、1 ビットも違わない値に戻すために取っておく
+    this.originalTrackValues = {};
+    for (const g of Object.keys(this.tracks)) this.originalTrackValues[g] = Float32Array.from(this.tracks[g].values);
+  }
+
+  get edited() {
+    return this.touched.size > 0;
+  }
+
+  channel(id) {
+    return this.channels.find((c) => c.id === id);
+  }
+
+  snapshot() {
+    return this.channels.map((c) => ({ id: c.id, times: Float32Array.from(c.times), values: Float32Array.from(c.values) }));
+  }
+
+  _restore(snap) {
+    for (const s of snap) {
+      const c = this.channel(s.id);
+      c.times = Float32Array.from(s.times);
+      c.values = Float32Array.from(s.values);
     }
   }
-  return CHANNELS.filter((c) => found.has(c.id)).map((c) => ({ ...c, ...found.get(c.id) }));
+
+  /** 変更の直前に呼ぶ（取り消し用に今の状態を積む） */
+  pushUndo(snap = this.snapshot()) {
+    this.undoStack.push(snap);
+    if (this.undoStack.length > 100) this.undoStack.shift();
+  }
+
+  undo() {
+    const snap = this.undoStack.pop();
+    if (!snap) return false;
+    this._restore(snap);
+    this.apply([...this.everTouched]);
+    return true;
+  }
+
+  /** 読み込んだときの状態に戻す */
+  reset() {
+    if (!this.edited) return false;
+    this.pushUndo();
+    this._restore(this.original);
+    for (const g of this.touched) this.tracks[g].values.set(this.originalTrackValues[g]);
+    this.touched.clear();
+    return true;
+  }
+
+  /**
+   * カーブをクリップへ書き戻す。トラックの時刻（ベイクの刻み）ごとにカーブの値を取り直す。
+   * 再生側（AnimationMixer）は同じ配列を見ているので、書き換えるだけで動きに反映される。
+   * @param {string[]} groups 書き戻すグループ（pos / rot / lens）
+   */
+  apply(groups) {
+    const e = new THREE.Euler();
+    const q = new THREE.Quaternion();
+    for (const g of groups) {
+      const track = this.tracks[g];
+      if (!track) continue;
+      this.touched.add(g);
+      this.everTouched.add(g);
+      const ch = GROUP_IDS[g].map((id) => this.channel(id));
+      const T = track.times;
+      const out = track.values;
+      for (let i = 0; i < T.length; i++) {
+        if (g === 'rot') {
+          e.set(
+            evalChannel(ch[0], T[i]) / RAD2DEG,
+            evalChannel(ch[1], T[i]) / RAD2DEG,
+            evalChannel(ch[2], T[i]) / RAD2DEG,
+            this.node.rotation.order,
+          );
+          q.setFromEuler(e).toArray(out, i * 4);
+        } else {
+          for (let k = 0; k < ch.length; k++) out[i * ch.length + k] = evalChannel(ch[k], T[i]);
+        }
+      }
+    }
+  }
 }
 
 /** 目盛りの刻み（1, 2, 5 × 10^n）。px あたりの量 perPx と、目盛りの最小間隔 minPx から決める */
@@ -116,12 +262,21 @@ const AXIS_W = 46;      // 左の値の目盛りの幅（CSS px）
  *   中ボタンドラッグ / Alt + 左ドラッグ … 移動
  *   Alt + 右ドラッグ … 拡大縮小（横に動かすと横、縦に動かすと縦）
  *   上の目盛りを左ドラッグ … フレームを動かす
+ *   キーを左クリック … 選ぶ（Shift で足す・外す）　何も無いところを左ドラッグ … 囲んで選ぶ
+ *   選んだキーを左ドラッグ … 値を上下に動かす（時刻は動かさない）
  */
 export class CurveView {
-  constructor(canvas, { onScrub } = {}) {
+  constructor(canvas, { onScrub, onEdit, onEditEnd, onSelect } = {}) {
     this.canvas = canvas;
     this.onScrub = onScrub || (() => {});
+    this.onEdit = onEdit || (() => {});         // ドラッグ中、値が変わるたび
+    this.onEditEnd = onEditEnd || (() => {});   // 変更がひと区切りついたとき
+    this.onSelect = onSelect || (() => {});
+    this.set = null;               // 表示している CurveSet
     this.channels = [];
+    this.selection = new Map();    // チャンネル id -> 選んでいるキーの番号の Set
+    this.falloff = 0;              // なじませ幅（フレーム）。動かすキーの前後を一緒に引っぱる
+    this.editable = true;
     this.hidden = new Set();       // 表示を切ったチャンネルの id
     this.fps = 30;
     this.frame = 0;                // 今のフレーム（元のモーションの）
@@ -142,10 +297,80 @@ export class CurveView {
   }
 
   /** 表示するカーブを入れ替える */
-  setChannels(channels, fps) {
-    this.channels = channels;
+  setCurveSet(set, fps) {
+    this.set = set;
+    this.channels = set ? set.channels : [];
     this.fps = fps;
+    this.selection.clear();
+    this.onSelect();
     this.requestDraw();
+  }
+
+  get selectedCount() {
+    let n = 0;
+    for (const s of this.selection.values()) n += s.size;
+    return n;
+  }
+
+  _isSelected(id, i) {
+    return !!this.selection.get(id)?.has(i);
+  }
+
+  _select(id, i, on = true) {
+    let s = this.selection.get(id);
+    if (!s) { s = new Set(); this.selection.set(id, s); }
+    if (on) s.add(i); else s.delete(i);
+    if (!s.size) this.selection.delete(id);
+  }
+
+  clearSelection() {
+    this.selection.clear();
+    this.onSelect();
+    this.requestDraw();
+  }
+
+  /** 選んだキーを消す。チャンネルごとに、最低 1 つはキーを残す */
+  deleteSelected() {
+    if (!this.set || !this.selectedCount || !this.editable) return false;
+    this.set.pushUndo();
+    const groups = new Set();
+    for (const [id, sel] of this.selection) {
+      const c = this.set.channel(id);
+      if (!c) continue;
+      const keep = [];
+      for (let i = 0; i < c.times.length; i++) if (!sel.has(i)) keep.push(i);
+      if (!keep.length) keep.push(0);
+      c.times = Float32Array.from(keep, (i) => c.times[i]);
+      c.values = Float32Array.from(keep, (i) => c.values[i]);
+      groups.add(c.group);
+    }
+    this.selection.clear();
+    this.set.apply([...groups]);
+    this.onSelect();
+    this.onEdit();
+    this.onEditEnd();
+    this.requestDraw();
+    return true;
+  }
+
+  undo() {
+    if (!this.set || !this.set.undo()) return false;
+    this.selection.clear();
+    this.onSelect();
+    this.onEdit();
+    this.onEditEnd();
+    this.requestDraw();
+    return true;
+  }
+
+  reset() {
+    if (!this.set || !this.set.reset()) return false;
+    this.selection.clear();
+    this.onSelect();
+    this.onEdit();
+    this.onEditEnd();
+    this.requestDraw();
+    return true;
   }
 
   setFrame(frame) {
@@ -158,16 +383,23 @@ export class CurveView {
     return this.channels.filter((c) => !this.hidden.has(c.id));
   }
 
-  /** 見えているカーブ全体が収まるように表示範囲を合わせる */
-  fit() {
+  /**
+   * 見えているカーブ全体が収まるように表示範囲を合わせる。
+   * selectedOnly のときは、選んでいるキー（2 つ以上）が収まるようにする。
+   */
+  fit(selectedOnly = false) {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const useSel = selectedOnly && this.selectedCount > 1;
     for (const c of this.shown) {
       const n = c.times.length;
-      if (!n) continue;
-      x0 = Math.min(x0, c.times[0] * this.fps);
-      x1 = Math.max(x1, c.times[n - 1] * this.fps);
+      const sel = this.selection.get(c.id);
+      if (!n || (useSel && !sel)) continue;
       for (let i = 0; i < n; i++) {
+        if (useSel && !sel.has(i)) continue;
+        const f = c.times[i] * this.fps;
         const v = c.values[i];
+        if (f < x0) x0 = f;
+        if (f > x1) x1 = f;
         if (v < y0) y0 = v;
         if (v > y1) y1 = v;
       }
@@ -241,16 +473,82 @@ export class CurveView {
   }
 
   _onDown(e) {
+    // 数値欄に入力したあとでも、カーブの上のキー操作（Delete / Ctrl+Z / A / F）が効くようにする
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     const [x, y] = this._local(e);
     let mode = null;
     if (e.button === 1 || (e.button === 0 && e.altKey)) mode = 'pan';
     else if (e.button === 2 && e.altKey) mode = 'zoom';
     else if (e.button === 0 && y < RULER_H) mode = 'scrub';
+    else if (e.button === 0 && x >= AXIS_W) mode = this._pickAt(x, y, e.shiftKey);
     if (!mode) return;
     e.preventDefault();
-    this._drag = { mode, x, y, x0: x, y0: y };
+    this._drag = { mode, x, y, x0: x, y0: y, add: e.shiftKey };
     this.canvas.setPointerCapture(e.pointerId);
     if (mode === 'scrub') this.onScrub(this._fromPx(x, y)[0]);
+    if (mode === 'move') this._beginMove();
+  }
+
+  /** (x, y) の近くのキー。見えているチャンネルから、いちばん近いものを返す */
+  _hitKey(x, y, radius = 7) {
+    const frame = this._fromPx(x, y)[0];
+    let best = null;
+    let bestD = radius;
+    for (const c of this.shown) {
+      const i = nearestKey(c, frame / this.fps);
+      if (i < 0) continue;
+      // 密なキーでも隣を取りこぼさないよう、前後 1 つも見る
+      for (let k = Math.max(i - 1, 0); k <= Math.min(i + 1, c.times.length - 1); k++) {
+        const [px, py] = this._toPx(c.times[k] * this.fps, c.values[k]);
+        const d = Math.hypot(px - x, py - y);
+        if (d < bestD) { bestD = d; best = { id: c.id, i: k }; }
+      }
+    }
+    return best;
+  }
+
+  /** 左ボタンを押したときの選択の更新。続くドラッグの種類（move / box）を返す */
+  _pickAt(x, y, shift) {
+    const hit = this._hitKey(x, y);
+    if (!hit) return 'box';
+    if (shift) {
+      this._select(hit.id, hit.i, !this._isSelected(hit.id, hit.i));
+    } else if (!this._isSelected(hit.id, hit.i)) {
+      this.selection.clear();
+      this._select(hit.id, hit.i);
+    }
+    this.onSelect();
+    this.requestDraw();
+    return this.editable && this._isSelected(hit.id, hit.i) ? 'move' : null;
+  }
+
+  /** キーを動かし始める。元の値と、キーごとの「どれだけ一緒に動くか」を控える */
+  _beginMove() {
+    const d = this._drag;
+    d.snap = this.set.snapshot();
+    d.moved = false;
+    d.items = [];
+    const N = this.falloff / this.fps;       // なじませ幅（秒）
+    for (const [id, sel] of this.selection) {
+      const c = this.set.channel(id);
+      if (!c) continue;
+      const n = c.times.length;
+      const w = new Float32Array(n);
+      const picked = [...sel].sort((a, b) => a - b);
+      for (const i of picked) w[i] = 1;
+      if (N > 0) {
+        // 選んだキーからの近さで重みを付ける（なだらかな山形）
+        let p = 0;
+        for (let i = 0; i < n; i++) {
+          if (w[i] === 1) continue;
+          while (p < picked.length - 1 && c.times[picked[p + 1]] <= c.times[i]) p++;
+          let dist = Math.abs(c.times[i] - c.times[picked[p]]);
+          if (p + 1 < picked.length) dist = Math.min(dist, Math.abs(c.times[picked[p + 1]] - c.times[i]));
+          if (dist < N) w[i] = 0.5 * (1 + Math.cos((Math.PI * dist) / N));
+        }
+      }
+      d.items.push({ c, w, orig: Float32Array.from(c.values) });
+    }
   }
 
   _onMove(e) {
@@ -273,13 +571,47 @@ export class CurveView {
       this._zoom(d.x0, d.y0, Math.exp(-dx * 0.01), Math.exp(dy * 0.01));
     } else if (d.mode === 'scrub') {
       this.onScrub(this._fromPx(x, y)[0]);
+    } else if (d.mode === 'move') {
+      if (!d.moved && Math.hypot(x - d.x0, y - d.y0) < 3) return;    // 3px までは「クリック」
+      d.moved = true;
+      const dv = ((d.y0 - y) / p.h) * (v.y1 - v.y0);
+      const groups = new Set();
+      for (const it of d.items) {
+        for (let i = 0; i < it.w.length; i++) if (it.w[i]) it.c.values[i] = it.orig[i] + dv * it.w[i];
+        groups.add(it.c.group);
+      }
+      this.set.apply([...groups]);
+      this.onEdit();
+      this.requestDraw();
+    } else if (d.mode === 'box') {
+      this.requestDraw();
     }
   }
 
   _onUp(e) {
-    if (!this._drag) return;
+    const d = this._drag;
+    if (!d) return;
     this._drag = null;
     try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* 既に外れている */ }
+    if (d.mode === 'move' && d.moved) {
+      this.set.pushUndo(d.snap);
+      this.onEditEnd();
+    } else if (d.mode === 'box') {
+      // 囲んだ中のキーを選ぶ（Shift で足す）。動かさずに離したら、選択を外すだけ
+      if (!d.add) this.selection.clear();
+      const [fa, va] = this._fromPx(Math.min(d.x0, d.x), Math.max(d.y0, d.y));
+      const [fb, vb] = this._fromPx(Math.max(d.x0, d.x), Math.min(d.y0, d.y));
+      if (Math.hypot(d.x - d.x0, d.y - d.y0) >= 3) {
+        for (const c of this.shown) {
+          for (let i = 0; i < c.times.length; i++) {
+            const f = c.times[i] * this.fps;
+            if (f >= fa && f <= fb && c.values[i] >= va && c.values[i] <= vb) this._select(c.id, i);
+          }
+        }
+      }
+      this.onSelect();
+      this.requestDraw();
+    }
   }
 
   /* ---------------- 描画 ---------------- */
@@ -354,15 +686,25 @@ export class CurveView {
       let [x, y] = this._toPx(c.times[0] * this.fps, c.values[0]);
       ctx.moveTo(Math.min(x, p.left), y);
       ctx.lineTo(x, y);
+      const gap = n > 1 ? ((c.times[n - 1] - c.times[0]) * this.fps / (n - 1)) * pxPerFrame : Infinity;
       for (let i = 1; i < n; i++) {
+        const xa = x;
         [x, y] = this._toPx(c.times[i] * this.fps, c.values[i]);
+        // キーの間が空いているところ（間引いたあとなど）は、カーブをなぞって描く
+        if (x - xa > 6 && x > p.left && xa < w) {
+          const from = Math.max(xa, p.left);
+          const to = Math.min(x, w);
+          for (let sx = from + 3; sx < to; sx += 3) {
+            const t = (v.x0 + ((sx - p.left) / p.w) * (v.x1 - v.x0)) / this.fps;
+            ctx.lineTo(sx, this._toPx(0, evalChannel(c, t))[1]);
+          }
+        }
         ctx.lineTo(x, y);
       }
       ctx.lineTo(Math.max(x, w), y);
       ctx.stroke();
 
       // キーの点。詰まって見えないほど密なとき（ベイク済みで縮小表示）は省く
-      const gap = n > 1 ? ((c.times[n - 1] - c.times[0]) * this.fps / (n - 1)) * pxPerFrame : Infinity;
       if (gap >= 7) {
         ctx.fillStyle = c.color;
         for (let i = 0; i < n; i++) {
@@ -372,6 +714,34 @@ export class CurveView {
           ctx.fillRect(x - 2, y - 2, 4, 4);
         }
       }
+    }
+
+    // --- 選んでいるキー（密でも必ず出す） ---
+    for (const c of this.shown) {
+      const sel = this.selection.get(c.id);
+      if (!sel) continue;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 1;
+      for (const i of sel) {
+        const f = c.times[i] * this.fps;
+        if (f < v.x0 || f > v.x1) continue;
+        const [x, y] = this._toPx(f, c.values[i]);
+        ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+        ctx.strokeRect(x - 3, y - 3, 6, 6);
+      }
+    }
+
+    // --- 囲み選択の枠 ---
+    if (this._drag?.mode === 'box') {
+      const d = this._drag;
+      ctx.strokeStyle = cText;
+      ctx.fillStyle = 'rgba(255,255,255,.08)';
+      ctx.lineWidth = 1;
+      const bx = Math.min(d.x0, d.x) + 0.5;
+      const by = Math.min(d.y0, d.y) + 0.5;
+      ctx.fillRect(bx, by, Math.abs(d.x - d.x0), Math.abs(d.y - d.y0));
+      ctx.strokeRect(bx, by, Math.abs(d.x - d.x0), Math.abs(d.y - d.y0));
     }
 
     // --- 今のフレーム ---
