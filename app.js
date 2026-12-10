@@ -3323,8 +3323,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-09 20:21:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210y'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-10 12:10:49'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5331,7 +5331,43 @@
       }
       renderLaneClips(tr, lane, curTf);
     }
+    syncTlActs();
   }
+  /*
+   * タイムラインのクリップの操作ボタン（.pc-acts）：クリップを右クリックすると出る（1210y から。それまでは、マウスを乗せると出た）
+   *   出ている間は、ボタンを続けて押せる（タイムラインを描き直しても、同じクリップに出し直す：syncTlActs）
+   *   しまうのは：マウスがそのクリップ（とボタン）から離れたとき・ほかの所を押したとき・Esc
+   *   スマホ用の画面では出さない（これまでどおり。指の長押しは、クリップの移動）
+   */
+  let tlActsId = null;
+  function syncTlActs() {
+    if (tlActsId == null) return;
+    const block = [...progTrack.querySelectorAll('.pclip')].find((b) => b._clip && b._clip.id === tlActsId);
+    if (!block) { tlActsId = null; return; }
+    block.classList.add('acts-open');
+    placeTlActs(block, block.querySelector('.pc-acts'));
+  }
+  function closeTlActs() {
+    if (tlActsId == null) return;
+    tlActsId = null;
+    for (const b of progTrack.querySelectorAll('.pclip.acts-open')) b.classList.remove('acts-open');
+  }
+  function openTlActs(c) {
+    closeTlActs();
+    if (!c || blockedWhileRec()) return;
+    tlActsId = c.id;
+    syncTlActs();
+  }
+  document.addEventListener('pointerdown', (e) => { if (tlActsId != null && !(e.target.closest && e.target.closest('.pclip.acts-open .pc-acts'))) closeTlActs(); }, true);
+  // マウスが離れたかどうかは、場所で調べる（ドラッグ中はタイムラインがポインターをつかんでいて、再生位置の線も上に重なるので、e.target では分からない）
+  document.addEventListener('pointermove', (e) => {
+    if (tlActsId == null || e.pointerType !== 'mouse') return;
+    const block = progTrack.querySelector('.pclip.acts-open');
+    if (!block) return;
+    const inside = (r) => e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4;
+    if (!inside(block.getBoundingClientRect()) && !inside(block.querySelector('.pc-acts').getBoundingClientRect())) closeTlActs();
+  });
+  window.addEventListener('blur', closeTlActs);
   function renderLaneClips(tr, lane, curTf) {
     const list = tr.clips;
     // クリップごとのブロック
@@ -5347,12 +5383,12 @@
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）` },
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`));
       head.addEventListener('pointerdown', (e) => { if (document.body.classList.contains('mobile')) return; useTrack(tr); startClipReorder(e, c); });
       const body = el('div', { class: 'pc-body' });
       block.append(head, body);
-      // マウスを乗せると出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）
+      // 右クリックで出るボタン（クリップ一覧と同じ操作。上下の代わりに左右へ移動）。1210y までは、マウスを乗せると出た
       const B = (title, text, fn, opts = {}) => {
         const b = el('button', { class: opts.cls || '', title, disabled: !!opts.disabled }, text);
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -5374,7 +5410,6 @@
           : B(c.muted ? '音声on' : '音声off', '♪', (b) => toggleClipAudio(c, b), { cls: c.muted ? 'audio-off' : '' }));
       acts.addEventListener('pointerdown', (e) => { useTrack(tr); startClipReorder(e, c); }); // ボタンの間はドラッグで移動
       block.append(acts);
-      block.addEventListener('pointerenter', () => placeTlActs(block, acts));
       // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
       const dur = end - start;
       for (const k of c.tfKeys) {
@@ -5551,7 +5586,7 @@
   // ボタンはクリップの中央に出す。タイムラインの左右の端からはみ出すときだけ内側へずらす
   function placeTlActs(block, acts) {
     acts.style.left = '50%';
-    acts.style.display = 'flex'; // 幅を測るため（:hover で表示されるのと同じ）
+    acts.style.display = 'flex'; // 幅を測るため（表示されるときと同じ）
     const b = block.getBoundingClientRect(), t = progTl.getBoundingClientRect();
     const w = acts.offsetWidth;
     acts.style.display = '';
@@ -5658,6 +5693,11 @@
     if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
   }
   const CLIP_HOLD_MS = 500; // 長押しと見なす時間（クリップ一覧の長押しメニューと同じ）
+  // クリップの右クリックは、操作のボタンを出すだけ（下の contextmenu）。再生位置・クリップ・端・キーは動かさない
+  //   （再生位置が動くと、「✂ 現在位置で切る」の切る場所が変わってしまう）
+  progTl.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button === 2 && e.target.closest && e.target.closest('.pclip')) e.stopPropagation();
+  }, true);
   progTl.addEventListener('pointerdown', (e) => {
     // スマホ用の画面では、クリップ名の帯も、ほかの所と同じ（なぞると再生位置、長押しでクリップの移動）
     const mobileUi = document.body.classList.contains('mobile');
@@ -5708,9 +5748,16 @@
       if (mover) mover.end(!!ev && ev.type === 'pointercancel');
     });
   });
-  // 指で長押ししたときに、ブラウザのメニューを出さない（クリップの移動のじゃまになる）
+  // クリップの右クリック：操作のボタンを出す（ブラウザのメニューは出さない）
+  // 指で長押ししたときは、ブラウザのメニューを出さないだけ（クリップの移動のじゃまになる）
   progTl.addEventListener('contextmenu', (e) => {
-    if (e.target.closest('.pclip') && (e.pointerType ? e.pointerType !== 'mouse' : document.body.classList.contains('mobile'))) e.preventDefault();
+    // 押している間は、タイムラインがポインターをつかんでいる（e.target がタイムラインになる）ので、場所からも探す
+    const under = () => { for (const x of document.elementsFromPoint(e.clientX, e.clientY)) { const b = x.closest('.pclip'); if (b) return b; } return null; };
+    const block = e.target.closest('.pclip') || under();
+    if (!block || !progTrack.contains(block)) return;
+    e.preventDefault();
+    if (document.body.classList.contains('mobile') || e.pointerType === 'touch') return;
+    openTlActs(block._clip);
   });
 
   /*
@@ -7422,6 +7469,7 @@
   $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
   $('#saveFrameBtn').addEventListener('click', saveCurrentFrame);
   $('#placeRefBtn').addEventListener('click', openPlaceRef);
+  $('#refAddBtn').addEventListener('click', openPlaceRef); // 再生ボタンの並び（先頭へボタンの左隣）
   $('#layoutCamBtn').addEventListener('click', openLayoutCamera);
   $('#subtitleBtn').addEventListener('click', openSubtitleEditor);
   // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
@@ -8263,6 +8311,36 @@
   $('#memStoreBtn').addEventListener('click', () => memStore());
   $('#memSaveBtn').addEventListener('click', saveMemImage);
   $('#openSavedBtn').addEventListener('click', openSavedFolder);
+  /*
+   * 画像保存のメニュー（「記憶を表示」の右隣の「画像保存」）：ボタンの上に開く
+   *   上から：保存したフォルダを開く… ／ 記憶した絵を PNG 保存 ／ 今のフレームを PNG 保存
+   *   しまうのは：項目を押したとき・ほかの所を押したとき・Esc・ウインドウの大きさを変えたとき
+   */
+  const imgSaveBtn = $('#imgSaveBtn'), imgSaveMenu = $('#imgSaveMenu');
+  const imgSaveOpen = () => !imgSaveMenu.hidden;
+  function closeImgSave() {
+    if (!imgSaveOpen()) return;
+    imgSaveMenu.hidden = true;
+    imgSaveBtn.classList.remove('on');
+    imgSaveBtn.setAttribute('aria-expanded', 'false');
+  }
+  function openImgSave() {
+    closeClipMenu();
+    imgSaveMenu.hidden = false;
+    imgSaveBtn.classList.add('on');
+    imgSaveBtn.setAttribute('aria-expanded', 'true');
+    const b = imgSaveBtn.getBoundingClientRect(), m = imgSaveMenu.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    let top = b.top - m.height - 6; // ボタンの上。入らなければ下
+    if (top < 8) top = Math.min(b.bottom + 6, H - m.height - 8);
+    imgSaveMenu.style.left = clamp(b.right - m.width, 8, Math.max(8, W - m.width - 8)) + 'px';
+    imgSaveMenu.style.top = Math.max(8, top) + 'px';
+  }
+  imgSaveBtn.addEventListener('click', () => { if (imgSaveOpen()) closeImgSave(); else openImgSave(); });
+  imgSaveMenu.addEventListener('click', (e) => { if (e.target.closest('button')) closeImgSave(); });
+  document.addEventListener('pointerdown', (e) => { if (imgSaveOpen() && !imgSaveMenu.contains(e.target) && !imgSaveBtn.contains(e.target)) closeImgSave(); }, true);
+  window.addEventListener('resize', closeImgSave);
+  window.addEventListener('blur', closeImgSave);
   {
     const b = $('#memShowBtn');
     b.addEventListener('pointerdown', (e) => {
@@ -9073,7 +9151,7 @@
       case 'r': e.preventDefault(); if (!e.repeat && !document.body.classList.contains('mobile')) setCacheMode(!pcache.on); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
-      case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -9118,7 +9196,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, saveMemImage, openSavedFolder, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
