@@ -5,6 +5,8 @@
 # 実行すると、次のことを順に行います。
 #
 #   1. シーンを保存する（変更があるときだけ。名前の無いシーンは保存先を聞く）
+#        上書きはせず、名前の末尾の番号を 1 つ増やした別のファイルに保存する
+#        （shot_v03.ma → shot_v04.ma。番号が無ければ shot.ma → shot_01.ma）
 #   2. スキンの付いたキャラクター・カメラ・それ以外のメッシュ（背景や小物）を探す
 #   3. 書き出し先のフォルダとファイル名を聞く（保存ダイアログ）
 #        ここで付けた名前が、下の <名前> になる（初めはシーン名が入っている）
@@ -14,6 +16,8 @@
 #        <名前>_camera.fbx
 #   6. キャラクターとカメラ以外のメッシュ（背景や小物）を FBX に書き出す
 #        <名前>_bg.fbx                 … 全部を 1 つのファイルに。動くものはベイク
+#      カメラ・背景・小物のうち、コンストレイントで動いているものも、再生範囲を
+#      1 フレームごとにベイクしてキーにして出す（シーンのコンストレイントはそのまま）
 #   7. キャラクターごとに、T スタンス（バインドポーズ）のモデルを FBX に書き出す
 #        <名前>_<キャラ名>_model.fbx   … メッシュ + スケルトン。アニメーションなし
 #   8. シーンを元の状態に戻す（T スタンスにするための変更は取り消す。保存はしない）
@@ -46,6 +50,10 @@ import maya.mel as mel
 # ---------------------------------------------------------------- 設定
 # ダイアログを出せないとき（バッチモード）の書き出し先のフォルダ名（シーンと同じフォルダの中に作る）
 OUTPUT_DIR_NAME = 'motioncheck_fbx'
+# True: シーンを保存するとき、上書きせずに、名前の末尾の番号を増やした別のファイルにする
+INCREMENT_SCENE_SAVE = True
+# 名前の末尾に番号が無いときに付ける番号（'_01' なら shot.ma → shot_01.ma）
+FIRST_NUMBER = '_01'
 # True: いま見えているメッシュだけをモデルに入れる（隠してある LOD や仮メッシュを除く）
 VISIBLE_MESH_ONLY = True
 # True: カメラも書き出す（persp などの標準カメラは、キーが打ってあるときだけ）
@@ -125,6 +133,33 @@ def _is_visible(dag_path):
 # ====================================================================
 # 1. シーンの保存
 # ====================================================================
+def _next_scene_path(path):
+    u"""名前の末尾の番号を 1 つ増やしたパス（まだ無い名前になるまで増やす）。
+
+    shot_v03.ma → shot_v04.ma、shot9.ma → shot10.ma、番号が無ければ shot.ma → shot_01.ma
+    """
+    folder, base = os.path.split(path)
+    stem, ext = os.path.splitext(base)
+    found = re.search(r'(\d+)$', stem)
+    if found:
+        head, digits = stem[:found.start()], found.group(1)
+        number, width = int(digits) + 1, len(digits)
+    else:
+        first = re.search(r'(\d+)$', FIRST_NUMBER)
+        digits = first.group(1) if first else '01'
+        head = stem + (FIRST_NUMBER[:first.start()] if first else '_')
+        number, width = int(digits), len(digits)
+    while True:
+        candidate = os.path.join(folder, u'{0}{1}{2}'.format(head, str(number).zfill(width), ext))
+        if not os.path.exists(candidate):
+            return candidate.replace('\\', '/')
+        number += 1
+
+
+def _scene_type(path):
+    return 'mayaBinary' if path.lower().endswith('.mb') else 'mayaAscii'
+
+
 def _save_scene():
     u"""シーンを保存して、(パス, 保存したかどうか) を返す。取り消されたら None"""
     path = cmds.file(q=True, sceneName=True)
@@ -137,17 +172,28 @@ def _save_scene():
             return None
         path = picked[0]
         cmds.file(rename=path)
-        cmds.file(save=True, type='mayaBinary' if path.lower().endswith('.mb') else 'mayaAscii')
+        cmds.file(save=True, type=_scene_type(path))
         return path, True
 
     # 変更が無ければ保存し直さない（読み取り専用のファイルでも書き出せるように）
     if not cmds.file(q=True, modified=True):
         return path, False
+    if not INCREMENT_SCENE_SAVE:
+        try:
+            cmds.file(save=True)
+        except RuntimeError as err:
+            raise ExportError(u'シーンを保存できませんでした。\n{0}'.format(err))
+        return path, True
+
+    # 上書きせず、末尾の番号を増やした名前で保存する（元のファイルはそのまま残る）
+    new_path = _next_scene_path(path)
+    cmds.file(rename=new_path)
     try:
-        cmds.file(save=True)
+        cmds.file(save=True, type=_scene_type(new_path))
     except RuntimeError as err:
-        raise ExportError(u'シーンを保存できませんでした。\n{0}'.format(err))
-    return path, True
+        cmds.file(rename=path)          # 保存できなかったら、シーンの名前を元に戻す
+        raise ExportError(u'シーンを保存できませんでした。\n{0}\n{1}'.format(new_path, err))
+    return new_path, True
 
 
 # ====================================================================
@@ -284,6 +330,31 @@ def find_background(chars):
             continue
         meshes.append(transform)
     return meshes, hidden
+
+
+def find_constrained(nodes):
+    u"""nodes のうち、コンストレイントで動いているもの（親がコンストレイントされているものも含む）。
+
+    これらは、書き出すときに再生範囲を 1 フレームごとにベイクして、キーにして出す
+    （FBX の書き出しの中でベイクするので、シーンのコンストレイントはそのまま残る）。
+    """
+    cache = {}
+
+    def driven(path):
+        if path not in cache:
+            try:
+                sources = cmds.listConnections(path, source=True, destination=False) or []
+                cache[path] = bool(sources and cmds.ls(sources, type='constraint'))
+            except (RuntimeError, ValueError):
+                cache[path] = False
+        return cache[path]
+
+    found = []
+    for node in nodes:
+        parts = node.split('|')[1:]
+        if any(driven('|' + '|'.join(parts[:i])) for i in range(len(parts), 0, -1)):
+            found.append(node)
+    return found
 
 
 # ====================================================================
@@ -747,6 +818,7 @@ def _export_all(output=None):
         'scene': scene_path, 'saved': did_save, 'dir': out_dir, 'chars': chars,
         'start': start, 'end': end, 'fps': fps,
         'files': [], 'errors': [], 'warnings': [], 'notes': [], 'cameras': [], 'bg': 0,
+        'baked': [],
     }
 
     selection = cmds.ls(selection=True, long=True) or []
@@ -777,6 +849,7 @@ def _export_all(output=None):
                 size = _export_selection(cameras, path)
                 result['files'].append((path, size))
                 result['cameras'] = [_short(c) for c in cameras]
+                result['baked'].extend(find_constrained(cameras))
             except (RuntimeError, ExportError) as err:
                 result['errors'].append(u'カメラ: {0}'.format(str(err).strip()))
 
@@ -791,6 +864,7 @@ def _export_all(output=None):
                 size = _export_selection(scenery, path)
                 result['files'].append((path, size))
                 result['bg'] = len(scenery)
+                result['baked'].extend(find_constrained(scenery))
             except (RuntimeError, ExportError) as err:
                 result['errors'].append(u'背景・小物: {0}'.format(str(err).strip()))
 
@@ -830,7 +904,12 @@ def _report(result):
         lines.append(u'背景・小物: メッシュ {0} 個'.format(result['bg']))
     elif EXPORT_BG:
         lines.append(u'背景・小物: なし（キャラクター以外に、表示されているメッシュがありません）')
-    lines.append(u'シーン: {0}'.format(u'保存しました' if result['saved'] else u'変更が無いので、保存し直していません'))
+    if result['baked']:
+        lines.append(u'コンストレイントで動くもの {0} 個は、動きをベイクして出しました（{1}）'.format(
+            len(result['baked']), _names(result['baked'])))
+    lines.append(u'シーン: {0}'.format(
+        u'{0} として保存しました'.format(os.path.basename(result['scene'])) if result['saved']
+        else u'変更が無いので、保存し直していません'))
     lines.append(u'')
     lines.append(u'フォルダ: {0}'.format(result['dir']))
     for path, size in sorted(result['files']):
