@@ -224,7 +224,7 @@
         <span class="mem-btns">
           <button class="btn" id="memStoreBtn" title="いま表示している絵を、一時的に記憶します (s)。記憶できるのは 1 枚です（もう一度押すと入れ替わります）。ページを閉じる・読み込み直すと消えます。ファイルに残すときは、右の「画像保存」の「記憶した絵を PNG 保存」">記憶</button>
           <button class="btn" id="memShowBtn" aria-pressed="false" disabled title="記憶した絵を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります"><span><span class="mem-long">記憶を</span>表示</span></button>
-          <button class="btn" id="imgSaveBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="imgSaveMenu" title="絵を PNG で保存します。押すとメニューが開きます（保存したフォルダを開く／記憶した絵を PNG 保存／今のフレームを PNG 保存）"><span><span class="mem-long">画像</span>保存</span></button>
+          <button class="btn" id="imgSaveBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="imgSaveMenu" title="絵を PNG で保存します。押すとメニューが開きます（フォルダのパスをコピー／記憶した絵を PNG 保存／今のフレームを PNG 保存）"><span><span class="mem-long">画像</span>保存</span></button>
         </span>
       </div>
       <div class="tp-right">
@@ -373,7 +373,7 @@
         <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
         <button class="btn block primary" id="layoutCamBtn" title="いまのフレーム（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
         <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
-        <p class="note" id="openSavedNote">いまのフレーム・記憶した絵の PNG 保存と、「保存したフォルダを開く」は、再生ボタンの並びの「画像保存」に移りました。上の「保存する絵」は、そこの「今のフレームを PNG 保存」と、レイアウトカメラで使います。</p>
+        <p class="note" id="openSavedNote">いまのフレーム・記憶した絵の保存（PNG / JPG。形式は、環境設定の「一般」で選びます）は、再生ボタンの並びの「画像保存」に移りました（「フォルダのパスをコピー」も、そこにあります）。上の「保存する絵」は、そこの「今のフレームを保存」と、レイアウトカメラで使います。</p>
         <p class="note">「画像保存」で保存したフレームを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>
       </div>
 
@@ -448,7 +448,7 @@
   <!-- スマホ・タブレット用：クリップ一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
   <!-- 画像保存のメニュー（再生ボタンの並びの「画像保存」を押すと、ボタンの上に開く） -->
   <div class="save-menu" id="imgSaveMenu" role="menu" aria-label="画像保存" hidden>
-    <button role="menuitem" id="openSavedBtn" title="絵（フレーム・記憶した絵）を最後に保存したフォルダを開きます。ブラウザからはエクスプローラー（Finder）を直接は開けないため、Chrome / Edge では、ファイルを選ぶ画面でそのフォルダを表示します（そこからファイルを他のアプリへドラッグできます。見終わったら「キャンセル」で閉じます）"><span class="cm-icon">📂</span><span>保存したフォルダを開く…</span></button>
+    <button role="menuitem" id="openSavedBtn" title="絵を保存しているフォルダのパスをコピーします。はじめに 1 回だけ、フォルダのパスを登録します"><span class="cm-icon">📋</span><span>フォルダのパスをコピー</span></button>
     <button role="menuitem" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません"><span class="cm-icon">◉</span><span>記憶した絵を PNG 保存</span></button>
     <button role="menuitem" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます"><span class="cm-icon">▣</span><span>今のフレームを PNG 保存</span></button>
   </div>
@@ -543,6 +543,23 @@
       </select>
     </div>
     <p class="note">スマホ用は、再生・フレーム送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・スライド・マスクなどは隠します（録画・レンダリングは、画面の上のボタンから。「詳細設定を開く」から、構図ガイドなどが使えます）。</p>
+  </section>
+  <section class="prefs-sec">
+    <h4>画像保存</h4>
+    <div class="row">
+      <span class="lbl">保存する形式</span>
+      <select id="imgFormat" aria-label="画像保存の形式">
+        <option value="png">PNG（劣化なし・透明も残る）</option>
+        <option value="jpg">JPG（ファイルが小さい）</option>
+      </select>
+    </div>
+    <p class="note">再生ボタンの並びの「画像保存」（今のフレーム・記憶した絵）で保存するときの形式です。このブラウザに覚えておきます。</p>
+    <p class="note" id="imgFormatNote" hidden>JPG は、画質 92% で保存します。透明は持てないので、透明な所（色抜きしたクリップ、タイムラインごとの保存）は黒になります。透明を残したいときや、ほかのツールで描き直す元の絵には、PNG をおすすめします。</p>
+    <div id="imgDirRow">
+      <label class="field-label" for="imgDirPath">保存先フォルダのパス</label>
+      <input type="text" id="imgDirPath" class="path" spellcheck="false" autocomplete="off" placeholder="例: C:\Users\名前\Pictures\check　/Users/名前/Pictures/check">
+      <p class="note">「画像保存」→「フォルダのパスをコピー」でコピーするパスです。ブラウザのページからは、エクスプローラー（Finder）を開くことも、絵を保存した場所を知ることもできないので、絵を保存しているフォルダのパスを、ここに入れておきます（エクスプローラーで、そのフォルダのアドレス欄を押すと出るパスを、コピーして貼ります）。コピーしたパスを、エクスプローラーのアドレス欄に貼ると、フォルダを開けます。絵の保存先を変えたときは、ここも直してください。</p>
+    </div>
   </section>
   <!-- ffmpeg は一旦非表示（再表示するときは hidden を外す） -->
   <section class="prefs-sec" id="prefsFfmpeg" hidden>
@@ -861,6 +878,19 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
     <button class="btn primary" value="ok">読み込む</button>
     <button class="btn" value="cancel">キャンセル</button>
   </form>
+</dialog>
+<dialog id="imgDirDialog">
+  <h3>フォルダのパスを登録</h3>
+  <p class="dlg-text muted">絵を保存しているフォルダのパスを、1 回だけ登録します。登録すると、「フォルダのパスをコピー」を押すだけで、このパスをコピーできます（エクスプローラーのアドレス欄に貼ると、フォルダを開けます）。</p>
+  <label class="field-label" for="imgDirInput">フォルダのパス</label>
+  <input type="text" id="imgDirInput" class="path" spellcheck="false" autocomplete="off" placeholder="例: C:\Users\名前\Pictures\check">
+  <p class="note">Windows：エクスプローラーで、絵を保存しているフォルダを開き、上のアドレス欄を押すと、パスが出ます。それをコピーして、ここに貼ります。<br>Mac：Finder でフォルダを選び、option を押しながら右クリック →「パス名をコピー」。</p>
+  <p class="note">ブラウザのページからは、保存した場所を知ることができないので、登録したパスが、実際の保存先と同じかどうかは確かめられません。あとから、環境設定の「一般」で変えられます。</p>
+  <p class="note ng" id="imgDirMsg" role="alert"></p>
+  <div class="dlg-actions">
+    <button class="btn primary" id="imgDirOk">登録してコピー</button>
+    <button class="btn" id="imgDirCancel">やめる</button>
+  </div>
 </dialog>
 <dialog id="saveDialog">
   <h3>保存先</h3>
