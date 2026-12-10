@@ -21,6 +21,11 @@ https://preview-check.kouitimizuno.workers.dev/*
 /models/LICENSE
   Content-Type: text/plain; charset=utf-8
 
+# Maya の書き出しスクリプトは、開くと文字化けせずにそのままダウンロードされるように
+/motion-3d/maya/*.py
+  Content-Type: text/x-python; charset=utf-8
+  Content-Disposition: attachment
+
 # AI モデル（レイアウトカメラの奥行き推定）も中身が変わらないので長めにキャッシュ
 /models/*
   Cache-Control: public, max-age=604800

@@ -540,8 +540,9 @@ three.js の `FBXLoader` が読まないため、入れても反映されませ�
 ### Maya から書き出す（スクリプト）
 
 `maya/motioncheck3d_export.py` は、Maya のシーンから MotionCheck 3D 用の FBX をまとめて
-書き出すスクリプトです。公開サイトでは `/motion-3d/maya/motioncheck3d_export.py` から
-取れます。**対象は Maya 2022 以降**（Python 3）で、FBX プラグイン（fbxmaya）を使います。
+書き出すスクリプトです。MotionCheck 3D を開いた直後の画面中央（と、左パネル「ファイル」の下）にある
+**「Maya から書き出すスクリプト：ダウンロード」**を押すと保存できます
+（アドレスは `/motion-3d/maya/motioncheck3d_export.py`。開くとそのままダウンロードされます）。**対象は Maya 2022 以降**（Python 3）で、FBX プラグイン（fbxmaya）を使います。
 
 > **開発環境に Maya が無いため、Maya の命令をまねた模擬環境で処理の流れを確かめています。**
 > 実機（Character Creator の骨 + HumanIK のシーン）ではモデルの書き出しまで動きましたが、
