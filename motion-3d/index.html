@@ -433,6 +433,19 @@
       <div id="curve-grip" class="curve-grip" title="ドラッグでパネルの大きさを変える"></div>
     </div>
 
+    <div class="float-panel ik-panel" id="panel-ik" style="left:226px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">IK（腕・足）<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div id="ik-limbs" class="ik-limbs"></div>
+        <div class="row">
+          <button id="ik-bake" class="btn primary" title="今の骨の動きから、手首・足首のコントローラと、ひじ・ひざの向きのコントローラを作ります。作った直後は元と同じ動きです">IK を設定してベイク</button>
+          <button id="ik-remove" class="btn" title="IK のコントローラを消して、元の骨の動きに戻す" disabled>IK を解除</button>
+        </div>
+        <label class="chk" title="オフにすると、IK を使わない元の骨の動きになります（見比べ用）"><input type="checkbox" id="ik-enable" checked> IK を使う</label>
+        <div id="ik-status" class="hint">モデルとモーションを読み込むと使えます</div>
+      </div>
+    </div>
+
     <div class="float-panel" id="panel-dynamics" style="left:662px; top:8px" hidden>
       <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">揺れもの<span class="caret">▾</span></button>
       <div class="float-panel-body">

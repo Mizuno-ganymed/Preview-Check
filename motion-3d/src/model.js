@@ -235,6 +235,7 @@ export class Actor {
     this.offsetX = 0;
     this.dynamics = null;     // SpringBones（揺れもの）。無ければアニメーションそのまま
     this.layer = null;        // AnimLayer（アニメーションレイヤ）。使うまで作らない
+    this.ik = null;           // ActorIK（腕と足の IK）。使うまで作らない
 
     this.bones = collectBones(root);
     this.boneNames = this.bones.map((b) => b.name);
@@ -359,9 +360,12 @@ export class Actor {
     // 逆方向へのスクラブができるよう毎回解除しておく。
     this.action.paused = false;
     this.action.enabled = true;
+    if (this.ik) this.ik.restore();     // 前回 IK が書いた向きを戻してから、アニメーションを当てる
     this.mixer.setTime(this.loopSafeTime(Math.max(t, TIME_EPS)));
     // アニメーションレイヤ（カーブエディタで打った差分）を、元の動きの上に足す
     if (this.layer) this.layer.apply(t);
+    // IK：コントローラの位置から、腕と足の骨の向きを決め直す
+    if (this.ik) this.ik.solve();
   }
 
   /**
