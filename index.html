@@ -42,8 +42,6 @@
     <button class="btn small" id="prefsBtn" aria-label="環境設定" title="画面の種類・重ねて表示・コンポジション設定・このツールについて"><span class="lbl-long">⚙ 環境設定</span><span class="lbl-short">⚙</span></button>
     <!-- ヘルプ：説明書（manual.html）を別のタブで開く。録画中は押せない（ほかのタブを前面にすると、録画が乱れるため） -->
     <a class="btn small manual-link" id="helpBtn" href="manual.html" target="cjManual" aria-label="ヘルプ（説明書を開く）" title="説明書を、別のタブで開きます（画面の見かた、編集、録画・レンダリング、困ったとき）">？<span class="lbl-long lbl-wide"> ヘルプ</span></a>
-    <!-- MotionCheck 3D：選んでいるクリップと同じ名前の FBX を、同じフォルダから探して、MotionCheck 3D（別のタブ）で開く（app.js「MotionCheck 3D で開く」） -->
-    <button class="btn small" id="mc3dBtn" aria-label="MotionCheck 3D で開く" title="選んでいるクリップと同じ名前の FBX（例：shot01_preview.mp4 なら shot01_camera.fbx・shot01_bg.fbx・shot01_◯◯_model.fbx・shot01_◯◯_anim.fbx）を、クリップと同じフォルダから探して、MotionCheck 3D を別のタブで開いて読み込みます。はじめてのフォルダでは、フォルダを選ぶ画面が出ます">3D<span class="lbl-long lbl-wide"> で開く</span></button>
     <!-- 録画・レンダリング：設定は環境設定の「コンポジション設定」。進み具合と「中止」は、パソコン用の画面では、上のバーの下（左上）に小さなパネルで出す（style.css）。スマホ用の画面では、上のバーの中 -->
     <div class="export-actions">
       <button class="btn small rec" id="recBtn" title="画面に映っているとおりに、操作ごと録画します（再生・停止・スクラブがそのまま入ります）。設定は「⚙ 環境設定」の「コンポジション設定」">● <span class="lbl-long">チェック動画の録画</span><span class="lbl-short">録画</span></button>
@@ -374,6 +372,8 @@
         </div>
         <button class="btn block" id="placeRefBtn" title="修正参考の絵（PNG・JPEG）を、選んだタイムラインのいまの位置に静止画として置きます">参考画をいまの位置に置く…</button>
         <button class="btn block primary" id="layoutCamBtn" title="いまのフレーム（上の「保存する絵」で選んだもの）を立体化して、カメラの向き・位置・レンズを動かして確かめます。修正案はタイムラインに参考画として戻せます">📷 レイアウトカメラで開く…</button>
+        <!-- MotionCheck 3D で開く：選んでいるクリップと同じ名前の FBX を、同じフォルダから探して、MotionCheck 3D（別のタブ）で開く。フレームレートといまのフレームも合わせる（app.js「MotionCheck 3D で開く」） -->
+        <button class="btn block primary" id="mc3dBtn" title="選んでいるクリップと同じ名前の FBX（例：shot01_preview.mp4 なら shot01_camera.fbx・shot01_bg.fbx・shot01_◯◯_model.fbx・shot01_◯◯_anim.fbx）を、クリップと同じフォルダから探して、MotionCheck 3D を別のタブで開いて読み込みます。フレームレートと、いまのフレームも、クリップに合わせます。はじめてのフォルダでは、フォルダを選ぶ画面が出ます。MotionCheck 3D の「現在の画像を送る」で、その絵を参考画としてタイムラインに置けます">🧊 MotionCheck 3D で開く…</button>
         <p class="note" id="layoutCamNote" hidden>レイアウトカメラは、公開サイト（Cloudflare）や index.html を開いたときに使えます（AI モデルのファイルが必要なため、このページでは使えません）。</p>
         <p class="note" id="openSavedNote">いまのフレーム・記憶した絵の保存（PNG / JPG。形式は、環境設定の「一般」で選びます）は、再生ボタンの並びの「画像保存」に移りました（「フォルダのパスをコピー」も、そこにあります）。上の「保存する絵」は、そこの「今のフレームを保存」と、レイアウトカメラで使います。</p>
         <p class="note">「画像保存」で保存したフレームを、ほかのツール（レイアウトの描き直し、カメラ角度の変更など）で直し、「参考画をいまの位置に置く」で同じ位置に戻すと、元の絵と重ねて見比べられます。</p>

@@ -6851,20 +6851,28 @@
   //   ・空白の途中なら、空白を2つに分けて間に置く
   //   ・ほかのクリップの途中なら、そのクリップのあとに置く
   //   ・置いた直後が空白なら、その空白を置いた長さだけ縮める（後ろのクリップの時刻を変えないため）
-  async function placeReference(file, trackId, T, D, half, memo) {
+  //   opt.overStill（MotionCheck 3D から届いた絵）：前に置いた参考画の途中なら、そこで前の参考画を切って置く。同じ位置なら、置き換える
+  //   opt.quiet：コンポジション表示への切り替えと、置いたことのお知らせを、呼んだ側にまかせる
+  async function placeReference(file, trackId, T, D, half, memo, opt = {}) {
     T = snapOut(T); D = Math.max(1, toFrames(D)) / settings.fps; // 位置も長さもフレーム単位
     const tr = trackById(trackId);
     const blank = await blankFile();
     buildPieces();
     commit();
     const list = tr.clips;
-    let acc = 0, at = null, note = '';
+    let acc = 0, at = null, note = '', keepLen = false;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const d = clipOutDuration(c);
       if (T < acc + d - EPS) {
-        if (T <= acc + EPS) at = i;
-        else if (c.gap) {
+        if (T <= acc + EPS) {
+          at = i;
+          if (opt.overStill && c.still) { D = d; list.splice(i, 1); keepLen = true; note = '（前の参考画と置き換えました）'; }
+        } else if (opt.overStill && c.still) {
+          D = acc + d - T;
+          setStillDuration(c, T - acc);
+          at = i + 1; keepLen = true;
+        } else if (c.gap) {
           const after = acc + d - T;
           setStillDuration(c, T - acc);
           list.splice(i + 1, 0, makeStillClip(blank, after, tr, true));
@@ -6885,7 +6893,7 @@
     if (memo) s.memo = memo; // レイアウトカメラの指示文など
     list.splice(at, 0, s);
     const next = list[at + 1];
-    if (next && next.gap) {
+    if (!keepLen && next && next.gap) {
       const nd = clipOutDuration(next) - D;
       if (nd > 1e-3) setStillDuration(next, nd); else list.splice(at + 1, 1);
     }
@@ -6895,7 +6903,8 @@
     refreshAll();
     if (state.mode !== 'program') setMode('program');
     seekProgram(T);
-    toast(`参考画をタイムライン ${trackId} に置きました${note}`);
+    if (!opt.quiet) toast(`参考画をタイムライン ${trackId} に置きました${note}`);
+    return { T, D, note };
   }
 
   // ====================================================================
@@ -7900,10 +7909,12 @@
    *   ・ブラウザは、読み込んだ動画から「入っていたフォルダ」を教えてくれない。そのため、はじめてのフォルダでは、フォルダを選んでもらう
    *     （Chrome / Edge では、クリップのあるフォルダから選ぶ画面が始まる。選んだフォルダは IndexedDB に覚えて、次からは聞かない）
    *   ・渡し方：開いたタブから「準備できた」の知らせ（postMessage）を受けて、File をそのまま送る（コピーはしない。同じサイトの中だけ）
+   *   ・いっしょに、クリップのフレームレートと、いま映っているフレーム（0 から）を渡す。MotionCheck 3D は、それに合わせて開く
+   *   ・MotionCheck 3D の「現在の画像を送る」で届いた絵（mc3d-image）は、同じフレームの位置に、参考画として置く（下の mc3dPlaceImage）
    */
   const MC3D_DIRS_KEY = 'mc3d.dirs';
   const MC3D_DIRS_MAX = 8;
-  let mc3dWin = null, mc3dSend = null; // mc3dSend: { key, files, from }
+  let mc3dWin = null, mc3dSend = null; // mc3dSend: { key, files, from, clipId, fps, frame }
   const mc3dStem = (n) => String(n || '').replace(/\.[^.\\/]+$/, '');
   function mc3dBaseName(c) {
     const raw = c.seq ? String(c.seq.name || '').replace(/[_.\-\s]+$/, '') : mc3dStem(c.file ? c.file.name : c.name);
@@ -7974,11 +7985,56 @@
   }
   window.addEventListener('message', (e) => {
     const d = e.data;
-    if (!d || d.type !== 'mc3d-ready' || e.origin !== location.origin) return;
+    if (!d || e.origin !== location.origin) return;
     if (!mc3dSend || d.key !== mc3dSend.key || e.source !== mc3dWin) return;
-    // 開いたタブを読み込み直したときも、同じ知らせが来るので、もう一度渡す
-    e.source.postMessage({ type: 'mc3d-open', key: mc3dSend.key, files: mc3dSend.files, from: mc3dSend.from }, location.origin);
+    if (d.type === 'mc3d-ready') {
+      // 開いたタブを読み込み直したときも、同じ知らせが来るので、もう一度渡す
+      const { key, files, from, fps, frame } = mc3dSend;
+      e.source.postMessage({ type: 'mc3d-open', key, files, from, fps, frame }, location.origin);
+    } else if (d.type === 'mc3d-image') {
+      mc3dPlaceImage(d).then(
+        (text) => e.source.postMessage({ type: 'mc3d-image-done', key: d.key, id: d.id, ok: true, text }, location.origin),
+        (err) => { console.error(err); e.source.postMessage({ type: 'mc3d-image-done', key: d.key, id: d.id, ok: false, text: String((err && err.message) || err) }, location.origin); },
+      );
+    }
   });
+  // MotionCheck 3D から届いた絵を、参考画として置く
+  //   位置：3D のフレーム（0 から）と同じ、元のクリップのフレームが映る所（クリップがタイムラインに無い・使っていないフレームのときは、いまの位置）
+  //   段：元のクリップの段とは別の、上の段（C。クリップが C にあるときは B）
+  //   長さ：元のクリップの終わりまで（その段の次のクリップにぶつかるときは、その手前まで）。前に送った絵の途中なら、そこで切り替える
+  async function mc3dPlaceImage(d) {
+    if (!(d.file instanceof Blob)) throw new Error('絵を受け取れませんでした');
+    if (liveRec()) throw new Error('MotionCheck Video が録画中のため、置けません（録画を終えてから送ってください）');
+    stop();
+    const file = d.file instanceof File ? d.file : new File([d.file], 'motioncheck3d.png', { type: 'image/png' });
+    const c = clipById.get(mc3dSend.clipId);
+    const onTimeline = !!c && allClips().includes(c);
+    buildPieces();
+    let T = null;
+    if (onTimeline && isFinite(d.frame)) {
+      const b = srcBounds(c);
+      const f = clamp(Math.round(d.frame), 0, b.length - 2);
+      const srcT = b[f] + 0.0006;
+      const p = trackOf(c).pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT < q.srcEnd - EPS);
+      if (p) T = outTimeInPiece(p, b[f]);
+    }
+    const matched = T != null;
+    if (!matched) T = refStartTime();
+    T = snapOut(T);
+    const trackId = onTimeline && c.track === 'C' ? 'B' : 'C';
+    let D = refDefaultDuration(T, trackId).d;
+    if (onTimeline) { const end = clipStartOut(c) + clipOutDuration(c); if (end - T > 0.5 / settings.fps) D = end - T; }
+    // その段の、次のクリップ（空白ではないもの）の手前まで
+    let acc = 0;
+    for (const x of trackById(trackId).clips) {
+      if (!x.gap && acc > T + EPS) { D = Math.min(D, acc - T); break; }
+      acc += clipOutDuration(x);
+    }
+    const r = await placeReference(file, trackId, T, D, false, `MotionCheck 3D（${mc3dSend.from}）`, { overStill: true, quiet: true });
+    const text = `タイムライン ${trackId} の ${Math.round(r.T * settings.fps) + 1} フレーム目に、参考画として置きました${r.note}${matched ? '' : '（同じフレームの位置が分からなかったので、いまの位置）'}`;
+    toast('MotionCheck 3D の絵を、' + text, null, 4000);
+    return text;
+  }
   async function openInMotion3D() {
     if (liveRec()) { toast('録画中は、ほかのページを開けません（録画を終えてから開いてください）'); return; }
     const c = selectedClip();
@@ -8026,8 +8082,11 @@
       return;
     }
     fbxs.sort((a, b) => a.name.localeCompare(b.name));
-    mc3dSend = { key: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), files: fbxs, from: file.name };
-    if (mc3dLaunch()) { toast(`MotionCheck 3D で FBX ${fbxs.length} 件を開きます`); return; }
+    // フレームレートと、いま映っているフレーム（0 から）も渡す
+    const fps = !c.still && srcFps(c) ? srcFps(c) : null;
+    const frame = c.ready && !c.still ? srcFrameAt(c, vTime(c.video)) : 0;
+    mc3dSend = { key: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), files: fbxs, from: file.name, clipId: c.id, fps, frame };
+    if (mc3dLaunch()) { toast(`MotionCheck 3D で FBX ${fbxs.length} 件を開きます${fps ? `（${fps}fps・${frame + 1} フレーム目）` : ''}`); return; }
     // フォルダを選んだあとは、ブラウザが新しいタブを止めることがある。ボタンを押してもらって開く
     if (await askDialog(`FBX が ${fbxs.length} 件見つかりました。\n\n${fbxs.map((f) => '・' + f.name).join('\n')}`, 'MotionCheck 3D を開く')) {
       if (!mc3dLaunch()) showMessage('MotionCheck 3D のタブを開けませんでした。ブラウザのポップアップの設定で、このサイトを許可してください。');
