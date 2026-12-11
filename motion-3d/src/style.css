@@ -251,10 +251,25 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
   height: 280px;
   min-width: 360px;
   min-height: 160px;
-  max-width: calc(100vw - 40px);
-  resize: both;          /* 右下の角をつまむと大きさを変えられる */
-  overflow: hidden;
 }
+/* 大きさはパネルの右下の角（.curve-grip）で変える。高さの上限は main.js がビューに合わせて決める */
+#panel-curves .float-panel-body { max-height: none; overflow: visible; }
+.curve-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  border-radius: 0 0 6px 0;
+  background:
+    linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 58%, transparent 58%,
+      transparent 70%, var(--muted) 70%, var(--muted) 78%, transparent 78%);
+  opacity: .8;
+}
+.curve-grip:hover { opacity: 1; background-color: rgba(255, 255, 255, .08); }
+.float-panel.collapsed .curve-grip { display: none; }
 .curve-channels {
   flex: 0 0 96px;
   display: flex;
