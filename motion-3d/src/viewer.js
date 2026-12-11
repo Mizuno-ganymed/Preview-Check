@@ -218,6 +218,7 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     this._depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking });
     this._pickTarget = null;
     this._pickBuffer = new Float32Array(4);
+    this._viewInverse = new THREE.Matrix4();
     this._gpuPickAvailable = null;   // 未判定
     this._size = new THREE.Vector2();
     this._clearColor = new THREE.Color();
@@ -336,7 +337,12 @@ diffuseColor.a *= 1.0 - smoothstep( uFadeStart, uFadeEnd, length( vFadeWorld.xz 
     if (this._pickBuffer[3] < 0.5) return null;
 
     const ndcZ = (1 - this._pickBuffer[0]) * 2 - 1;
-    return new THREE.Vector3(nx * 2 - 1, -(ny * 2 - 1), ndcZ).unproject(cam);
+    // unproject(cam) は cam.matrixWorld を使うが、three.js はカメラのスケールを無視して
+    // ビュー行列を作る。スケールの付いた親（Maya のロケーター等）の下のカメラでは点が
+    // 遠くへずれるので、描画に使ったビュー行列の逆で戻す。
+    return new THREE.Vector3(nx * 2 - 1, -(ny * 2 - 1), ndcZ)
+      .applyMatrix4(cam.projectionMatrixInverse)
+      .applyMatrix4(this._viewInverse.copy(cam.matrixWorldInverse).invert());
   }
 
   /** モデルの大きさに合わせてグリッド・床・軸・影の範囲を作り直す */
