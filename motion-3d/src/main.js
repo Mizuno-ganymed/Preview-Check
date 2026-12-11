@@ -11,6 +11,7 @@ import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
 /* ================================================================== *
@@ -1738,6 +1739,168 @@ function bakeIk(actor) {
   ikSig = '';
   return count ? { count, frames: times.length } : 0;
 }
+
+/* ------------------------------------------------------------------ *
+ * IK のコントローラを、ビューの中でつかんで動かす
+ *
+ * コントローラの位置に小さな目印を出す（四角＝手首・足首、ひし形＝ひじ・ひざの向き）。
+ * 目印をクリックすると移動の矢印（ギズモ）が出て、ドラッグした分が今のフレームのキーになる。
+ * キーの入れ先は、カーブエディタの「編集先」に合わせる。
+ *   レイヤ（差分）… 今のフレームにレイヤのキーを打って、その値を変える
+ *   元のカーブ     … 今のフレームのキーを動かす（「なじませ幅」の分だけ前後も一緒に動く）
+ * ------------------------------------------------------------------ */
+const ikMarkers = new THREE.Group();
+viewer.gizmos.add(ikMarkers);
+const ikMarkerGeo = { ctrl: new THREE.BoxGeometry(1, 1, 1), pole: new THREE.OctahedronGeometry(0.75) };
+const IK_MARKER_COLOR = { ctrl: 0xffd24a, pole: 0x5fd0ff, picked: 0xffffff };
+const ikMarkerMap = new Map();          // ノードの uuid -> { mesh, actor, node, key, label, pole }
+const ikProxy = new THREE.Object3D();   // ギズモがつかむ相手（ワールド座標）。コントローラ本体は毎フレーム書き換わるので直接はつかませない
+viewer.scene.add(ikProxy);
+const ikGizmo = new TransformControls(viewer.camera, ui.canvas);
+ikGizmo.setMode('translate');
+ikGizmo.setSpace('world');
+ikGizmo.setSize(0.8);
+ikGizmo.enabled = false;
+const ikGizmoHelper = ikGizmo.getHelper();
+ikGizmoHelper.visible = false;
+viewer.gizmos.add(ikGizmoHelper);
+ikGizmo.attach(ikProxy);
+let ikPick = null;                      // いまつかんでいるコントローラ（ikMarkerMap の値）
+let ikDrag = null;                      // ドラッグ中の控え
+
+function selectIkControl(entry) {
+  if (ikPick === entry) return;
+  ikPick = entry || null;
+  ikGizmo.enabled = !!ikPick;
+  ikGizmoHelper.visible = !!ikPick;
+  if (!ikPick) return;
+  ikPick.node.updateWorldMatrix(true, false);
+  ikProxy.position.setFromMatrixPosition(ikPick.node.matrixWorld);
+  // カーブエディタの「対象」も同じコントローラにする（キーが見える・Ctrl+Z が効く）
+  const id = `ik-${ikPick.actor.id}-${ikPick.key}`;
+  curveTargetSig = '';
+  refreshCurves();
+  if ([...ui.curveTarget.options].some((o) => o.value === id)) { ui.curveTarget.value = id; curveKey = null; }
+  ui.ikStatus.textContent = `${ikPick.label} をつかみました。矢印をドラッグすると、今のフレームに${ui.curveMode.value === 'layer' ? 'レイヤの' : ''}キーが入ります`;
+}
+
+/** 毎フレーム：目印をコントローラの位置に合わせる */
+function updateIkGizmo() {
+  const a = activeActor();
+  const list = a && a.ik && a.ik.active && !recording ? a.ik.controls() : [];
+  const alive = new Set();
+  const cam = viewer.activeCamera;
+  cam.updateMatrixWorld();
+  for (const c of list) {
+    alive.add(c.node.uuid);
+    let e = ikMarkerMap.get(c.node.uuid);
+    if (!e) {
+      const pole = c.key.endsWith('-pole');
+      const mesh = new THREE.Mesh(
+        pole ? ikMarkerGeo.pole : ikMarkerGeo.ctrl,
+        new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, opacity: 0.9 }),
+      );
+      mesh.renderOrder = 14;
+      mesh.frustumCulled = false;
+      ikMarkers.add(mesh);
+      e = { mesh, actor: a, node: c.node, key: c.key, label: c.label, pole };
+      ikMarkerMap.set(c.node.uuid, e);
+    }
+    c.node.updateWorldMatrix(true, false);
+    e.mesh.position.setFromMatrixPosition(c.node.matrixWorld);
+    // 画面の上でいつも同じくらいの大きさに見せる
+    const dist = cam.isPerspectiveCamera ? _v.copy(e.mesh.position).applyMatrix4(cam.matrixWorldInverse).length() : viewer.unit * 2;
+    const fov = cam.isPerspectiveCamera ? Math.tan(THREE.MathUtils.degToRad(cam.getEffectiveFOV()) / 2) : 0.4;
+    e.mesh.scale.setScalar(Math.max(dist * fov * 0.026, 1e-6));
+    e.mesh.material.color.setHex(e === ikPick ? IK_MARKER_COLOR.picked : (e.pole ? IK_MARKER_COLOR.pole : IK_MARKER_COLOR.ctrl));
+  }
+  for (const [id, e] of ikMarkerMap) {
+    if (alive.has(id)) continue;
+    e.mesh.removeFromParent();
+    e.mesh.material.dispose();
+    ikMarkerMap.delete(id);
+    if (ikPick === e) selectIkControl(null);
+  }
+  if (ikPick) {
+    ikGizmo.camera = cam;
+    if (!ikGizmo.dragging) ikProxy.position.copy(ikPick.mesh.position);
+  }
+}
+
+/** 画面の (x, y) の近くにある目印。無ければ null */
+function ikMarkerAt(clientX, clientY) {
+  const rect = ui.canvas.getBoundingClientRect();
+  let best = null;
+  let bestD = 14;       // px
+  for (const e of ikMarkerMap.values()) {
+    _v.copy(e.mesh.position).project(viewer.activeCamera);
+    if (_v.z < -1 || _v.z > 1) continue;
+    const d = Math.hypot(rect.left + (_v.x * 0.5 + 0.5) * rect.width - clientX, rect.top + (-_v.y * 0.5 + 0.5) * rect.height - clientY);
+    if (d < bestD) { best = e; bestD = d; }
+  }
+  return best;
+}
+
+const IK_AXES = [['tx', 'x'], ['ty', 'y'], ['tz', 'z']];
+
+/** ギズモを動かした分を、今のフレームのキーに書く */
+function applyIkDrag() {
+  if (!ikPick || !ikDrag) return;
+  const { actor, node } = ikPick;
+  const clip = actor.action ? actor.action.getClip() : null;
+  if (!clip) return;
+  actor.root.updateWorldMatrix(true, false);
+  const want = actor.root.worldToLocal(ikProxy.position.clone());      // コントローラの親はモデルのいちばん上のノード
+  const t = sourceTime(state.time);
+  if (ui.curveMode.value === 'layer') {
+    if (!actor.layer) {
+      actor.layer = new AnimLayer();
+      actor.layer.enabled = ui.layerEnable.checked;
+      actor.layer.weight = parseFloat(ui.layerWeight.value);
+    }
+    const w = actor.layer.enabled ? actor.layer.weight : 0;
+    if (!(w > 1e-3)) { ui.ikStatus.textContent = 'レイヤがオフ（またはウェイト 0）なので動かせません。「レイヤを使う」を入れてください'; return; }
+    const set = actor.layer.setFor(node);
+    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
+    for (const [id, ax] of IK_AXES) {
+      const c = set.channel(id);
+      const i = set.insertKey(c, t);
+      c.values[i] += (want[ax] - node.position[ax]) / w;
+    }
+  } else {
+    const set = curveSetFor(node, clip);
+    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
+    const N = (parseFloat(ui.curveFalloff.value) || 0) / state.fps;
+    for (const [id, ax] of IK_AXES) {
+      const c = set.channel(id);
+      if (!c || !c.times.length) continue;
+      let k = 0;
+      for (let i = 1; i < c.times.length; i++) if (Math.abs(c.times[i] - t) < Math.abs(c.times[k] - t)) k = i;
+      const delta = want[ax] - node.position[ax];
+      c.values[k] += delta;
+      for (let i = 0; N > 0 && i < c.times.length; i++) {
+        const dist = Math.abs(c.times[i] - c.times[k]);
+        if (i !== k && dist < N) c.values[i] += delta * 0.5 * (1 + Math.cos((Math.PI * dist) / N));
+      }
+    }
+    set.apply(['pos']);
+  }
+  ikDrag.moved = true;
+  applyTime(true);
+  curveView.requestDraw();
+}
+
+ikGizmo.addEventListener('mouseDown', () => { ikDrag = { undo: false, moved: false }; setPlaying(false); });
+ikGizmo.addEventListener('objectChange', applyIkDrag);
+ikGizmo.addEventListener('mouseUp', () => {
+  const moved = ikDrag && ikDrag.moved;
+  ikDrag = null;
+  if (!moved) return;
+  curveKey = null;
+  rebuildTrail();
+  updateCurveStatus();
+  if (ikPick) ui.ikStatus.textContent = `${ikPick.label} を動かして、${currentFrame()} フレームに${ui.curveMode.value === 'layer' ? 'レイヤの' : ''}キーを入れました`;
+});
 
 let ikSig = '';
 function refreshIkPanel() {
@@ -4213,14 +4376,19 @@ setupViewportInput(ui.canvas, {
     if (startPaintStroke(x, y)) return true;
 
     const hit = annoHitAt(x, y);
-    if (!hit) return false;
-    startNoteDrag(hit, x, y);
-    return true;
+    if (hit) { startNoteDrag(hit, x, y); return true; }
+    // IK の移動ギズモの矢印の上なら、ギズモに任せる（スクラブしない）
+    return !!(ikPick && ikGizmo.axis);
   },
 
   // 左クリック（動かさずに離した）: ボーン選択
   onClick: (x, y) => {
     if (dismissedMenu) { dismissedMenu = false; return; }
+
+    // IK のコントローラの目印が先。外れたら、つかんでいたものは放す
+    const mark = ikMarkerAt(x, y);
+    selectIkControl(mark);
+    if (mark) return;
 
     const hit = pickScenePoint(x, y);
     if (!hit) { clearBoneSelection(); return; }
@@ -4314,6 +4482,7 @@ function tick(now) {
   updateBoneLock();
   if (!ui.curvePanel.hidden) refreshCurves();
   if (!ui.ikPanel.hidden) refreshIkPanel();
+  updateIkGizmo();
 
   if (pivotHideAt && now > pivotHideAt) {
     viewer.hidePivot();
@@ -4415,4 +4584,6 @@ requestAnimationFrame(tick);
 }
 
 // デバッグ用
+window.__mcIkAxis = () => ikGizmo.axis;
+window.__mcIkPicked = () => (ikPick ? ikPick.key : null);
 window.__mc = { state, viewer, THREE, annotations, warp, sourceTime, playDuration, rebuildAllDynamics, setDynamicsEnabled, paint, setPaintMode, renderPaintLayers, handleFiles, refreshAll, pickScenePoint, nearestBoneToPoint, setBoneLock, updateBoneLock, collectCameras, renderCameraSelect, applyClipToActor };
