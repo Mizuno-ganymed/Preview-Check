@@ -9,7 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
-import { CurveView, CurveSet, AnimLayer } from './curves.js';
+import { CurveView, CurveSet, AnimLayer, evalChannel } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
 import { PoseGuide } from './poseGuide.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -98,6 +98,7 @@ const ui = {
   annoSave: $('anno-save'),
   annoLoad: $('anno-load'),
   annoFile: $('anno-file'),
+  gizmoHint: $('gizmo-hint'),
   ikPanel: $('panel-ik'),
   ikLimbs: $('ik-limbs'),
   ikBake: $('ik-bake'),
@@ -1666,6 +1667,7 @@ function onShortcutKey(e) {
       // カーブエディタでレイヤを編集中は、S でキーを打つ（Maya と同じ）
       if (curveHovered() && curveView.set?.layer) { curveView.insertKeys(sourceTime(state.time) * state.fps); break; }
       ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
+    case 'KeyE': toggleRotateGizmo(); break;
     case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
     default: break;
   }
@@ -1769,15 +1771,66 @@ ikGizmo.enabled = false;
 viewer.gizmos.add(ikGizmo.getHelper());
 let ikPick = null;                      // いまつかんでいるコントローラ（ikMarkerMap の値）
 let ikDrag = null;                      // ドラッグ中の控え
+let ikRotate = false;                   // IK のコントローラを、移動ではなく回転で動かす
+let boneGizmoOn = false;                // 選んだ骨に回転ギズモを出す（E で切り替え）
+let gizTarget = null;                   // ギズモが今つかんでいるもの { kind: 'ik' | 'bone', node, actor, label }
+let gizBlocked = null;                  // IK が動かしているので回せなかった骨（同じ案内を出し続けないため）
+
+let gizmoHintTimer = 0;
+function gizmoHint(text) {
+  ui.gizmoHint.textContent = text;
+  ui.gizmoHint.hidden = false;
+  clearTimeout(gizmoHintTimer);
+  gizmoHintTimer = setTimeout(() => { ui.gizmoHint.hidden = true; }, 4500);
+  if (!ui.ikPanel.hidden) ui.ikStatus.textContent = text;
+}
+
+const keyWord = () => (ui.curveMode.value === 'layer' ? 'レイヤのキー' : 'キー');
+
+/** ギズモでつかむもの。IK のコントローラが先、次に（回転ギズモがオンなら）選んでいる骨 */
+function resolveGizmoTarget() {
+  if (ikPick) return { kind: 'ik', node: ikPick.node, actor: ikPick.actor, label: ikPick.label, pole: ikPick.pole };
+  const bone = state.selectedBone;
+  if (!boneGizmoOn || !bone || recording) return null;
+  const actor = state.actors.find((a) => a.visible && a.action && isUnder(bone, a.root));
+  if (!actor || bone === actor.root || !bone.parent) return null;
+  // IK が動かしている骨は、回しても IK が上書きするので、つかませない
+  if (actor.ik && actor.ik.active) {
+    for (const key of Object.keys(actor.ik.rigs)) {
+      const ch = actor.ik.chains[key];
+      if (ch && (bone === ch.upper || bone === ch.lower || bone === ch.end)) {
+        if (gizBlocked !== bone) {
+          gizBlocked = bone;
+          gizmoHint(`${bone.name} は IK で動いているので、直接は回せません。IK のコントローラ（黄色の目印）を動かすか、「IK を使う」を外してください`);
+        }
+        return null;
+      }
+    }
+  }
+  gizBlocked = null;
+  return { kind: 'bone', node: bone, actor, label: bone.name };
+}
+
+/** 骨の回転ギズモのオン / オフ（E）。IK のコントローラをつかんでいるときは、移動と回転の切り替え */
+function toggleRotateGizmo() {
+  if (ikPick) {
+    if (ikPick.pole) { gizmoHint('ひじ・ひざの向きのコントローラは、移動だけです'); return; }
+    ikRotate = !ikRotate;
+    gizmoHint(ikRotate ? `${ikPick.label} を回します（E で移動に戻す）` : `${ikPick.label} を移動します（E で回転）`);
+    return;
+  }
+  boneGizmoOn = !boneGizmoOn;
+  gizBlocked = null;
+  if (!boneGizmoOn) gizmoHint('骨の回転ギズモをオフにしました');
+  else if (!state.selectedBone) gizmoHint('骨の回転ギズモをオンにしました。骨を選ぶと、回転の輪が出ます（E でオフ）');
+  else gizmoHint(`輪をドラッグすると ${state.selectedBone.name} が回り、今のフレームに${keyWord()}が入ります（E でオフ）`);
+}
 
 function selectIkControl(entry) {
   if (ikPick === entry) return;
   ikPick = entry || null;
-  ikGizmo.enabled = !!ikPick;
-  if (ikPick) ikGizmo.attach(ikProxy); else ikGizmo.detach();
+  ikRotate = false;
   if (!ikPick) return;
-  ikPick.node.updateWorldMatrix(true, false);
-  ikProxy.position.setFromMatrixPosition(ikPick.node.matrixWorld);
   // カーブエディタの「対象」も同じコントローラにする（キーが見える・Ctrl+Z が効く）
   const id = `ik-${ikPick.actor.id}-${ikPick.key}`;
   curveTargetSig = '';
@@ -1823,10 +1876,104 @@ function updateIkGizmo() {
     ikMarkerMap.delete(id);
     if (ikPick === e) selectIkControl(null);
   }
-  if (ikPick) {
-    ikGizmo.camera = cam;
-    if (!ikGizmo.dragging) ikProxy.position.copy(ikPick.mesh.position);
+
+  // ギズモを、つかんでいるものに合わせる
+  if (ikGizmo.dragging) return;
+  const target = resolveGizmoTarget();
+  if ((target ? target.node : null) !== (gizTarget ? gizTarget.node : null)) {
+    if (target) ikGizmo.attach(ikProxy); else ikGizmo.detach();
+    ikGizmo.enabled = !!target;
   }
+  gizTarget = target;
+  if (!target) return;
+  const mode = target.kind === 'bone' || (ikRotate && !target.pole) ? 'rotate' : 'translate';
+  if (ikGizmo.mode !== mode) {
+    ikGizmo.setMode(mode);
+    ikGizmo.setSpace(mode === 'rotate' ? 'local' : 'world');     // 回転は、その骨の軸で回す
+    ikGizmo.setSize(mode === 'rotate' ? 0.6 : 0.8);
+  }
+  ikGizmo.camera = cam;
+  target.node.updateWorldMatrix(true, false);
+  target.node.matrixWorld.decompose(ikProxy.position, ikProxy.quaternion, _gizScale);
+}
+const _gizScale = new THREE.Vector3();
+const _gizQ = new THREE.Quaternion();
+const _gizD = new THREE.Quaternion();
+const _gizE = new THREE.Euler();
+const RAD2DEG = 180 / Math.PI;
+const ROT_IDS = ['rx', 'ry', 'rz'];
+const nearAngle = (v, ref) => v + 360 * Math.round((ref - v) / 360);
+
+/** ギズモで回した分を、今のフレームのキーに書く */
+function applyRotateDrag() {
+  const { actor, node } = gizTarget;
+  const clip = actor.action ? actor.action.getClip() : null;
+  if (!clip) return;
+  const order = node.rotation.order;
+  const t = sourceTime(state.time);
+  // 回したあとの、親から見た向き
+  node.parent.updateWorldMatrix(true, false);
+  node.parent.matrixWorld.decompose(_v, _gizQ, _gizScale);
+  const want = _gizQ.invert().multiply(ikProxy.quaternion).normalize();
+  // いまレイヤが足している回転（元の向き = 今の向き × その逆）
+  const layer = actor.layer;
+  const w = layer && layer.enabled ? layer.weight : 0;
+  const lset = layer ? layer.sets.get(node.uuid) : null;
+  const cur = _gizD.identity();
+  if (lset && w && lset.hasKeys('rot')) {
+    _gizE.set(...ROT_IDS.map((id) => (evalChannel(lset.channel(id), t) * w) / RAD2DEG), order);
+    cur.setFromEuler(_gizE);
+  }
+  const toDeg = (q) => { _gizE.setFromQuaternion(q, order); return [_gizE.x * RAD2DEG, _gizE.y * RAD2DEG, _gizE.z * RAD2DEG]; };
+
+  if (ui.curveMode.value === 'layer') {
+    if (!actor.layer) {
+      actor.layer = new AnimLayer();
+      actor.layer.enabled = ui.layerEnable.checked;
+      actor.layer.weight = parseFloat(ui.layerWeight.value);
+    }
+    const lw = actor.layer.enabled ? actor.layer.weight : 0;
+    if (!(lw > 1e-3)) { gizmoHint('レイヤがオフ（またはウェイト 0）なので回せません。「レイヤを使う」を入れてください'); return; }
+    const set = actor.layer.setFor(node);
+    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
+    // 差分 = 元の向きの逆 × 回したあとの向き
+    const base = node.quaternion.clone().multiply(cur.clone().invert());
+    const deg = toDeg(base.invert().multiply(want));
+    ROT_IDS.forEach((id, k) => {
+      const c = set.channel(id);
+      const i = set.insertKey(c, t);
+      c.values[i] = nearAngle(deg[k] / lw, c.values[i]);
+    });
+  } else {
+    const set = curveSetFor(node, clip);
+    const ch = ROT_IDS.map((id) => set.channel(id));
+    if (ch.some((c) => !c || !c.times.length)) { gizmoHint(`${node.name} には回転のキーがありません。編集先を「レイヤ（差分）」にすると回せます`); return; }
+    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
+    let k = 0;
+    const T = ch[0].times;
+    for (let i = 1; i < T.length; i++) if (Math.abs(T[i] - t) < Math.abs(T[k] - t)) k = i;
+    // 元のカーブに入れる向き（レイヤの分を除く）。オイラー角は、今の値に近い表し方を選ぶ
+    const a = toDeg(want.clone().multiply(cur.clone().invert()));
+    const mid = 'XYZ'.indexOf(order[1]);
+    const old = ch.map((c) => c.values[k]);
+    const a1 = a.map((v, i) => nearAngle(v, old[i]));
+    const a2 = a.map((v, i) => nearAngle(i === mid ? 180 - v : v + 180, old[i]));
+    const far = (c) => Math.abs(c[0] - old[0]) + Math.abs(c[1] - old[1]) + Math.abs(c[2] - old[2]);
+    const next = far(a2) < far(a1) - 1e-3 ? a2 : a1;
+    const N = (parseFloat(ui.curveFalloff.value) || 0) / state.fps;
+    ch.forEach((c, ci) => {
+      const delta = next[ci] - old[ci];
+      c.values[k] += delta;
+      for (let i = 0; N > 0 && i < c.times.length; i++) {
+        const dist = Math.abs(c.times[i] - c.times[k]);
+        if (i !== k && dist < N) c.values[i] += delta * 0.5 * (1 + Math.cos((Math.PI * dist) / N));
+      }
+    });
+    set.apply(['rot']);
+  }
+  ikDrag.moved = true;
+  applyTime(true);
+  curveView.requestDraw();
 }
 
 /** 画面の (x, y) の近くにある目印。無ければ null */
@@ -1847,8 +1994,9 @@ const IK_AXES = [['tx', 'x'], ['ty', 'y'], ['tz', 'z']];
 
 /** ギズモを動かした分を、今のフレームのキーに書く */
 function applyIkDrag() {
-  if (!ikPick || !ikDrag) return;
-  const { actor, node } = ikPick;
+  if (!gizTarget || !ikDrag) return;
+  if (ikGizmo.mode === 'rotate') { applyRotateDrag(); return; }
+  const { actor, node } = gizTarget;
   const clip = actor.action ? actor.action.getClip() : null;
   if (!clip) return;
   actor.root.updateWorldMatrix(true, false);
@@ -1901,7 +2049,7 @@ ikGizmo.addEventListener('mouseUp', () => {
   curveKey = null;
   rebuildTrail();
   updateCurveStatus();
-  if (ikPick) ui.ikStatus.textContent = `${ikPick.label} を動かして、${currentFrame()} フレームに${ui.curveMode.value === 'layer' ? 'レイヤの' : ''}キーを入れました`;
+  if (gizTarget) gizmoHint(`${gizTarget.label} を${ikGizmo.mode === 'rotate' ? '回して' : '動かして'}、${currentFrame()} フレームに${keyWord()}を入れました`);
 });
 
 /* ------------------------------------------------------------------ *
@@ -4063,6 +4211,12 @@ function buildContextMenuItems() {
       },
     },
     {
+      label: '骨を回すギズモ',
+      hint: 'E',
+      checked: boneGizmoOn,
+      action: () => { if (ikPick) selectIkControl(null); toggleRotateGizmo(); },
+    },
+    {
       label: '姿勢ライン（腰・肩・背骨）',
       checked: ui.showPoseGuide.checked,
       action: () => { ui.showPoseGuide.checked = !ui.showPoseGuide.checked; },
@@ -4430,7 +4584,7 @@ setupViewportInput(ui.canvas, {
     const hit = annoHitAt(x, y);
     if (hit) { startNoteDrag(hit, x, y); return true; }
     // IK の移動ギズモの矢印の上なら、ギズモに任せる（スクラブしない）
-    return !!(ikPick && ikGizmo.axis);
+    return !!(gizTarget && ikGizmo.axis);
   },
 
   // 左クリック（動かさずに離した）: ボーン選択
@@ -4638,5 +4792,6 @@ requestAnimationFrame(tick);
 
 // デバッグ用
 window.__mcIkAxis = () => ikGizmo.axis;
+window.__mcGizmo = () => (gizTarget ? { kind: gizTarget.kind, name: gizTarget.node.name, mode: ikGizmo.mode } : null);
 window.__mcIkPicked = () => (ikPick ? ikPick.key : null);
 window.__mc = { state, viewer, THREE, annotations, warp, sourceTime, playDuration, rebuildAllDynamics, setDynamicsEnabled, paint, setPaintMode, renderPaintLayers, handleFiles, refreshAll, pickScenePoint, nearestBoneToPoint, setBoneLock, updateBoneLock, collectCameras, renderCameraSelect, applyClipToActor };
