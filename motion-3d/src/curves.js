@@ -191,8 +191,18 @@ class KeySet {
   pushUndo(snap = this.snapshot()) {
     this.undoStack.push(snap);
     if (this.undoStack.length > 100) this.undoStack.shift();
+    // 全体の「元に戻す」の履歴に、どのカーブを変えたかを知らせる
+    if (KeySet.onPush) KeySet.onPush(this);
+  }
+
+  /** snap の状態にする（元に戻す・やり直す用）。クリップへの書き戻しまで行う */
+  restoreSnap(snap) {
+    this._restore(snap);
+    if (this.everTouched) this.apply([...this.everTouched]);
   }
 }
+KeySet.onPush = null;
+export { KeySet };
 
 export class CurveSet extends KeySet {
   constructor(node, clip) {
