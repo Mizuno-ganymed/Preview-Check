@@ -170,6 +170,7 @@ const ui = {
   recMic: $('rec-mic'),
   recLevel: $('rec-level'),
   btnRecord: $('btn-record'),
+  btnSendImage: $('btn-send-image'),
   recStatus: $('rec-status'),
   planeColor: $('plane-color'),
   planeCell: $('plane-cell'),
@@ -4613,27 +4614,91 @@ renderClipSelect();
 requestAnimationFrame(tick);
 
 /* ------------------------------------------------------------------ *
- * MotionCheck Video の「3D で開く」から開かれたとき
- *   アドレスが ?from=video&k=<合言葉> で、開いた元のタブ（window.opener）が同じサイトのときだけ。
- *   「準備できた」を知らせると、元のタブが FBX（File）を送ってくるので、そのまま読み込む。
+ * MotionCheck Video との連携
+ *   Video の「MotionCheck 3D で開く」から開かれたとき：アドレスが ?from=video&k=<合言葉> で、
+ *   開いた元のタブ（window.opener）が同じサイトのときだけ。
+ *   ・「準備できた」を知らせると、元のタブが FBX（File）と、クリップのフレームレート・いまのフレームを
+ *     送ってくるので、読み込んで、同じフレームレート・同じフレームにする。
+ *   ・「現在の画像を送る」：いま見えている絵（録画と同じ重ね方・録画パネルの解像度）を元のタブへ送る。
+ *     元のタブが、同じフレームの位置に、参考画としてタイムラインに置く。
  * ------------------------------------------------------------------ */
+function setFps(fps) {
+  const n = Math.min(240, Math.max(1, Math.round(fps)));
+  const has = [...ui.fpsSelect.options].some((o) => o.value === String(n));
+  ui.fpsSelect.value = has ? String(n) : 'custom';
+  if (!has) ui.fpsCustom.value = String(n);
+  ui.fpsSelect.dispatchEvent(new Event('change', { bubbles: true }));
+}
 {
   const q = new URLSearchParams(location.search);
   const key = q.get('k');
-  if (q.get('from') === 'video' && key && window.opener) {
-    let got = false;
+  const linked = q.get('from') === 'video' && !!key && !!window.opener;
+  const waiting = new Map(); // 送った絵の番号 → 返事を受け取る関数
+  let got = false, sendSeq = 0;
+  if (linked) {
     window.addEventListener('message', async (e) => {
       const d = e.data;
-      if (got || e.origin !== location.origin || e.source !== window.opener) return;
-      if (!d || d.type !== 'mc3d-open' || d.key !== key || !Array.isArray(d.files)) return;
+      if (e.origin !== location.origin || e.source !== window.opener || !d || d.key !== key) return;
+      if (d.type === 'mc3d-image-done') { waiting.get(d.id)?.(d); waiting.delete(d.id); return; }
+      if (got || d.type !== 'mc3d-open' || !Array.isArray(d.files)) return;
       got = true;
       const files = d.files.filter((f) => f instanceof File);
       await handleFiles(files);
+      // クリップのフレームレートと、Video でいま映っているフレーム（0 から）に合わせる
+      let synced = '';
+      if (Number.isFinite(d.fps) && d.fps > 0) { setFps(d.fps); synced += ` / ${state.fps}fps`; }
+      if (Number.isFinite(d.frame) && state.duration > 0) { seekToFrame(d.frame); synced += ` / フレーム ${currentFrame()}（Video の ${Math.round(d.frame) + 1} フレーム目）`; }
       const before = ui.matchReport.innerHTML;
-      setReport(ui.matchReport, `<span class="ok">MotionCheck Video から:</span> ${esc(String(d.from || ''))} と同じ名前の FBX ${files.length} 件\n${files.map((f) => esc(f.name)).join('\n')}${before ? `\n\n${before}` : ''}`);
+      setReport(ui.matchReport, `<span class="ok">MotionCheck Video から:</span> ${esc(String(d.from || ''))} と同じ名前の FBX ${files.length} 件${esc(synced)}\n${files.map((f) => esc(f.name)).join('\n')}${before ? `\n\n${before}` : ''}`);
     });
     try { window.opener.postMessage({ type: 'mc3d-ready', key }, location.origin); } catch { /* 元のタブが閉じている */ }
   }
+
+  ui.btnSendImage.addEventListener('click', async () => {
+    if (!linked || window.opener.closed) {
+      setRecStatus('MotionCheck Video の「MotionCheck 3D で開く」から開いたときに使えます（元のタブを閉じたときは、もう一度そこから開いてください）');
+      return;
+    }
+    if (recording) { setRecStatus('録画中は送れません'); return; }
+    const { w, h } = outputSize();
+    const frame = currentFrame();
+    setPlaying(false);
+    hideContextMenu();
+    ui.btnSendImage.disabled = true;
+    let blob = null;
+    try {
+      // 録画と同じ手順で、出力の大きさの絵を 1 枚作る
+      viewer.beginCapture(w, h);
+      annotations.syncSize();
+      viewer.render();
+      annotations.drawComposite(frame);
+      blob = await new Promise((res) => ui.annoCanvas.toBlob(res, 'image/png'));
+    } catch (err) {
+      console.error(err);
+    } finally {
+      viewer.endCapture();
+      annotations.syncSize();
+    }
+    if (!blob) { ui.btnSendImage.disabled = false; setRecStatus('絵を作れませんでした'); return; }
+    const id = ++sendSeq;
+    const name = `${baseFileName()}_3d_f${String(frame).padStart(4, '0')}.png`;
+    setRecStatus('MotionCheck Video に送っています…');
+    const reply = new Promise((res) => {
+      waiting.set(id, res);
+      setTimeout(() => { if (waiting.delete(id)) res(null); }, 15000);
+    });
+    try {
+      window.opener.postMessage({ type: 'mc3d-image', key, id, file: new File([blob], name, { type: 'image/png' }), frame, fps: state.fps }, location.origin);
+    } catch (err) {
+      console.error(err);
+      waiting.get(id)?.(null);
+      waiting.delete(id);
+    }
+    const r = await reply;
+    ui.btnSendImage.disabled = false;
+    setRecStatus(!r ? 'MotionCheck Video から返事がありません（元のタブを閉じた・読み込み直したときは、もう一度「MotionCheck 3D で開く」から開いてください）'
+      : r.ok ? `送りました ${w}x${h}：MotionCheck Video の${r.text}` : `置けませんでした：${r.text}`);
+  });
 }
 
 // デバッグ用
