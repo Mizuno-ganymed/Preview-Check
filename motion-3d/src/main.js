@@ -1861,9 +1861,17 @@ function serializeMotionEdit() {
       if (!clip || set.clip !== clip || !set.edited || !isUnder(set.node, a.root)) continue;
       const channels = {};
       for (const c of set.channels) {
-        if (set.touched.has(c.group)) channels[c.id] = { times: f32list(c.times), values: f32list(c.values) };
+        if (!set.touched.has(c.group)) continue;
+        // orig は読み込んだときのキー。Maya へ戻すスクリプトが「どれだけ変えたか」を出すのに使う
+        const o = set.original.find((x) => x.id === c.id);
+        channels[c.id] = {
+          times: f32list(c.times),
+          values: f32list(c.values),
+          orig: { times: f32list(o.times), values: f32list(o.values) },
+        };
       }
-      base.push({ node: set.node.name, channels });
+      // order は回転のオイラー角の順番（three.js の書き方。'XYZ' は Z → Y → X の順に回す）
+      base.push({ node: set.node.name, order: set.node.rotation.order, channels });
     }
     const layer = [];
     for (const set of a.layer ? a.layer.sets.values() : []) {
@@ -1875,7 +1883,7 @@ function serializeMotionEdit() {
           times: f32list(c.times), values: f32list(c.values), tan: Array.from(c.tan), slope: f32list(c.slope),
         };
       }
-      layer.push({ node: set.node.name, channels });
+      layer.push({ node: set.node.name, order: set.node.rotation.order, channels });
     }
     if (base.length || layer.length) actors.push({ name: a.name, clip: a.clipLabel, base, layer });
   }

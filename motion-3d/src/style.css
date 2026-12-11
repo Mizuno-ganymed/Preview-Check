@@ -268,6 +268,7 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
 .curve-channels .btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
 .curve-channels .btn-grid .btn { padding: 2px 0; font-size: 10px; }
 #panel-curves .row.curve-tools > label { flex: 1 1 auto; font-size: 11px; white-space: nowrap; }
+.curve-link { color: var(--accent); font-size: 11px; white-space: nowrap; }
 .curve-tools[hidden] { display: none; }     /* .row の display:flex に負けないように */
 .curve-tools input[type=number] { width: 48px; }
 #panel-curves .row.curve-tools > label.chk { flex: 0 0 auto; }
