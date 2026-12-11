@@ -73,6 +73,7 @@ const ui = {
 
   cameraSelect: $('camera-select'),
   showCamIcons: $('show-cam-icons'),
+  camNavEdit: $('cam-nav-edit'),
   clipManual: $('clip-manual'),
   clipNear: $('clip-near'),
   clipFar: $('clip-far'),
@@ -1775,6 +1776,7 @@ let ikDrag = null;                      // ドラッグ中の控え
 let ikRotate = false;                   // IK のコントローラを、移動ではなく回転で動かす
 let boneGizmoOn = false;                // 選んだ骨に回転ギズモを出す（E で切り替え）
 let gizTarget = null;                   // ギズモが今つかんでいるもの { kind: 'ik' | 'bone', node, actor, label }
+let camPick = null;                     // いまつかんでいる FBX のカメラ（fbxCameras の要素）
 let gizBlocked = null;                  // IK が動かしているので回せなかった骨（同じ案内を出し続けないため）
 
 let gizmoHintTimer = 0;
@@ -1791,6 +1793,12 @@ const keyWord = () => (ui.curveMode.value === 'layer' ? 'レイヤのキー' : '
 /** ギズモでつかむもの。IK のコントローラが先、次に（回転ギズモがオンなら）選んでいる骨 */
 function resolveGizmoTarget() {
   if (ikPick) return { kind: 'ik', node: ikPick.node, actor: ikPick.actor, label: ikPick.label, pole: ikPick.pole };
+  if (camPick) {
+    // いま覗いているカメラは、選んだままにするが、ギズモは出さない（ビュー操作で動かす）
+    if (!fbxCameras.includes(camPick)) camPick = null;
+    else if (viewer.activeCamera === camPick.camera || !camPick.actor.action || recording) return null;
+    else return { kind: 'cam', node: camPick.node, actor: camPick.actor, label: `カメラ ${camPick.name}` };
+  }
   const bone = state.selectedBone;
   if (!boneGizmoOn || !bone || recording) return null;
   const actor = state.actors.find((a) => a.visible && a.action && isUnder(bone, a.root));
@@ -1814,6 +1822,11 @@ function resolveGizmoTarget() {
 
 /** 骨の回転ギズモのオン / オフ（E）。IK のコントローラをつかんでいるときは、移動と回転の切り替え */
 function toggleRotateGizmo() {
+  if (camPick && !ikPick) {
+    ikRotate = !ikRotate;
+    gizmoHint(ikRotate ? `カメラ ${camPick.name} を回します（E で移動に戻す）` : `カメラ ${camPick.name} を移動します（E で回転）`);
+    return;
+  }
   if (ikPick) {
     if (ikPick.pole) { gizmoHint('ひじ・ひざの向きのコントローラは、移動だけです'); return; }
     ikRotate = !ikRotate;
@@ -1832,6 +1845,7 @@ function selectIkControl(entry) {
   ikPick = entry || null;
   ikRotate = false;
   if (!ikPick) return;
+  camPick = null;
   // カーブエディタの「対象」も同じコントローラにする（キーが見える・Ctrl+Z が効く）
   const id = `ik-${ikPick.actor.id}-${ikPick.key}`;
   curveTargetSig = '';
@@ -1888,9 +1902,10 @@ function updateIkGizmo() {
   gizTarget = target;
   if (!target) return;
   const mode = target.kind === 'bone' || (ikRotate && !target.pole) ? 'rotate' : 'translate';
-  if (ikGizmo.mode !== mode) {
+  const space = mode === 'rotate' || target.kind === 'cam' ? 'local' : 'world';     // 回転とカメラは、そのものの軸で動かす
+  if (ikGizmo.mode !== mode || ikGizmo.space !== space) {
     ikGizmo.setMode(mode);
-    ikGizmo.setSpace(mode === 'rotate' ? 'local' : 'world');     // 回転は、その骨の軸で回す
+    ikGizmo.setSpace(space);
     ikGizmo.setSize(mode === 'rotate' ? 0.6 : 0.8);
   }
   ikGizmo.camera = cam;
@@ -1905,17 +1920,89 @@ const RAD2DEG = 180 / Math.PI;
 const ROT_IDS = ['rx', 'ry', 'rz'];
 const nearAngle = (v, ref) => v + 360 * Math.round((ref - v) / 360);
 
-/** ギズモで回した分を、今のフレームのキーに書く */
-function applyRotateDrag() {
-  const { actor, node } = gizTarget;
-  const clip = actor.action ? actor.action.getClip() : null;
-  if (!clip) return;
+/**
+ * キーの入れ先を決める。「編集先」がレイヤならレイヤ。元のカーブでも、そのノードに
+ * 元のキーが無ければレイヤに入れる（カメラ自身にキーが無く、親のロケーターが動いている FBX など）。
+ * @returns {'layer' | 'base' | null} null は、レイヤがオフで入れられないとき
+ */
+function keyDestination(actor, node, ids, drag) {
+  let dest = 'layer';
+  if (ui.curveMode.value !== 'layer') {
+    const clip = actor.action ? actor.action.getClip() : null;
+    const set = clip ? curveSetFor(node, clip) : null;
+    if (set && ids.every((id) => { const c = set.channel(id); return c && c.times.length; })) dest = 'base';
+    else drag.fallback = true;
+  }
+  if (dest === 'layer') {
+    if (!actor.layer) {
+      actor.layer = new AnimLayer();
+      actor.layer.enabled = ui.layerEnable.checked;
+      actor.layer.weight = parseFloat(ui.layerWeight.value);
+    }
+    const w = actor.layer.enabled ? actor.layer.weight : 0;
+    if (!(w > 1e-3)) { gizmoHint('レイヤがオフ（またはウェイト 0）なので動かせません。「レイヤを使う」を入れてください'); return null; }
+  }
+  drag.dest = dest;
+  return dest;
+}
+
+function dragUndo(drag, set) {
+  if (!drag.undo) drag.undo = new Set();
+  if (drag.undo.has(set)) return;
+  drag.undo.add(set);
+  set.pushUndo();
+}
+
+/** なじませ幅つきで、キー k の値を delta だけ動かす */
+function nudgeKey(c, k, delta) {
+  const N = (parseFloat(ui.curveFalloff.value) || 0) / state.fps;
+  c.values[k] += delta;
+  for (let i = 0; N > 0 && i < c.times.length; i++) {
+    const dist = Math.abs(c.times[i] - c.times[k]);
+    if (i !== k && dist < N) c.values[i] += delta * 0.5 * (1 + Math.cos((Math.PI * dist) / N));
+  }
+}
+
+function nearestKey(times, t) {
+  let k = 0;
+  for (let i = 1; i < times.length; i++) if (Math.abs(times[i] - t) < Math.abs(times[k] - t)) k = i;
+  return k;
+}
+
+const IK_AXES = [['tx', 'x'], ['ty', 'y'], ['tz', 'z']];
+
+/** ノードを、親から見た位置 want へ動かすキーを、今のフレームに書く */
+function writeNodePos(actor, node, want, drag) {
+  const dest = keyDestination(actor, node, ['tx', 'ty', 'tz'], drag);
+  if (!dest) return false;
+  const t = sourceTime(state.time);
+  if (dest === 'layer') {
+    const w = actor.layer.weight;
+    const set = actor.layer.setFor(node);
+    dragUndo(drag, set);
+    for (const [id, ax] of IK_AXES) {
+      const c = set.channel(id);
+      const i = set.insertKey(c, t);
+      c.values[i] += (want[ax] - node.position[ax]) / w;
+    }
+  } else {
+    const set = curveSetFor(node, actor.action.getClip());
+    dragUndo(drag, set);
+    for (const [id, ax] of IK_AXES) {
+      const c = set.channel(id);
+      nudgeKey(c, nearestKey(c.times, t), want[ax] - node.position[ax]);
+    }
+    set.apply(['pos']);
+  }
+  return true;
+}
+
+/** ノードを、親から見た向き want にするキーを、今のフレームに書く */
+function writeNodeRot(actor, node, want, drag) {
+  const dest = keyDestination(actor, node, ROT_IDS, drag);
+  if (!dest) return false;
   const order = node.rotation.order;
   const t = sourceTime(state.time);
-  // 回したあとの、親から見た向き
-  node.parent.updateWorldMatrix(true, false);
-  node.parent.matrixWorld.decompose(_v, _gizQ, _gizScale);
-  const want = _gizQ.invert().multiply(ikProxy.quaternion).normalize();
   // いまレイヤが足している回転（元の向き = 今の向き × その逆）
   const layer = actor.layer;
   const w = layer && layer.enabled ? layer.weight : 0;
@@ -1927,32 +2014,22 @@ function applyRotateDrag() {
   }
   const toDeg = (q) => { _gizE.setFromQuaternion(q, order); return [_gizE.x * RAD2DEG, _gizE.y * RAD2DEG, _gizE.z * RAD2DEG]; };
 
-  if (ui.curveMode.value === 'layer') {
-    if (!actor.layer) {
-      actor.layer = new AnimLayer();
-      actor.layer.enabled = ui.layerEnable.checked;
-      actor.layer.weight = parseFloat(ui.layerWeight.value);
-    }
-    const lw = actor.layer.enabled ? actor.layer.weight : 0;
-    if (!(lw > 1e-3)) { gizmoHint('レイヤがオフ（またはウェイト 0）なので回せません。「レイヤを使う」を入れてください'); return; }
-    const set = actor.layer.setFor(node);
-    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
+  if (dest === 'layer') {
+    const set = layer.setFor(node);
+    dragUndo(drag, set);
     // 差分 = 元の向きの逆 × 回したあとの向き
     const base = node.quaternion.clone().multiply(cur.clone().invert());
     const deg = toDeg(base.invert().multiply(want));
     ROT_IDS.forEach((id, k) => {
       const c = set.channel(id);
       const i = set.insertKey(c, t);
-      c.values[i] = nearAngle(deg[k] / lw, c.values[i]);
+      c.values[i] = nearAngle(deg[k] / w, c.values[i]);
     });
   } else {
-    const set = curveSetFor(node, clip);
+    const set = curveSetFor(node, actor.action.getClip());
     const ch = ROT_IDS.map((id) => set.channel(id));
-    if (ch.some((c) => !c || !c.times.length)) { gizmoHint(`${node.name} には回転のキーがありません。編集先を「レイヤ（差分）」にすると回せます`); return; }
-    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
-    let k = 0;
-    const T = ch[0].times;
-    for (let i = 1; i < T.length; i++) if (Math.abs(T[i] - t) < Math.abs(T[k] - t)) k = i;
+    dragUndo(drag, set);
+    const k = nearestKey(ch[0].times, t);
     // 元のカーブに入れる向き（レイヤの分を除く）。オイラー角は、今の値に近い表し方を選ぶ
     const a = toDeg(want.clone().multiply(cur.clone().invert()));
     const mid = 'XYZ'.indexOf(order[1]);
@@ -1961,20 +2038,196 @@ function applyRotateDrag() {
     const a2 = a.map((v, i) => nearAngle(i === mid ? 180 - v : v + 180, old[i]));
     const far = (c) => Math.abs(c[0] - old[0]) + Math.abs(c[1] - old[1]) + Math.abs(c[2] - old[2]);
     const next = far(a2) < far(a1) - 1e-3 ? a2 : a1;
-    const N = (parseFloat(ui.curveFalloff.value) || 0) / state.fps;
-    ch.forEach((c, ci) => {
-      const delta = next[ci] - old[ci];
-      c.values[k] += delta;
-      for (let i = 0; N > 0 && i < c.times.length; i++) {
-        const dist = Math.abs(c.times[i] - c.times[k]);
-        if (i !== k && dist < N) c.values[i] += delta * 0.5 * (1 + Math.cos((Math.PI * dist) / N));
-      }
-    });
+    ch.forEach((c, ci) => nudgeKey(c, k, next[ci] - old[ci]));
     set.apply(['rot']);
   }
-  ikDrag.moved = true;
+  return true;
+}
+
+/** どこにキーを入れたかの案内文 */
+function keyNote(drag) {
+  const where = drag.dest === 'layer' ? 'レイヤのキー' : 'キー';
+  return `${currentFrame()} フレームに${where}を入れました${drag.fallback && drag.dest === 'layer' ? '（元のカーブにキーが無いので、レイヤに入れています）' : ''}`;
+}
+
+/** カメラを選ぶ / 放す。選ぶと、カーブエディタの「対象」もそのカメラになる */
+function selectCamera(entry, { quiet = false } = {}) {
+  if (camPick === (entry || null)) return;
+  camPick = entry || null;
+  ikRotate = false;
+  if (!camPick) return;
+  if (ikPick) { ikPick = null; }
+  const id = camPick.id;
+  curveTargetSig = '';
+  refreshCurves();
+  if ([...ui.curveTarget.options].some((o) => o.value === id)) { ui.curveTarget.value = id; curveKey = null; }
+  if (!quiet) gizmoHint(`カメラ ${camPick.name} をつかみました。矢印で移動、E で回転に切り替え。動かすと今のフレームにキーが入ります`);
+}
+
+/* ------------------------------------------------------------------ *
+ * カメラビューのまま、ビュー操作でカメラを動かす（Maya のルックスルー）
+ *   右ドラッグ … カーソルの下の点を中心に、カメラを回す
+ *   中ドラッグ … カメラを上下左右に動かす
+ *   ホイール   … カメラを前後に動かす
+ * 動かした分は、今のフレームのキーになる（入れ先は IK やカメラのギズモと同じ）。
+ * ------------------------------------------------------------------ */
+const _navM = new THREE.Matrix4();
+const _navM2 = new THREE.Matrix4();
+const _navPos = new THREE.Vector3();
+const _navQuat = new THREE.Quaternion();
+const _navScale = new THREE.Vector3();
+const _navLP = new THREE.Vector3();
+const _navLQ = new THREE.Quaternion();
+const _navLS = new THREE.Vector3();
+const _navQ = new THREE.Quaternion();
+const _navAxis = new THREE.Vector3();
+const NAV_UP = new THREE.Vector3(0, 1, 0);
+let camNav = null;            // ドラッグ中の控え { entry, drag, dist }
+let camNavWheel = null;       // ホイールの連続操作を 1 回の取り消しにまとめる { entry, drag, at }
+let camNavHintAt = 0;
+
+/**
+ * カメラビューでの回転の中心・距離の基準を決める。ふだんの決め方（resolveOrbitPivot）で決めた点が
+ * 画面の外にあるときは、同じ奥行きの、画面の真ん中の点にする（見えない点を中心に回ると、画が大きく飛ぶ）。
+ */
+function resolveCamNavPivot(clientX, clientY) {
+  resolveOrbitPivot(clientX, clientY);
+  const cam = viewer.activeCamera;
+  cam.updateWorldMatrix(true, false);
+  _navLP.copy(_orbitPivot).project(cam);
+  if (Math.abs(_navLP.x) <= 1 && Math.abs(_navLP.y) <= 1 && _navLP.z > -1 && _navLP.z < 1) return;
+  cam.matrixWorld.decompose(_navPos, _navQuat, _navScale);
+  _navAxis.set(0, 0, -1).applyQuaternion(_navQuat);
+  const depth = Math.max(_navLP.copy(_orbitPivot).sub(_navPos).dot(_navAxis), viewer.unit * 0.5);
+  _orbitPivot.copy(_navPos).addScaledVector(_navAxis, depth);
+}
+
+function activeFbxCamera() {
+  return fbxCameras.find((c) => c.camera === viewer.activeCamera) || null;
+}
+
+/** カメラビューでの操作を始められるなら、控えを作って返す */
+function camNavStart() {
+  const entry = activeFbxCamera();
+  if (!entry || recording) return null;
+  if (!ui.camNavEdit.checked || !entry.actor.action) {
+    if (performance.now() - camNavHintAt > 5000) {
+      camNavHintAt = performance.now();
+      gizmoHint(ui.camNavEdit.checked
+        ? 'このカメラにはモーションが当たっていないので、動かせません'
+        : 'カメラパネルの「ビュー操作でカメラを動かす」を入れると、カメラビューのままカメラを動かせます');
+    }
+    return null;
+  }
+  setPlaying(false);
+  entry.camera.updateWorldMatrix(true, false);
+  entry.camera.matrixWorld.decompose(_navPos, _navQuat, _navScale);
+  return { entry, drag: { moved: false }, dist: Math.max(_navPos.distanceTo(_orbitPivot), viewer.unit * 0.05) };
+}
+
+/** 見ているカメラを、ワールドの位置 pos・向き quat（quat を省くと位置だけ）にするキーを書く */
+function camNavWrite(nav, pos, quat) {
+  const { entry, drag } = nav;
+  const view = entry.camera;
+  const node = entry.node;
+  view.updateWorldMatrix(true, false);
+  view.matrixWorld.decompose(_navLP, _navLQ, _navScale);
+  _navM.compose(pos, quat || _navLQ, _navScale);
+  // 見るためのカメラは、FBX のカメラノードの子（向きを直してある）。ノードの位置と向きに直す
+  if (view !== node) { view.updateMatrix(); _navM.multiply(_navM2.copy(view.matrix).invert()); }
+  node.parent.updateWorldMatrix(true, false);
+  _navM.premultiply(_navM2.copy(node.parent.matrixWorld).invert());
+  _navM.decompose(_navLP, _navLQ, _navLS);
+  let ok = writeNodePos(entry.actor, node, _navLP, drag);
+  if (ok && quat) ok = writeNodeRot(entry.actor, node, _navLQ.normalize(), drag);
+  if (!ok) return;
+  drag.moved = true;
   applyTime(true);
   curveView.requestDraw();
+}
+
+function camNavOrbit(nav, dTheta, dPhi) {
+  const view = nav.entry.camera;
+  view.updateWorldMatrix(true, false);
+  view.matrixWorld.decompose(_navPos, _navQuat, _navScale);
+  _navQ.setFromAxisAngle(NAV_UP, -dTheta);
+  _navAxis.set(1, 0, 0).applyQuaternion(_navQuat).normalize();
+  _navQ.multiply(new THREE.Quaternion().setFromAxisAngle(_navAxis, -dPhi));
+  _navPos.sub(_orbitPivot).applyQuaternion(_navQ).add(_orbitPivot);
+  camNavWrite(nav, _navPos, _navQuat.premultiply(_navQ));
+}
+
+/** right / up / forward（カメラから見た向き）へ、それぞれの量だけ動かす */
+function camNavMove(nav, right, up, forward) {
+  const view = nav.entry.camera;
+  view.updateWorldMatrix(true, false);
+  view.matrixWorld.decompose(_navPos, _navQuat, _navScale);
+  _navPos.add(_navAxis.set(right, up, -forward).applyQuaternion(_navQuat));
+  camNavWrite(nav, _navPos, null);
+}
+
+function camNavEnd(nav) {
+  if (!nav || !nav.drag.moved) return;
+  curveKey = null;
+  rebuildTrail();
+  updateCurveStatus();
+  gizmoHint(`カメラ ${nav.entry.name} を動かして、${keyNote(nav.drag)}`);
+}
+
+/* 中ドラッグとホイール。フリーカメラのときは OrbitControls の仕事なので、何もしない */
+ui.canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 1 || viewer.usingFreeCamera) return;
+  resolveCamNavPivot(e.clientX, e.clientY);
+  camNav = camNavStart();
+  if (!camNav) return;
+  camNav.middle = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointermove', (e) => {
+  if (!camNav || !camNav.middle) return;
+  const dx = e.clientX - camNav.middle.x;
+  const dy = e.clientY - camNav.middle.y;
+  if (!dx && !dy) return;
+  camNav.middle = { x: e.clientX, y: e.clientY };
+  const cam = camNav.entry.camera;
+  const perPx = (2 * camNav.dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(ui.canvas.clientHeight, 1);
+  camNavMove(camNav, -dx * perPx, dy * perPx, 0);
+});
+window.addEventListener('pointerup', (e) => {
+  if (e.button !== 1 || !camNav || !camNav.middle) return;
+  camNavEnd(camNav);
+  camNav = null;
+});
+ui.canvas.addEventListener('wheel', (e) => {
+  if (viewer.usingFreeCamera) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (!camNavWheel || now - camNavWheel.at > 600 || camNavWheel.entry !== activeFbxCamera()) {
+    resolveCamNavPivot(e.clientX, e.clientY);
+    camNavWheel = camNavStart();
+    if (!camNavWheel) return;
+  }
+  camNavWheel.at = now;
+  const step = THREE.MathUtils.clamp(-e.deltaY / 100, -3, 3) * 0.1;
+  camNavMove(camNavWheel, 0, 0, camNavWheel.dist * step);
+  camNavWheel.dist = Math.max(camNavWheel.dist * (1 - step), viewer.unit * 0.05);
+  clearTimeout(camNavWheel.timer);
+  const nav = camNavWheel;
+  nav.timer = setTimeout(() => camNavEnd(nav), 500);
+}, { passive: false });
+
+/** 画面の (x, y) の近くにあるカメラアイコン。無ければ null */
+function cameraIconAt(clientX, clientY) {
+  const rect = ui.canvas.getBoundingClientRect();
+  let best = null;
+  let bestD = 22;       // px
+  for (const c of fbxCameras) {
+    if (!c.icon.visible) continue;
+    _v.copy(c.icon.position).project(viewer.activeCamera);
+    if (_v.z < -1 || _v.z > 1) continue;
+    const d = Math.hypot(rect.left + (_v.x * 0.5 + 0.5) * rect.width - clientX, rect.top + (-_v.y * 0.5 + 0.5) * rect.height - clientY);
+    if (d < bestD) { best = c; bestD = d; }
+  }
+  return best;
 }
 
 /** 画面の (x, y) の近くにある目印。無ければ null */
@@ -1991,66 +2244,35 @@ function ikMarkerAt(clientX, clientY) {
   return best;
 }
 
-const IK_AXES = [['tx', 'x'], ['ty', 'y'], ['tz', 'z']];
-
 /** ギズモを動かした分を、今のフレームのキーに書く */
 function applyIkDrag() {
   if (!gizTarget || !ikDrag) return;
-  if (ikGizmo.mode === 'rotate') { applyRotateDrag(); return; }
   const { actor, node } = gizTarget;
-  const clip = actor.action ? actor.action.getClip() : null;
-  if (!clip) return;
-  actor.root.updateWorldMatrix(true, false);
-  const want = actor.root.worldToLocal(ikProxy.position.clone());      // コントローラの親はモデルのいちばん上のノード
-  const t = sourceTime(state.time);
-  if (ui.curveMode.value === 'layer') {
-    if (!actor.layer) {
-      actor.layer = new AnimLayer();
-      actor.layer.enabled = ui.layerEnable.checked;
-      actor.layer.weight = parseFloat(ui.layerWeight.value);
-    }
-    const w = actor.layer.enabled ? actor.layer.weight : 0;
-    if (!(w > 1e-3)) { ui.ikStatus.textContent = 'レイヤがオフ（またはウェイト 0）なので動かせません。「レイヤを使う」を入れてください'; return; }
-    const set = actor.layer.setFor(node);
-    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
-    for (const [id, ax] of IK_AXES) {
-      const c = set.channel(id);
-      const i = set.insertKey(c, t);
-      c.values[i] += (want[ax] - node.position[ax]) / w;
-    }
+  if (!actor.action) return;
+  node.parent.updateWorldMatrix(true, false);
+  let ok;
+  if (ikGizmo.mode === 'rotate') {
+    node.parent.matrixWorld.decompose(_v, _gizQ, _gizScale);
+    ok = writeNodeRot(actor, node, _gizQ.invert().multiply(ikProxy.quaternion).normalize(), ikDrag);
   } else {
-    const set = curveSetFor(node, clip);
-    if (!ikDrag.undo) { set.pushUndo(); ikDrag.undo = true; }
-    const N = (parseFloat(ui.curveFalloff.value) || 0) / state.fps;
-    for (const [id, ax] of IK_AXES) {
-      const c = set.channel(id);
-      if (!c || !c.times.length) continue;
-      let k = 0;
-      for (let i = 1; i < c.times.length; i++) if (Math.abs(c.times[i] - t) < Math.abs(c.times[k] - t)) k = i;
-      const delta = want[ax] - node.position[ax];
-      c.values[k] += delta;
-      for (let i = 0; N > 0 && i < c.times.length; i++) {
-        const dist = Math.abs(c.times[i] - c.times[k]);
-        if (i !== k && dist < N) c.values[i] += delta * 0.5 * (1 + Math.cos((Math.PI * dist) / N));
-      }
-    }
-    set.apply(['pos']);
+    ok = writeNodePos(actor, node, node.parent.worldToLocal(ikProxy.position.clone()), ikDrag);
   }
+  if (!ok) return;
   ikDrag.moved = true;
   applyTime(true);
   curveView.requestDraw();
 }
 
-ikGizmo.addEventListener('mouseDown', () => { ikDrag = { undo: false, moved: false }; setPlaying(false); });
+ikGizmo.addEventListener('mouseDown', () => { ikDrag = { moved: false }; setPlaying(false); });
 ikGizmo.addEventListener('objectChange', applyIkDrag);
 ikGizmo.addEventListener('mouseUp', () => {
-  const moved = ikDrag && ikDrag.moved;
+  const drag = ikDrag;
   ikDrag = null;
-  if (!moved) return;
+  if (!drag || !drag.moved) return;
   curveKey = null;
   rebuildTrail();
   updateCurveStatus();
-  if (gizTarget) gizmoHint(`${gizTarget.label} を${ikGizmo.mode === 'rotate' ? '回して' : '動かして'}、${currentFrame()} フレームに${keyWord()}を入れました`);
+  if (gizTarget) gizmoHint(`${gizTarget.label} を${ikGizmo.mode === 'rotate' ? '回して' : '動かして'}、${keyNote(drag)}`);
 });
 
 /* ------------------------------------------------------------------ *
@@ -2832,6 +3054,7 @@ function applyCameraSelect() {
   viewer.setActiveCamera(entry ? entry.camera : null);
   // FBX のカメラを見ているあいだは、自由カメラ向けの追従系を止める
   const free = viewer.usingFreeCamera;
+  viewer.controls.enabled = free;      // カメラビューの中ドラッグとホイールは、こちらで受ける
   ui.camFollow.disabled = !free;
   ui.camBoneLock.disabled = !free;
   ui.camAnim.disabled = !free;
@@ -2842,7 +3065,15 @@ function applyCameraSelect() {
     : 'FBX のカメラを使用中はフリーカメラにキーを打てません';
 }
 
-ui.cameraSelect.addEventListener('change', applyCameraSelect);
+ui.cameraSelect.addEventListener('change', () => {
+  applyCameraSelect();
+  // 切り替えた先のカメラを、選択状態にする（カーブエディタの対象にも出る）
+  const entry = activeFbxCamera();
+  if (!entry) return;
+  selectIkControl(null);
+  selectCamera(entry, { quiet: true });
+  gizmoHint(`カメラ ${entry.name} に切り替えて、選択しました${ui.camNavEdit.checked && entry.actor.action ? '。右ドラッグ・中ドラッグ・ホイールで、このカメラを動かせます' : ''}`);
+});
 
 /* --- 自由カメラのキーフレーム --------------------------------------- *
  * 位置・注視点・up をそのまま記録して、フレーム間で線形に補間する。
@@ -4220,7 +4451,7 @@ function buildContextMenuItems() {
       label: '骨を回すギズモ',
       hint: 'E',
       checked: boneGizmoOn,
-      action: () => { if (ikPick) selectIkControl(null); toggleRotateGizmo(); },
+      action: () => { if (ikPick) selectIkControl(null); selectCamera(null); toggleRotateGizmo(); },
     },
     {
       label: '姿勢ライン（腰・肩・背骨）',
@@ -4455,7 +4686,7 @@ function pickScenePoint(clientX, clientY) {
 
   _ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   _ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(_ndc, viewer.camera);
+  raycaster.setFromCamera(_ndc, viewer.activeCamera);
 
   // 1) モデル表面との交点。GPU の深度読み戻しなら三角形数によらず一定コスト。
   //    使えない環境（EXT_color_buffer_float 無し）だけ CPU レイキャストに落ちる。
@@ -4483,7 +4714,7 @@ function pickScenePoint(clientX, clientY) {
     a.root.updateMatrixWorld(true);
     for (const b of a.bones) {
       _boneWorld.setFromMatrixPosition(b.matrixWorld);
-      _projected.copy(_boneWorld).project(viewer.camera);
+      _projected.copy(_boneWorld).project(viewer.activeCamera);
       if (_projected.z < -1 || _projected.z > 1) continue;
       const dx = (_projected.x - _ndc.x) * rect.width * 0.5;
       const dy = (_projected.y - _ndc.y) * rect.height * 0.5;
@@ -4601,6 +4832,9 @@ setupViewportInput(ui.canvas, {
     const mark = ikMarkerAt(x, y);
     selectIkControl(mark);
     if (mark) return;
+    const camIcon = cameraIconAt(x, y);
+    selectCamera(camIcon);
+    if (camIcon) return;
 
     const hit = pickScenePoint(x, y);
     if (!hit) { clearBoneSelection(); return; }
@@ -4638,13 +4872,22 @@ setupViewportInput(ui.canvas, {
 
   // 右ドラッグ: カーソルの下にある点を中心にカメラを回す
   onRightDown: (x, y) => {
-    if (!viewer.usingFreeCamera) return;
+    if (!viewer.usingFreeCamera) {
+      // カメラビュー：カーソルの下の点を中心に、カメラそのものを回す
+      resolveCamNavPivot(x, y);
+      camNav = camNavStart();
+      if (camNav) { viewer.showPivot(_orbitPivot); pivotHideAt = Infinity; }
+      return;
+    }
     resolveOrbitPivot(x, y);
     viewer.showPivot(_orbitPivot);
     pivotHideAt = Infinity;      // ボタンを離すまで出しておく
   },
   onRightDrag: (dx, dy, height) => {
-    if (!viewer.usingFreeCamera) return;
+    if (!viewer.usingFreeCamera) {
+      if (camNav && !camNav.middle) camNavOrbit(camNav, (2 * Math.PI * dx) / Math.max(height, 1), (2 * Math.PI * dy) / Math.max(height, 1));
+      return;
+    }
     const h = Math.max(height, 1);
     viewer.orbitAroundPivot(
       _orbitPivot,
@@ -4653,6 +4896,7 @@ setupViewportInput(ui.canvas, {
     );
   },
   onRightUp: () => {
+    if (camNav && !camNav.middle) { camNavEnd(camNav); camNav = null; }
     // 離してからも少しだけ残して、どこを中心に回ったか見えるようにする
     pivotHideAt = performance.now() + 800;
   },
@@ -4862,6 +5106,7 @@ function setFps(fps) {
 
 // デバッグ用
 window.__mcIkAxis = () => ikGizmo.axis;
+window.__mcCams = () => fbxCameras;
 window.__mcGizmo = () => (gizTarget ? { kind: gizTarget.kind, name: gizTarget.node.name, mode: ikGizmo.mode } : null);
 window.__mcIkPicked = () => (ikPick ? ikPick.key : null);
 window.__mc = { state, viewer, THREE, annotations, warp, sourceTime, playDuration, rebuildAllDynamics, setDynamicsEnabled, paint, setPaintMode, renderPaintLayers, handleFiles, refreshAll, pickScenePoint, nearestBoneToPoint, setBoneLock, updateBoneLock, collectCameras, renderCameraSelect, applyClipToActor };
