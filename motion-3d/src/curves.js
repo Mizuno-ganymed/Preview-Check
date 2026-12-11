@@ -484,8 +484,10 @@ export class CurveView {
     // 書きかけの付箋などの文章欄は、通りすがりに閉じてしまわないよう除く。
     const takeKeys = () => {
       this.hover = true;
-      const active = document.activeElement;
-      if (active && active !== document.body && active.tagName !== 'TEXTAREA' && !active.isContentEditable) active.blur();
+      // （パネルは別ウインドウへ移ることがあるので、document は毎回キャンバスから取る）
+      const doc = canvas.ownerDocument;
+      const active = doc.activeElement;
+      if (active && active !== doc.body && active.tagName !== 'TEXTAREA' && !active.isContentEditable) active.blur();
     };
     canvas.addEventListener('pointerenter', takeKeys);
     canvas.addEventListener('pointermove', takeKeys);
@@ -693,7 +695,9 @@ export class CurveView {
 
   requestDraw() {
     if (this._raf) return;
-    this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); });
+    // 別ウインドウに出ているときは、そのウインドウの描画の拍子で描く
+    const win = this.canvas.ownerDocument.defaultView || window;
+    this._raf = win.requestAnimationFrame(() => { this._raf = 0; this.draw(); });
   }
 
   /* ---------------- 座標の換算（CSS px） ---------------- */
@@ -752,7 +756,8 @@ export class CurveView {
 
   _onDown(e) {
     // 数値欄に入力したあとでも、カーブの上のキー操作（Delete / Ctrl+Z / A / F）が効くようにする
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    const doc = this.canvas.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
     const [x, y] = this._local(e);
     let mode = null;
     if (e.button === 1 || (e.button === 0 && e.altKey)) mode = 'pan';
@@ -939,14 +944,15 @@ export class CurveView {
     const canvas = this.canvas;
     const { w, h } = this._size();
     if (w < 2 || h < 2) return;       // 畳んでいる・隠れている
-    const dpr = window.devicePixelRatio || 1;
+    const win = canvas.ownerDocument.defaultView || window;
+    const dpr = win.devicePixelRatio || 1;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(canvas);
+    const css = win.getComputedStyle(canvas);
     const col = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
     const cLine = col('--line', '#3a3f4b');
     const cMuted = col('--muted', '#8b93a3');

@@ -112,6 +112,7 @@ const ui = {
   curveMain: $('curve-main'),
   curveMax: $('curve-max'),
   curveGrip: $('curve-grip'),
+  curvePopout: $('curve-popout'),
   curveSave: $('curve-save'),
   curveLoad: $('curve-load'),
   curveFile: $('curve-file'),
@@ -1422,6 +1423,8 @@ function panelTitle(panel) {
 }
 
 function setPanelVisible(panel, on) {
+  // 別ウインドウに出しているカーブエディタをしまうときは、先にビューへ戻す
+  if (!on && panel === ui.curvePanel && curvePopup) dockCurvePanel();
   panel.hidden = !on;
   if (!on) return;
   panel.style.zIndex = ++panelZ;
@@ -1614,7 +1617,8 @@ ui.btnSidebarR.addEventListener('click', () => {
   requestAnimationFrame(() => viewer.resize());
 });
 
-window.addEventListener('keydown', (e) => {
+/* カーブエディタを別ウインドウに出しているときは、そのウインドウからも同じ関数を呼ぶ */
+function onShortcutKey(e) {
   const t = e.target;
   if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
   const step = e.shiftKey ? 10 : 1;
@@ -1651,7 +1655,8 @@ window.addEventListener('keydown', (e) => {
     case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
     default: break;
   }
-});
+}
+window.addEventListener('keydown', onShortcutKey);
 
 /* ================================================================== *
  * カーブエディタ（表示）
@@ -2006,6 +2011,7 @@ let curveRestore = null;      // 最大化する前の位置と大きさ（最�
 /** グラフの部分を w × h にする（パネルの今の位置から、ビューに収まる範囲で） */
 function setCurveSize(w, h) {
   const panel = ui.curvePanel;
+  if (curvePopup) return;       // 別ウインドウでは、ウインドウの大きさがそのままパネルの大きさ
   const area = panel.parentElement.getBoundingClientRect();
   // 横の余白は、枠と内側の余白ぶんだけ（グラフを細くするとボタンの行のほうが幅を決めるので、
   // パネルの幅との差では測れない）
@@ -2070,6 +2076,79 @@ window.addEventListener('resize', () => {
   if (curveRestore) setCurveSize(Infinity, Infinity);
   else setCurveSize(ui.curveMain.offsetWidth, ui.curveMain.offsetHeight);
 });
+
+/* ------------------------------------------------------------------ *
+ * カーブエディタを別ウインドウに出す
+ *
+ * 小さなウインドウを開いて、パネルの要素をそのままそちらへ引っ越す（作り直さない）。
+ * ボタンやキャンバスに付けた処理は要素と一緒に動くので、中身は同じものが動き続ける。
+ * 3D のビューと再生はこのページに残るので、**このページは開いたままにする**。
+ * ウインドウを閉じるか「ビューに戻す」を押すと、パネルは元の場所へ戻る。
+ * ------------------------------------------------------------------ */
+let curvePopup = null;        // 開いている別ウインドウ
+let curveHome = null;         // パネルが元いた場所の目印
+
+function popOutCurvePanel() {
+  if (curvePopup) return;
+  const w = window.open('', 'motioncheck3d-curves', 'popup,width=1100,height=680');
+  if (!w) {
+    ui.curveFileStatus.textContent = '別ウインドウを開けませんでした（ブラウザがポップアップを止めています。許可してからもう一度押してください）';
+    return;
+  }
+  setCurveMaximized(false);
+  const doc = w.document;
+  doc.head.innerHTML = '';
+  doc.body.innerHTML = '';
+  doc.title = 'カーブエディタ - MotionCheck 3D';
+  doc.documentElement.lang = 'ja';
+  // 見た目は、このページのスタイルをそのまま写す（読み込み直さないので、オフラインでも同じに出る）
+  const style = doc.createElement('style');
+  for (const sheet of document.styleSheets) {
+    try {
+      style.textContent += [...sheet.cssRules].map((r) => r.cssText).join('\n');
+    } catch { /* 読めないスタイル（よそのサイトのもの）は飛ばす */ }
+  }
+  doc.head.appendChild(style);
+  doc.body.className = 'curve-popup';
+
+  const panel = ui.curvePanel;
+  // リンク（Maya へ戻すスクリプト）は、引っ越し先でも同じ場所を指すように絶対アドレスにしておく
+  for (const link of panel.querySelectorAll('a[href]')) link.href = link.href;   // eslint-disable-line no-self-assign
+  curveHome = document.createComment('curve panel');
+  panel.before(curveHome);
+  panel.classList.remove('collapsed');
+  panel.classList.add('popped');
+  doc.body.appendChild(doc.adoptNode(panel));
+  curvePopup = w;
+  ui.curvePopout.textContent = 'ビューに戻す';
+  ui.curvePopout.title = 'カーブエディタを、元のビューの中へ戻す';
+
+  w.addEventListener('keydown', onShortcutKey);
+  // 閉じられたら、パネルを持ち帰る（pagehide は、閉じる・読み込み直しのどちらでも来る）
+  w.addEventListener('pagehide', () => dockCurvePanel());
+  w.addEventListener('resize', () => curveView.requestDraw());
+  curveView.requestDraw();
+}
+
+function dockCurvePanel() {
+  const w = curvePopup;
+  if (!w) return;
+  curvePopup = null;
+  const panel = ui.curvePanel;
+  panel.classList.remove('popped');
+  curveHome.replaceWith(document.adoptNode(panel));
+  curveHome = null;
+  ui.curvePopout.textContent = '別ウインドウ';
+  ui.curvePopout.title = 'カーブエディタを別のウインドウに出す（別のモニターに置けます）';
+  try { w.close(); } catch { /* もう閉じている */ }
+  if (!panel.hidden && panel.style.left) clampPanel(panel, parseFloat(panel.style.left), parseFloat(panel.style.top));
+  setCurveSize(ui.curveMain.offsetWidth, ui.curveMain.offsetHeight);
+  curveView.requestDraw();
+}
+
+ui.curvePopout.addEventListener('click', () => (curvePopup ? dockCurvePanel() : popOutCurvePanel()));
+// このページを閉じる・読み込み直すときは、別ウインドウも閉じる（中身の無い窓が残らないように）
+window.addEventListener('pagehide', () => { if (curvePopup) curvePopup.close(); });
 
 ui.curveTarget.addEventListener('change', () => { curveKey = null; });
 ui.curveFit.addEventListener('click', () => curveView.fit());
