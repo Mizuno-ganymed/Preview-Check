@@ -627,3 +627,14 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
 .ik-limbs .ik-chain { color: var(--muted, #9aa); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ik-limbs .ik-chain.ok { color: inherit; }
 .ik-limbs .btn { padding: 1px 6px; font-size: 11px; }
+
+/* ギズモの操作の案内（ビューの上の真ん中に、少しのあいだ出す） */
+.gizmo-hint {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+  max-width: 70%;
+  font-size: 12px; color: #fff;
+  background: rgba(0,0,0,.6);
+  border-radius: 4px;
+  padding: 4px 10px;
+  pointer-events: none;
+}
