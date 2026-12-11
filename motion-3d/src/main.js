@@ -9,7 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
-import { CurveView, CurveSet, AnimLayer, evalChannel } from './curves.js';
+import { CurveView, CurveSet, AnimLayer, KeySet, evalChannel } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
 import { PoseGuide, makeDepthClearer } from './poseGuide.js';
 import { initCompGuides } from './compGuides.js';
@@ -101,6 +101,8 @@ const ui = {
   annoLoad: $('anno-load'),
   annoFile: $('anno-file'),
   gizmoHint: $('gizmo-hint'),
+  btnUndo: $('btn-undo'),
+  btnRedo: $('btn-redo'),
   navScheme: $('nav-scheme'),
   navSchemeHelp: $('nav-scheme-help'),
   ikPanel: $('panel-ik'),
@@ -1645,7 +1647,7 @@ function onShortcutKey(e) {
   // Ctrl+S（保存）や Ctrl+F（検索）など、ブラウザの操作と取り違えないように、
   // 修飾キーを押しているときは文字キーのショートカットを走らせない（Ctrl+Z だけは別）。
   const mod = e.ctrlKey || e.metaKey || e.altKey;
-  if (mod && /^Key/.test(e.code) && e.code !== 'KeyZ') return;
+  if (mod && /^Key/.test(e.code) && e.code !== 'KeyZ' && e.code !== 'KeyY') return;
   switch (e.code) {
     case 'Space': e.preventDefault(); setPlaying(!state.playing); break;
     case 'ArrowLeft': e.preventDefault(); setPlaying(false); seekToFrame(currentFrame() - step); break;
@@ -1659,10 +1661,16 @@ function onShortcutKey(e) {
     case 'KeyZ':
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        if (curveHovered()) { curveView.undo(); break; }
+        // ペイントモード中はペイントの線を、それ以外は動きの編集を戻す
+        if (!state.paintMode && e.shiftKey) { redoEdit(); break; }
+        if (!state.paintMode && undoEdit()) break;
+        if (!state.paintMode && editHistory.redo.length) break;   // 戻し切ったあとに、ペイントまで消さない
         paint.undo();
         renderPaintLayers();
       }
+      break;
+    case 'KeyY':
+      if ((e.ctrlKey || e.metaKey) && !state.paintMode) { e.preventDefault(); redoEdit(); }
       break;
     case 'Delete':
     case 'Backspace':
@@ -2417,7 +2425,6 @@ function updateCurveStatus() {
   const set = curveView.set;
   const has = !!set && set.channels.length > 0;
   ui.curveDelete.disabled = !has || !curveView.selectedCount;
-  ui.curveUndo.disabled = !has || !set.undoStack.length;
   ui.curveReset.disabled = !has || !set.edited;
   if (!has) return;
   const n = Math.max(...set.channels.map((c) => c.times.length));
@@ -2915,7 +2922,101 @@ ui.curveFalloff.addEventListener('input', () => {
 });
 ui.curveFalloff.addEventListener('keydown', (e) => e.stopPropagation());   // ショートカットを走らせない
 ui.curveDelete.addEventListener('click', () => curveView.deleteSelected());
-ui.curveUndo.addEventListener('click', () => curveView.undo());
+ui.curveUndo.addEventListener('click', () => undoEdit());
+
+/* ================================================================== *
+ * 元に戻す / やり直す（動きの編集）
+ *
+ * カーブの束（CurveSet / LayerSet）は、変更の直前に自分の履歴へ今の状態を積む。
+ * ここでは「どの束が、どの順で変わったか」を 1 操作ずつ覚えておき、新しい順に戻す。
+ * ビュー上のギズモ・カメラビューの操作・カーブエディタ・読み込みのどれで変えても、同じ履歴に入る。
+ * ================================================================== */
+const editHistory = { undo: [], redo: [] };
+let histMuted = false;
+let histPointerDown = false;
+let histPointerSeq = 0;
+let histTaskSeq = 0;
+let histTaskOpen = false;
+window.addEventListener('pointerdown', () => { histPointerDown = true; histPointerSeq++; }, true);
+window.addEventListener('pointerup', (e) => { if (!e.buttons) histPointerDown = false; }, true);
+window.addEventListener('pointercancel', () => { histPointerDown = false; }, true);
+
+KeySet.onPush = (set) => {
+  if (histMuted) return;
+  // 1 回のドラッグ（ボタンを押してから離すまで）や、1 回の処理の中の変更は、まとめて 1 操作
+  let key;
+  if (histPointerDown) key = `p${histPointerSeq}`;
+  else {
+    if (!histTaskOpen) { histTaskOpen = true; histTaskSeq++; setTimeout(() => { histTaskOpen = false; }, 0); }
+    key = `t${histTaskSeq}`;
+  }
+  let step = editHistory.undo[editHistory.undo.length - 1];
+  if (!step || step.key !== key) {
+    step = { key, sets: [] };
+    editHistory.undo.push(step);
+    if (editHistory.undo.length > 100) editHistory.undo.shift();
+  }
+  step.sets.push(set);
+  editHistory.redo.length = 0;
+  syncUndoButtons();
+};
+
+function syncUndoButtons() {
+  const u = editHistory.undo.length;
+  const r = editHistory.redo.length;
+  ui.btnUndo.disabled = !u;
+  ui.btnRedo.disabled = !r;
+  ui.curveUndo.disabled = !u;
+}
+
+function afterHistoryChange(text) {
+  applyTime(true);
+  curveView.selection.clear();
+  curveView.onSelect();
+  curveView.onEdit();
+  curveView.onEditEnd();
+  curveView.requestDraw();
+  rebuildTrail();
+  syncUndoButtons();
+  gizmoHint(text);
+}
+
+function undoEdit() {
+  const step = editHistory.undo.pop();
+  if (!step) return false;
+  const items = [];
+  for (let i = step.sets.length - 1; i >= 0; i--) {
+    const set = step.sets[i];
+    const now = set.snapshot();
+    const snap = set.undoStack.pop();
+    if (!snap) continue;
+    set.restoreSnap(snap);
+    items.push({ set, snap: now });
+  }
+  editHistory.redo.push(items);
+  const names = [...new Set(items.map((x) => x.set.node && x.set.node.name).filter(Boolean))];
+  afterHistoryChange(`元に戻しました${names.length ? `（${names.slice(0, 3).join('、')}${names.length > 3 ? ' ほか' : ''}）` : ''}。やり直すには Ctrl+Y`);
+  return true;
+}
+
+function redoEdit() {
+  const items = editHistory.redo.pop();
+  if (!items) return false;
+  const step = { key: `r${++histTaskSeq}`, sets: [] };
+  histMuted = true;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const { set, snap } = items[i];
+    set.pushUndo();
+    set.restoreSnap(snap);
+    step.sets.push(set);
+  }
+  histMuted = false;
+  editHistory.undo.push(step);
+  afterHistoryChange('やり直しました');
+  return true;
+}
+ui.btnUndo.addEventListener('click', () => undoEdit());
+ui.btnRedo.addEventListener('click', () => redoEdit());
 ui.curveReset.addEventListener('click', () => curveView.reset());
 ui.curveShowAll.addEventListener('click', () => showCurveGroup(null));
 ui.curveShowPos.addEventListener('click', () => showCurveGroup('pos'));

@@ -436,7 +436,7 @@
           <label class="grow" title="キーを動かすとき、前後のキーも一緒になだらかに動かす幅（フレーム）。0 なら選んだキーだけ動く">なじませ幅
             <input type="number" id="curve-falloff" min="0" max="999" step="1" value="0"> f</label>
           <button id="curve-delete" class="btn" title="選んだキーを消す（カーブの上で Delete）" disabled>キーを削除</button>
-          <button id="curve-undo" class="btn" title="カーブの編集を 1 つ取り消す（カーブの上で Ctrl+Z）" disabled>元に戻す</button>
+          <button id="curve-undo" class="btn" title="動きの編集を 1 つ元に戻す (Ctrl+Z)。ビュー上で動かした分も、新しい順に戻ります" disabled>元に戻す</button>
           <button id="curve-reset" class="btn" title="この対象のカーブを、読み込んだときの状態に戻す" disabled>最初の状態に戻す</button>
         </div>
         <div class="row curve-tools">
@@ -626,6 +626,8 @@
       <option value="2">2.0x</option>
     </select>
 
+    <button id="btn-undo" class="btn icon" title="動きの編集を 1 つ元に戻す (Ctrl+Z)" disabled>↶</button>
+    <button id="btn-redo" class="btn icon" title="元に戻した編集をやり直す (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷</button>
     <label class="chk"><input type="checkbox" id="loop" checked> ループ</label>
     <button id="btn-sidebar-r" class="btn icon" title="右パネルの表示切替">◨</button>
   </footer>
