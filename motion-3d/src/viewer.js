@@ -97,12 +97,9 @@ export class Viewer {
     this.controls.enableDamping = false;
     this.controls.screenSpacePanning = true;
     // 左ボタンはボーン選択 / スクラブ、右ボタンは「カーソル位置を中心にした回転」を
-    // 自前で処理するので、OrbitControls に任せるのは中ドラッグのパンだけにする。
-    this.controls.mouseButtons = {
-      LEFT: null,
-      MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: null,
-    };
+    // 自前で処理する。中ドラッグのパンも、操作の切り替え（Maya / Blender）があるので
+    // 自前（viewportInput.js）。OrbitControls に任せるのはホイールとタッチだけ。
+    this.controls.mouseButtons = { LEFT: null, MIDDLE: null, RIGHT: null };
 
     // --- ライト ------------------------------------------------------
     this.hemi = new THREE.HemisphereLight(0xbcd2ff, 0x2a2f38, 1.0);

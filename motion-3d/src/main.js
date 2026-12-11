@@ -4,7 +4,7 @@ import {
   Actor, parseFBX, registerTextureFile, retargetClip, missingTextures,
 } from './model.js';
 import { MotionTrail } from './trail.js';
-import { setupViewportInput } from './viewportInput.js';
+import { setupViewportInput, NAV_SCHEMES } from './viewportInput.js';
 import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
@@ -101,6 +101,8 @@ const ui = {
   annoLoad: $('anno-load'),
   annoFile: $('anno-file'),
   gizmoHint: $('gizmo-hint'),
+  navScheme: $('nav-scheme'),
+  navSchemeHelp: $('nav-scheme-help'),
   ikPanel: $('panel-ik'),
   ikLimbs: $('ik-limbs'),
   ikBake: $('ik-bake'),
@@ -2175,29 +2177,7 @@ function camNavEnd(nav) {
   gizmoHint(`カメラ ${nav.entry.name} を動かして、${keyNote(nav.drag)}`);
 }
 
-/* 中ドラッグとホイール。フリーカメラのときは OrbitControls の仕事なので、何もしない */
-ui.canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 1 || viewer.usingFreeCamera) return;
-  resolveCamNavPivot(e.clientX, e.clientY);
-  camNav = camNavStart();
-  if (!camNav) return;
-  camNav.middle = { x: e.clientX, y: e.clientY };
-});
-window.addEventListener('pointermove', (e) => {
-  if (!camNav || !camNav.middle) return;
-  const dx = e.clientX - camNav.middle.x;
-  const dy = e.clientY - camNav.middle.y;
-  if (!dx && !dy) return;
-  camNav.middle = { x: e.clientX, y: e.clientY };
-  const cam = camNav.entry.camera;
-  const perPx = (2 * camNav.dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(ui.canvas.clientHeight, 1);
-  camNavMove(camNav, -dx * perPx, dy * perPx, 0);
-});
-window.addEventListener('pointerup', (e) => {
-  if (e.button !== 1 || !camNav || !camNav.middle) return;
-  camNavEnd(camNav);
-  camNav = null;
-});
+/* ホイール。フリーカメラのときは OrbitControls の仕事なので、何もしない */
 ui.canvas.addEventListener('wheel', (e) => {
   if (viewer.usingFreeCamera) return;
   e.preventDefault();
@@ -4776,7 +4756,10 @@ function resolveOrbitPivot(clientX, clientY) {
   if (hit) return _orbitPivot.copy(hit.point);
 
   if (ikPick) return _orbitPivot.copy(ikPick.mesh.position);
-  const alive = (b) => !!b && state.actors.some((a) => a.visible && isUnder(b, a.root));
+  // 今のぞいているカメラ自身（とその親）は中心にしない。自分を中心にすると、回り込まずにその場で首を振るだけになる
+  const viewNode = activeFbxCamera()?.node || null;
+  const alive = (b) => !!b && !(viewNode && isUnder(viewNode, b))
+    && state.actors.some((a) => a.visible && isUnder(b, a.root));
   const sel = alive(state.selectedBone) ? state.selectedBone : (alive(lastSelectedBone) ? lastSelectedBone : null);
   if (sel) {
     const selBox = selectionBox(sel);
@@ -4851,6 +4834,31 @@ function nearestBoneToPoint(p) {
   return best ? { bone: best, actor: bestActor } : null;
 }
 
+/* ビュー操作の割り当て（現在の操作 / Maya / Blender）。同じブラウザなら次も覚えている */
+const NAV_HELP = {
+  current: '右ドラッグ=回転　中ドラッグ=移動　ホイール=前後',
+  maya: 'Alt+左ドラッグ=回転　Alt+中ドラッグ=移動　Alt+右ドラッグ=前後　ホイール=前後',
+  blender: '中ドラッグ=回転　Shift+中ドラッグ=移動　Ctrl+中ドラッグ=前後　ホイール=前後',
+};
+let navScheme = 'current';
+let freeNavDist = 1;
+const _v2 = new THREE.Vector3();
+try {
+  const saved = localStorage.getItem('motioncheck3d.navScheme');
+  if (saved && NAV_SCHEMES[saved]) navScheme = saved;
+} catch { /* 覚えられない環境 */ }
+function setNavScheme(name, announce) {
+  navScheme = NAV_SCHEMES[name] ? name : 'current';
+  ui.navScheme.value = navScheme;
+  ui.navSchemeHelp.textContent = NAV_HELP[navScheme];
+  try { localStorage.setItem('motioncheck3d.navScheme', navScheme); } catch { /* 覚えられない環境 */ }
+  if (announce) gizmoHint(`ビュー操作：${ui.navScheme.selectedOptions[0].textContent}（${NAV_HELP[navScheme]}）`);
+}
+ui.navScheme.addEventListener('change', () => { setNavScheme(ui.navScheme.value, true); ui.navScheme.blur(); });
+setNavScheme(navScheme, false);
+// Maya の操作では Alt を押したまま使う。離したときにブラウザのメニューへ移らないようにする
+window.addEventListener('keyup', (e) => { if (e.key === 'Alt' && navScheme === 'maya') e.preventDefault(); });
+
 setupViewportInput(ui.canvas, {
   // 付箋の上なら、ビューポート操作ではなく付箋のドラッグにする
   onPointerDownPre: (x, y) => {
@@ -4909,35 +4917,64 @@ setupViewportInput(ui.canvas, {
     ui.canvas.style.cursor = '';
   },
 
-  // 右ドラッグ: カーソルの下にある点を中心にカメラを回す
-  onRightDown: (x, y) => {
+  // 回転・パン・前後。どのボタンで何をするかは、ビュー操作の設定（現在 / Maya / Blender）で決まる
+  navMode: (e) => (NAV_SCHEMES[navScheme] || NAV_SCHEMES.current)(e),
+  onNavStart: (mode, x, y) => {
     if (!viewer.usingFreeCamera) {
-      // カメラビュー：カーソルの下の点を中心に、カメラそのものを回す
+      // カメラビュー：カメラそのものを動かす
       resolveCamNavPivot(x, y);
       camNav = camNavStart();
-      if (camNav) { viewer.showPivot(_orbitPivot); pivotHideAt = Infinity; }
+      if (camNav && mode === 'orbit') { viewer.showPivot(_orbitPivot); pivotHideAt = Infinity; }
       return;
     }
+    // 回転の中心。パンと前後では、動かす速さの基準（カーソルの下の点までの距離）に使う
     resolveOrbitPivot(x, y);
-    viewer.showPivot(_orbitPivot);
-    pivotHideAt = Infinity;      // ボタンを離すまで出しておく
+    viewer.camera.getWorldDirection(_v);
+    freeNavDist = Math.max(_v.dot(_v2.copy(_orbitPivot).sub(viewer.camera.position)), viewer.unit * 0.05);
+    if (mode === 'orbit') {
+      viewer.showPivot(_orbitPivot);
+      pivotHideAt = Infinity;      // ボタンを離すまで出しておく
+    }
   },
-  onRightDrag: (dx, dy, height) => {
-    if (!viewer.usingFreeCamera) {
-      if (camNav && !camNav.middle) camNavOrbit(camNav, (2 * Math.PI * dx) / Math.max(height, 1), (2 * Math.PI * dy) / Math.max(height, 1));
+  onNavDrag: (mode, dx, dy, height) => {
+    const h = Math.max(height, 1);
+    const free = viewer.usingFreeCamera;
+    if (!free && !camNav) return;
+    if (mode === 'orbit') {
+      const a = (2 * Math.PI * dx) / h;
+      const b = (2 * Math.PI * dy) / h;
+      if (free) viewer.orbitAroundPivot(_orbitPivot, a, b);
+      else camNavOrbit(camNav, a, b);
       return;
     }
-    const h = Math.max(height, 1);
-    viewer.orbitAroundPivot(
-      _orbitPivot,
-      (2 * Math.PI * dx) / h,
-      (2 * Math.PI * dy) / h,
-    );
+    const cam = free ? viewer.camera : camNav.entry.camera;
+    const dist = free ? freeNavDist : camNav.dist;
+    if (mode === 'pan') {
+      // つかんだ点がカーソルについてくる速さ
+      const perPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / h;
+      if (free) {
+        _v.setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(-dx * perPx);
+        _v.add(_v2.setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(dy * perPx));
+        viewer.panBy(_v);
+      } else camNavMove(camNav, -dx * perPx, dy * perPx, 0);
+      return;
+    }
+    // 前後（ドリー）：右へ・上へドラッグで近づく。画面の高さぶん動かすと、距離が約 1/20 になる
+    const k = Math.exp(-3 * (dx - dy) / h);
+    const forward = dist * (1 - k);
+    const next = Math.max(dist * k, viewer.unit * 0.05);
+    if (free) {
+      viewer.panBy(cam.getWorldDirection(_v).multiplyScalar(forward));
+      freeNavDist = next;
+    } else {
+      camNavMove(camNav, 0, 0, forward);
+      camNav.dist = next;
+    }
   },
-  onRightUp: () => {
-    if (camNav && !camNav.middle) { camNavEnd(camNav); camNav = null; }
+  onNavEnd: (mode) => {
+    if (camNav) { camNavEnd(camNav); camNav = null; }
     // 離してからも少しだけ残して、どこを中心に回ったか見えるようにする
-    pivotHideAt = performance.now() + 800;
+    if (mode === 'orbit') pivotHideAt = performance.now() + 800;
   },
 
   onContextMenu: showContextMenu,

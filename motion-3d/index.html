@@ -175,6 +175,15 @@
             <option value="">フリーカメラ</option>
           </select>
         </div>
+        <div class="row" style="margin-bottom: 2px">
+          <label title="ビューを回す・動かす・前後させるマウス操作の割り当て">操作</label>
+          <select id="nav-scheme" class="grow" title="ビューを回す・動かす・前後させるマウス操作を、Maya や Blender と同じ割り当てに切り替える">
+            <option value="current">現在の操作</option>
+            <option value="maya">Maya</option>
+            <option value="blender">Blender</option>
+          </select>
+        </div>
+        <div id="nav-scheme-help" class="hint" style="margin: 0 0 6px"></div>
         <label class="chk" title="FBX のカメラの位置と向きを、ビューに線で表示する。アイコンをクリックすると、つかんで動かせます（E で移動と回転を切り替え）"><input type="checkbox" id="show-cam-icons" checked> カメラアイコン</label>
         <label class="chk" title="FBX のカメラで見ているとき、右ドラッグ（回転）・中ドラッグ（移動）・ホイール（前後）でカメラそのものを動かして、今のフレームにキーを入れる"><input type="checkbox" id="cam-nav-edit" checked> ビュー操作でカメラを動かす</label>
         <div class="row" style="margin-bottom: 0">
