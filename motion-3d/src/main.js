@@ -109,6 +109,10 @@ const ui = {
   layerWeightOut: $('layer-weight-out'),
   layerTools: $('layer-tools'),
   layerKey: $('layer-key'),
+  curveSave: $('curve-save'),
+  curveLoad: $('curve-load'),
+  curveFile: $('curve-file'),
+  curveFileStatus: $('curve-file-status'),
   curveFalloff: $('curve-falloff'),
   curveDelete: $('curve-delete'),
   curveUndo: $('curve-undo'),
@@ -260,7 +264,13 @@ async function handleFiles(fileList) {
   const jsons = files.filter((f) => /\.json$/i.test(f.name));
   const hdris = files.filter((f) => /\.(hdr|exr)$/i.test(f.name));
 
-  for (const f of jsons) await loadAnnotationFile(f);
+  // JSON は 2 種類ある。注釈（テキスト・ペイント）はすぐ読み、モーション編集は FBX を読んだあとで当てる
+  const motionEdits = [];
+  for (const f of jsons) {
+    const data = await readMotionEditFile(f);
+    if (data) motionEdits.push({ data, name: f.name });
+    else await loadAnnotationFile(f);
+  }
   for (const f of hdris) await loadEnvironmentFile(f);
 
   images.forEach(registerTextureFile);
@@ -268,6 +278,7 @@ async function handleFiles(fileList) {
     if (images.length) {
       setReport(ui.matchReport, `テクスチャ ${images.length} 件を登録しました。FBX を読み直すと反映されます。`);
     }
+    for (const m of motionEdits) applyMotionEdit(m.data, m.name);
     return;
   }
 
@@ -297,6 +308,7 @@ async function handleFiles(fileList) {
   ui.loading.hidden = true;
   if (state.actors.length) ui.overlayHint.style.display = 'none';
   refreshAll();
+  for (const m of motionEdits) applyMotionEdit(m.data, m.name);
 
   // この読み込みで自動でやったこと（組の適用・見つけたカメラ）を、レポートの後ろに足す
   if (loadNotes.length) {
@@ -1683,7 +1695,7 @@ function updateCurveStatus() {
     ? `${set.node.name}　レイヤ（差分）　${n ? `キー ${n} 個` : 'キーなし。「キーを打つ」かダブルクリックで打てます'}`
     : `${set.node.name}　キー ${n} 個 @${state.fps}fps`;
   if (curveView.selectedCount) text += `　|　選択 ${curveView.selectedCount} 個`;
-  if (set.edited) text += '　|　編集あり（保存はまだできません）';
+  if (set.edited) text += '　|　編集あり';
   ui.curveStatus.textContent = text;
 }
 let curveTargetSig = '';     // 「対象」の選択肢の目印
@@ -1824,6 +1836,158 @@ function scrubToSourceFrame(frame) {
   setPlaying(false);
   seekToFrame(t * state.fps);
 }
+
+/* ------------------------------------------------------------------ *
+ * モーション編集の保存 / 読み込み（JSON）
+ *
+ * 入れるもの：元のカーブのうち書き換えたチャンネル（キーをそのまま）と、レイヤのキー。
+ * ノードは名前で覚える。時刻は秒なので、FPS の設定が違っても同じ位置に戻る。
+ * FBX そのものは書き換えない。同じ FBX を読み込んでから、このファイルを当て直す。
+ * ------------------------------------------------------------------ */
+const MOTION_EDIT_TYPE = 'motioncheck3d-motion-edit';
+const f32list = (a) => Array.from(a, (x) => +x.toPrecision(9));     // 単精度がそのまま戻る桁数
+
+function isUnder(node, root) {
+  for (let p = node; p; p = p.parent) if (p === root) return true;
+  return false;
+}
+
+function serializeMotionEdit() {
+  const actors = [];
+  for (const a of state.actors) {
+    const clip = a.action ? a.action.getClip() : null;
+    const base = [];
+    for (const set of curveSets.values()) {
+      if (!clip || set.clip !== clip || !set.edited || !isUnder(set.node, a.root)) continue;
+      const channels = {};
+      for (const c of set.channels) {
+        if (!set.touched.has(c.group)) continue;
+        // orig は読み込んだときのキー。Maya へ戻すスクリプトが「どれだけ変えたか」を出すのに使う
+        const o = set.original.find((x) => x.id === c.id);
+        channels[c.id] = {
+          times: f32list(c.times),
+          values: f32list(c.values),
+          orig: { times: f32list(o.times), values: f32list(o.values) },
+        };
+      }
+      // order は回転のオイラー角の順番（three.js の書き方。'XYZ' は Z → Y → X の順に回す）
+      base.push({ node: set.node.name, order: set.node.rotation.order, channels });
+    }
+    const layer = [];
+    for (const set of a.layer ? a.layer.sets.values() : []) {
+      if (!set.edited) continue;
+      const channels = {};
+      for (const c of set.channels) {
+        if (!c.times.length) continue;
+        channels[c.id] = {
+          times: f32list(c.times), values: f32list(c.values), tan: Array.from(c.tan), slope: f32list(c.slope),
+        };
+      }
+      layer.push({ node: set.node.name, order: set.node.rotation.order, channels });
+    }
+    if (base.length || layer.length) actors.push({ name: a.name, clip: a.clipLabel, base, layer });
+  }
+  return {
+    type: MOTION_EDIT_TYPE,
+    version: 1,
+    savedAt: new Date().toISOString(),
+    fps: state.fps,
+    layerEnabled: ui.layerEnable.checked,
+    layerWeight: parseFloat(ui.layerWeight.value),
+    actors,
+  };
+}
+
+function saveMotionEdit() {
+  const data = serializeMotionEdit();
+  if (!data.actors.length) {
+    ui.curveFileStatus.textContent = '保存する編集がありません（キーを直すか、レイヤにキーを打つと保存できます）';
+    return;
+  }
+  const name = `${baseFileName()}_motion.json`;
+  downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), name);
+  const count = (k) => data.actors.reduce((n, a) => n + a[k].length, 0);
+  ui.curveFileStatus.textContent = `${name} に保存しました（元のカーブ ${count('base')} 件 / レイヤ ${count('layer')} 件）`;
+}
+
+/** モーション編集の JSON なら中身を返す。違うファイル（注釈など）や壊れたファイルは null */
+async function readMotionEditFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    return data && data.type === MOTION_EDIT_TYPE ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyMotionEdit(data, fileName) {
+  let applied = 0;
+  const missing = [];
+  const list = Array.isArray(data.actors) ? data.actors : [];
+  for (const A of list) {
+    // モデルは名前で探す。1 体だけのファイルなら、名前が違っても今のモデルに当てる
+    const actor = state.actors.find((a) => a.name === A.name) || (list.length === 1 ? activeActor() : null);
+    if (!actor) { missing.push(A.name); continue; }
+    const clip = actor.action ? actor.action.getClip() : null;
+    for (const N of A.base || []) {
+      const node = actor.root.getObjectByName(N.node);
+      if (!node || !clip) { missing.push(N.node); continue; }
+      const set = curveSetFor(node, clip);
+      set.pushUndo();
+      const groups = new Set();
+      for (const [id, ch] of Object.entries(N.channels || {})) {
+        const c = set.channel(id);
+        if (!c || !Array.isArray(ch.times) || ch.times.length !== ch.values?.length) continue;
+        c.times = Float32Array.from(ch.times);
+        c.values = Float32Array.from(ch.values);
+        groups.add(c.group);
+      }
+      set.apply([...groups]);
+      applied++;
+    }
+    for (const N of A.layer || []) {
+      const node = actor.root.getObjectByName(N.node);
+      if (!node) { missing.push(N.node); continue; }
+      if (!actor.layer) actor.layer = new AnimLayer();
+      const set = actor.layer.setFor(node);
+      set.pushUndo();
+      for (const [id, ch] of Object.entries(N.channels || {})) {
+        const c = set.channel(id);
+        if (!c || !Array.isArray(ch.times) || ch.times.length !== ch.values?.length) continue;
+        const n = ch.times.length;
+        c.times = Float32Array.from(ch.times);
+        c.values = Float32Array.from(ch.values);
+        c.tan = Array.isArray(ch.tan) && ch.tan.length === n ? Uint8Array.from(ch.tan) : new Uint8Array(n);
+        c.slope = Array.isArray(ch.slope) && ch.slope.length === n ? Float32Array.from(ch.slope) : new Float32Array(n);
+      }
+      applied++;
+    }
+  }
+  ui.layerEnable.checked = data.layerEnabled !== false;
+  ui.layerWeight.value = String(Number.isFinite(data.layerWeight) ? data.layerWeight : 1);
+  applyLayerSettings();                 // ビューと軌跡もここで当て直す
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+  curveKey = null;                      // カーブエディタを作り直す
+  let msg = `${fileName} から ${applied} 件の編集を読み込みました`;
+  if (missing.length) {
+    const names = [...new Set(missing)];
+    msg += `（見つからず当てられなかったもの ${names.length} 件: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}。`
+      + '同じ FBX を読み込み、クリップを適用してから読み込んでください）';
+  }
+  ui.curveFileStatus.textContent = msg;
+  if (applied && ui.curvePanel.hidden) setPanelVisible(ui.curvePanel, true);
+}
+
+ui.curveSave.addEventListener('click', saveMotionEdit);
+ui.curveLoad.addEventListener('click', () => ui.curveFile.click());
+ui.curveFile.addEventListener('change', async () => {
+  const file = ui.curveFile.files[0];
+  ui.curveFile.value = '';
+  if (!file) return;
+  const data = await readMotionEditFile(file);
+  if (data) applyMotionEdit(data, file.name);
+  else ui.curveFileStatus.textContent = `${file.name} は、モーション編集のファイルではありません`;
+});
 
 ui.curveTarget.addEventListener('change', () => { curveKey = null; });
 ui.curveFit.addEventListener('click', () => curveView.fit());

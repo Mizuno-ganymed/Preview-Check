@@ -419,6 +419,13 @@
           <button id="curve-undo" class="btn" title="カーブの編集を 1 つ取り消す（カーブの上で Ctrl+Z）" disabled>元に戻す</button>
           <button id="curve-reset" class="btn" title="この対象のカーブを、読み込んだときの状態に戻す" disabled>最初の状態に戻す</button>
         </div>
+        <div class="row curve-tools">
+          <button id="curve-save" class="btn" title="直したキーとレイヤを JSON ファイルに保存する（FBX は書き換えません）">編集を保存</button>
+          <button id="curve-load" class="btn" title="保存した JSON を読み込んで、今のモデルに当て直す（FBX と一緒にドロップしても読めます）">編集を読み込み</button>
+          <input id="curve-file" type="file" accept=".json,application/json" hidden>
+          <a href="maya/motioncheck3d_import.py" download="motioncheck3d_import.py" class="curve-link" title="保存した JSON を Maya に読み込んで、アニメーションレイヤとして入れるスクリプト">Maya へ戻すスクリプト</a>
+          <span id="curve-file-status" class="hint grow"></span>
+        </div>
         <div id="curve-status" class="hint">ボーンかカメラを選ぶとカーブが出ます</div>
       </div>
     </div>
