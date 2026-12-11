@@ -394,6 +394,25 @@
                   title="キーをクリック：選択（Shift で追加）　左ドラッグ：囲んで選択　選んだキーをドラッグ：値を上下に動かす　Delete：キーを削除　Ctrl+Z：元に戻す　ホイール：拡大縮小（Shift 横だけ / Ctrl 縦だけ）　中ボタンドラッグ・Alt+左ドラッグ：移動　Alt+右ドラッグ：拡大縮小　上の目盛りをドラッグ：フレーム移動　A：全体を収める　F：選択を収める"></canvas>
         </div>
         <div class="row curve-tools">
+          <label title="どちらのカーブを見て直すか。元のカーブ＝FBX に入っているキー。レイヤ＝元の動きに足す差分（キーは自分で打つ）">編集先
+            <select id="curve-mode">
+              <option value="base" selected>元のカーブ</option>
+              <option value="layer">レイヤ（差分）</option>
+            </select></label>
+          <label class="chk" title="レイヤの差分を動きに足す / 足さない（見比べ用）"><input type="checkbox" id="layer-enable" checked> レイヤを使う</label>
+          <label class="grow" title="レイヤの差分をどれだけ足すか（0 = 足さない、1 = そのまま）">ウェイト
+            <input type="range" id="layer-weight" min="0" max="1" step="0.01" value="1"><output id="layer-weight-out">1.00</output></label>
+        </div>
+        <div class="row curve-tools" id="layer-tools" hidden>
+          <button id="layer-key" class="btn" title="今のフレームに、見えているチャンネルのキーを打つ（カーブの上で S。ダブルクリックでその位置に打つ）">キーを打つ</button>
+          <span class="curve-tan-label">接線</span>
+          <button class="btn" data-tan="0" title="前後のキーからなめらかに。山・谷のキーは水平">自動</button>
+          <button class="btn" data-tan="1" title="前後のキーを結ぶ傾き">スプライン</button>
+          <button class="btn" data-tan="2" title="隣のキーへまっすぐ">リニア</button>
+          <button class="btn" data-tan="3" title="水平">フラット</button>
+          <button class="btn" data-tan="4" title="次のキーまで値を保つ">ステップ</button>
+        </div>
+        <div class="row curve-tools">
           <label class="grow" title="キーを動かすとき、前後のキーも一緒になだらかに動かす幅（フレーム）。0 なら選んだキーだけ動く">なじませ幅
             <input type="number" id="curve-falloff" min="0" max="999" step="1" value="0"> f</label>
           <button id="curve-delete" class="btn" title="選んだキーを消す（カーブの上で Delete）" disabled>キーを削除</button>

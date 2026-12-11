@@ -9,7 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
-import { CurveView, CurveSet } from './curves.js';
+import { CurveView, CurveSet, AnimLayer } from './curves.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
 /* ================================================================== *
@@ -103,6 +103,12 @@ const ui = {
   curveShowRot: $('curve-show-rot'),
   curveCanvas: $('curve-canvas'),
   curveStatus: $('curve-status'),
+  curveMode: $('curve-mode'),
+  layerEnable: $('layer-enable'),
+  layerWeight: $('layer-weight'),
+  layerWeightOut: $('layer-weight-out'),
+  layerTools: $('layer-tools'),
+  layerKey: $('layer-key'),
   curveFalloff: $('curve-falloff'),
   curveDelete: $('curve-delete'),
   curveUndo: $('curve-undo'),
@@ -1623,7 +1629,10 @@ window.addEventListener('keydown', (e) => {
     case 'Backspace':
       if (curveHovered()) { e.preventDefault(); curveView.deleteSelected(); }
       break;
-    case 'KeyS': ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
+    case 'KeyS':
+      // カーブエディタでレイヤを編集中は、S でキーを打つ（Maya と同じ）
+      if (curveHovered() && curveView.set?.layer) { curveView.insertKeys(sourceTime(state.time) * state.fps); break; }
+      ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
     case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
     default: break;
   }
@@ -1670,7 +1679,9 @@ function updateCurveStatus() {
   ui.curveReset.disabled = !has || !set.edited;
   if (!has) return;
   const n = Math.max(...set.channels.map((c) => c.times.length));
-  let text = `${set.node.name}　キー ${n} 個 @${state.fps}fps`;
+  let text = set.layer
+    ? `${set.node.name}　レイヤ（差分）　${n ? `キー ${n} 個` : 'キーなし。「キーを打つ」かダブルクリックで打てます'}`
+    : `${set.node.name}　キー ${n} 個 @${state.fps}fps`;
   if (curveView.selectedCount) text += `　|　選択 ${curveView.selectedCount} 個`;
   if (set.edited) text += '　|　編集あり（保存はまだできません）';
   ui.curveStatus.textContent = text;
@@ -1760,10 +1771,23 @@ function refreshCurves() {
 
   const target = targets.find((t) => t.id === ui.curveTarget.value) || targets[0];
   const clip = target.actor?.action ? target.actor.action.getClip() : null;
-  const key = `${target.node?.uuid}|${clip?.uuid}|${state.fps}`;
+  const layerMode = ui.curveMode.value === 'layer';
+  const key = `${target.node?.uuid}|${clip?.uuid}|${state.fps}|${layerMode}`;
+  curveView.defaultFrames = state.duration * state.fps;
   if (key !== curveKey) {
     curveKey = key;
-    const set = curveSetFor(target.node, clip);
+    ui.layerTools.hidden = !layerMode;
+    let set;
+    if (layerMode && target.node && target.actor) {
+      if (!target.actor.layer) {
+        target.actor.layer = new AnimLayer();
+        target.actor.layer.enabled = ui.layerEnable.checked;
+        target.actor.layer.weight = parseFloat(ui.layerWeight.value);
+      }
+      set = target.actor.layer.setFor(target.node);
+    } else {
+      set = curveSetFor(target.node, clip);
+    }
     const channels = set.channels;
     curveView.setCurveSet(set, state.fps);
     renderCurveChannels();
@@ -1803,6 +1827,25 @@ function scrubToSourceFrame(frame) {
 
 ui.curveTarget.addEventListener('change', () => { curveKey = null; });
 ui.curveFit.addEventListener('click', () => curveView.fit());
+ui.curveMode.addEventListener('change', () => { curveKey = null; });
+ui.layerKey.addEventListener('click', () => curveView.insertKeys(sourceTime(state.time) * state.fps));
+for (const btn of ui.layerTools.querySelectorAll('[data-tan]')) {
+  btn.addEventListener('click', () => curveView.setTangent(parseInt(btn.dataset.tan, 10)));
+}
+/* レイヤのオン / オフとウェイト。レイヤはアクターごとに 1 枚だが、切り替えは全体で共通にする */
+function applyLayerSettings() {
+  const w = parseFloat(ui.layerWeight.value);
+  ui.layerWeightOut.value = fmt(w);
+  for (const a of state.actors) {
+    if (!a.layer) continue;
+    a.layer.enabled = ui.layerEnable.checked;
+    a.layer.weight = w;
+  }
+  applyTime(true);
+  rebuildTrail();
+}
+ui.layerEnable.addEventListener('change', applyLayerSettings);
+ui.layerWeight.addEventListener('input', applyLayerSettings);
 ui.curveFalloff.addEventListener('input', () => {
   curveView.falloff = Math.max(0, parseFloat(ui.curveFalloff.value) || 0);
 });

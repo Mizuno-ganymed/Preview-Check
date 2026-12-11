@@ -234,6 +234,7 @@ export class Actor {
     this.visible = true;
     this.offsetX = 0;
     this.dynamics = null;     // SpringBones（揺れもの）。無ければアニメーションそのまま
+    this.layer = null;        // AnimLayer（アニメーションレイヤ）。使うまで作らない
 
     this.bones = collectBones(root);
     this.boneNames = this.bones.map((b) => b.name);
@@ -359,6 +360,8 @@ export class Actor {
     this.action.paused = false;
     this.action.enabled = true;
     this.mixer.setTime(this.loopSafeTime(Math.max(t, TIME_EPS)));
+    // アニメーションレイヤ（カーブエディタで打った差分）を、元の動きの上に足す
+    if (this.layer) this.layer.apply(t);
   }
 
   /**
