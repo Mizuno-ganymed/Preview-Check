@@ -109,6 +109,9 @@ const ui = {
   layerWeightOut: $('layer-weight-out'),
   layerTools: $('layer-tools'),
   layerKey: $('layer-key'),
+  curveMain: $('curve-main'),
+  curveMax: $('curve-max'),
+  curveGrip: $('curve-grip'),
   curveSave: $('curve-save'),
   curveLoad: $('curve-load'),
   curveFile: $('curve-file'),
@@ -1987,6 +1990,85 @@ ui.curveFile.addEventListener('change', async () => {
   const data = await readMotionEditFile(file);
   if (data) applyMotionEdit(data, file.name);
   else ui.curveFileStatus.textContent = `${file.name} は、モーション編集のファイルではありません`;
+});
+
+/* ------------------------------------------------------------------ *
+ * カーブエディタのパネルの大きさ
+ *   右下の角をドラッグ … 好きな大きさにする
+ *   「最大化」         … ビューいっぱいに広げる / 元の大きさと位置に戻す
+ * 大きさを持つのはグラフの部分（#curve-main）。パネルの残り（見出しやボタンの行）は
+ * その分だけ外側に付くので、ビューからはみ出さないように毎回引いて考える。
+ * ------------------------------------------------------------------ */
+const CURVE_MIN_W = 360;
+const CURVE_MIN_H = 160;
+let curveRestore = null;      // 最大化する前の位置と大きさ（最大化中だけ入っている）
+
+/** グラフの部分を w × h にする（パネルの今の位置から、ビューに収まる範囲で） */
+function setCurveSize(w, h) {
+  const panel = ui.curvePanel;
+  const area = panel.parentElement.getBoundingClientRect();
+  // 横の余白は、枠と内側の余白ぶんだけ（グラフを細くするとボタンの行のほうが幅を決めるので、
+  // パネルの幅との差では測れない）
+  const body = ui.curveMain.parentElement;
+  const cs = getComputedStyle(body);
+  const extraW = (panel.offsetWidth - body.clientWidth) + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  const extraH = panel.offsetHeight - ui.curveMain.offsetHeight;
+  const maxW = area.width - panel.offsetLeft - extraW - 4;
+  const maxH = area.height - panel.offsetTop - extraH - 4;
+  ui.curveMain.style.width = `${Math.max(CURVE_MIN_W, Math.min(w, maxW))}px`;
+  ui.curveMain.style.height = `${Math.max(CURVE_MIN_H, Math.min(h, maxH))}px`;
+  curveView.requestDraw();
+}
+
+function setCurveMaximized(on) {
+  const panel = ui.curvePanel;
+  if (on === !!curveRestore) return;
+  if (on) {
+    panel.classList.remove('collapsed');
+    curveRestore = {
+      left: panel.offsetLeft, top: panel.offsetTop,
+      w: ui.curveMain.offsetWidth, h: ui.curveMain.offsetHeight,
+    };
+    panel.style.left = '4px';
+    panel.style.top = '4px';
+    setCurveSize(Infinity, Infinity);
+  } else {
+    const r = curveRestore;
+    curveRestore = null;
+    ui.curveMain.style.width = `${r.w}px`;
+    ui.curveMain.style.height = `${r.h}px`;
+    clampPanel(panel, r.left, r.top);
+    curveView.requestDraw();
+  }
+  ui.curveMax.textContent = curveRestore ? '元の大きさ' : '最大化';
+}
+
+ui.curveMax.addEventListener('click', () => setCurveMaximized(!curveRestore));
+
+{
+  let drag = null;
+  ui.curveGrip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, w: ui.curveMain.offsetWidth, h: ui.curveMain.offsetHeight };
+    ui.curveGrip.setPointerCapture(e.pointerId);
+  });
+  ui.curveGrip.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    // 手で大きさを変えたら、最大化は解けたことにする（「元の大きさ」で前の大きさに戻ってしまわないように）
+    if (curveRestore) { curveRestore = null; ui.curveMax.textContent = '最大化'; }
+    setCurveSize(drag.w + e.clientX - drag.x, drag.h + e.clientY - drag.y);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) {
+    ui.curveGrip.addEventListener(ev, () => { drag = null; });
+  }
+}
+
+// ビューが狭くなったら、はみ出さない大きさに縮める（最大化中は、広がった分も追いかける）
+window.addEventListener('resize', () => {
+  if (ui.curvePanel.hidden) return;
+  if (curveRestore) setCurveSize(Infinity, Infinity);
+  else setCurveSize(ui.curveMain.offsetWidth, ui.curveMain.offsetHeight);
 });
 
 ui.curveTarget.addEventListener('change', () => { curveKey = null; });
