@@ -638,3 +638,13 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
   padding: 4px 10px;
   pointer-events: none;
 }
+
+/* ---------------- 構図ガイド ---------------- */
+.guide-canvas { position: absolute; pointer-events: none; }
+.guide-panel { width: 250px; }
+.guide-panel .guide-row { display: flex; }
+.guide-panel .chk { display: flex; margin-bottom: 3px; }
+.guide-panel .guide-indent { margin-left: 18px; }
+.guide-panel a.guide-help { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.guide-panel a.guide-help:hover { color: var(--accent); }
+.guide-panel a.small-link { float: right; font-weight: normal; font-size: 11px; }
