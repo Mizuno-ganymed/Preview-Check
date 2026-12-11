@@ -143,6 +143,8 @@
   <!-- ======================= ビューポート ======================= -->
   <main id="center">
     <canvas id="canvas"></canvas>
+    <!-- 構図ガイド。録画には入らない（録画するのは 3D のキャンバスと注釈だけ） -->
+    <canvas id="guide-canvas" class="guide-canvas" hidden></canvas>
     <canvas id="anno-canvas" class="anno-canvas"></canvas>
     <textarea id="anno-editor" class="anno-editor" hidden spellcheck="false"></textarea>
     <div id="overlay-hint" class="overlay-hint">
@@ -175,6 +177,10 @@
         </div>
         <label class="chk" title="FBX のカメラの位置と向きを、ビューに線で表示する。アイコンをクリックすると、つかんで動かせます（E で移動と回転を切り替え）"><input type="checkbox" id="show-cam-icons" checked> カメラアイコン</label>
         <label class="chk" title="FBX のカメラで見ているとき、右ドラッグ（回転）・中ドラッグ（移動）・ホイール（前後）でカメラそのものを動かして、今のフレームにキーを入れる"><input type="checkbox" id="cam-nav-edit" checked> ビュー操作でカメラを動かす</label>
+        <div class="row" style="margin-bottom: 0">
+          <label class="chk grow" title="三分割などの構図ガイドを、カメラの画面に重ねて表示する (G)。録画には入りません"><input type="checkbox" id="show-comp-guides"> 構図ガイド (G)</label>
+          <button id="comp-guides-open" class="btn" type="button" title="どのガイドを出すか、色や太さを選ぶパネルを開く">種類…</button>
+        </div>
         <div id="cam-info" class="hint" hidden></div>
         <label class="chk" title="描く範囲の手前（ニア）と奥（ファー）を手で決める。外すと、モデルの大きさから自動で決める"><input type="checkbox" id="clip-manual"> ニア / ファーを手で決める</label>
         <div class="row">
@@ -449,6 +455,55 @@
       </div>
     </div>
 
+    <div class="float-panel guide-panel" id="panel-guides" style="left:226px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">構図ガイド<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <label class="chk" title="構図ガイドを表示／非表示 (G)"><input type="checkbox" id="guide-enabled"> 構図ガイドを表示 (G)</label>
+        <label class="chk" title="外すと、FBX のカメラで見ているときだけ表示します"><input type="checkbox" id="guide-free"> フリーカメラでも表示</label>
+        <div class="panel-sec">ガイド <a class="guide-help small-link" href="../guide-help.html" target="cjGuideHelp">すべての説明を開く</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="thirds" aria-label="三分割"><a class="guide-help" href="../guide-help.html#thirds" target="cjGuideHelp" title="三分割の説明を別ウインドウで開く">三分割</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="phi" aria-label="ファイグリッド（黄金比 1:0.618:1）"><a class="guide-help" href="../guide-help.html#phi" target="cjGuideHelp" title="ファイグリッド（黄金比 1:0.618:1）の説明を別ウインドウで開く">ファイグリッド（黄金比 1:0.618:1）</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="diagonals" aria-label="対角線"><a class="guide-help" href="../guide-help.html#diagonals" target="cjGuideHelp" title="対角線の説明を別ウインドウで開く">対角線</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="center" aria-label="中心十字"><a class="guide-help" href="../guide-help.html#center" target="cjGuideHelp" title="中心十字の説明を別ウインドウで開く">中心十字</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="triangles" aria-label="黄金三角形"><a class="guide-help" href="../guide-help.html#triangles" target="cjGuideHelp" title="黄金三角形の説明を別ウインドウで開く">黄金三角形</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="dynamic" aria-label="ダイナミックシンメトリー"><a class="guide-help" href="../guide-help.html#dynamic" target="cjGuideHelp" title="ダイナミックシンメトリーの説明を別ウインドウで開く">ダイナミックシンメトリー</a></div>
+        <label class="chk guide-indent"><input type="checkbox" data-guide="dsGrid"> アイを通る縦線・横線も表示</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="spiral" aria-label="黄金螺旋"><a class="guide-help" href="../guide-help.html#spiral" target="cjGuideHelp" title="黄金螺旋の説明を別ウインドウで開く">黄金螺旋</a></div>
+        <div class="row guide-indent">
+          <label>向き</label>
+          <select id="guide-spiral-orient" class="grow">
+            <option value="0">渦の中心：右下</option>
+            <option value="1">渦の中心：左下</option>
+            <option value="2">渦の中心：右上</option>
+            <option value="3">渦の中心：左上</option>
+          </select>
+        </div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="grid" aria-label="均等グリッド"><a class="guide-help" href="../guide-help.html#grid" target="cjGuideHelp" title="均等グリッドの説明を別ウインドウで開く">均等グリッド</a></div>
+        <div class="row guide-indent">
+          <label>分割</label>
+          <input type="number" id="guide-grid-cols" min="2" max="24" value="4" class="grow" style="min-width: 0"> ×
+          <input type="number" id="guide-grid-rows" min="2" max="24" value="4" class="grow" style="min-width: 0">
+        </div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="safe" aria-label="セーフエリア（90% / 80%）"><a class="guide-help" href="../guide-help.html#safe" target="cjGuideHelp" title="セーフエリア（90% / 80%）の説明を別ウインドウで開く">セーフエリア（90% / 80%）</a></div>
+        <div class="panel-sec"><a class="guide-help" href="../guide-help.html#mask" target="cjGuideHelp" title="アスペクト比マスクの説明を別ウインドウで開く">アスペクト比マスク</a></div>
+        <select id="guide-mask" style="width: 100%">
+          <option value="0">なし</option>
+          <option value="2.39">2.39:1 シネスコ</option>
+          <option value="1.85">1.85:1 ビスタ</option>
+          <option value="1.7778">16:9</option>
+          <option value="1.3333">4:3</option>
+          <option value="1">1:1 スクエア</option>
+          <option value="0.8">4:5 縦</option>
+          <option value="0.5625">9:16 縦（ショート動画）</option>
+        </select>
+        <div class="panel-sec">表示</div>
+        <div class="row"><label>色</label><input type="color" id="guide-color" value="#ffffff"></div>
+        <div class="row"><label>不透明度</label><input type="range" id="guide-opacity" min="0.1" max="1" step="0.05" value="0.7"></div>
+        <div class="row"><label>線の太さ</label><input type="range" id="guide-width" min="0.5" max="4" step="0.5" value="1"></div>
+        <div class="hint">ガイドは画面の上だけに表示され、録画した動画には入りません。枠は、録画パネルの解像度の比率に合います。</div>
+      </div>
+    </div>
+
     <div class="float-panel" id="panel-dynamics" style="left:662px; top:8px" hidden>
       <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">揺れもの<span class="caret">▾</span></button>
       <div class="float-panel-body">
@@ -571,6 +626,8 @@
 <!-- ビューポートの右クリックメニュー（項目は src/main.js の CONTEXT_MENU_ITEMS） -->
 <div id="context-menu" class="context-menu" hidden></div>
 
+<!-- 構図ガイドの線は MotionCheck Video と同じものを使う -->
+<script src="../guides.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

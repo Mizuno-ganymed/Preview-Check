@@ -12,6 +12,7 @@ import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer, evalChannel } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
 import { PoseGuide, makeDepthClearer } from './poseGuide.js';
+import { initCompGuides } from './compGuides.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
@@ -1670,6 +1671,7 @@ function onShortcutKey(e) {
       if (curveHovered() && curveView.set?.layer) { curveView.insertKeys(sourceTime(state.time) * state.fps); break; }
       ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
     case 'KeyE': toggleRotateGizmo(); break;
+    case 'KeyG': toggleCompGuides(); break;
     case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
     default: break;
   }
@@ -2943,6 +2945,28 @@ ui.curveShowRot.addEventListener('click', () => showCurveGroup('rot'));
  * カメラの選択（FBX 内のカメラ）とカメラアニメ（キーフレーム）
  * ================================================================== */
 const fbxCameras = [];      // { id, name, node, camera, icon, actor }
+
+/* 構図ガイド（三分割など）。線は MotionCheck Video と同じ guides.js が描く */
+const compGuides = initCompGuides({
+  overlay: $('guide-canvas'),
+  canvas: ui.canvas,
+  panel: $('panel-guides'),
+  toggle: $('show-comp-guides'),
+  isCameraView: () => !!activeFbxCamera(),
+});
+function toggleCompGuides() {
+  compGuides.toggle();
+  const g = compGuides.guides;
+  if (!g.enabled) gizmoHint('構図ガイドを消しました (G)');
+  else if (compGuides.visible()) gizmoHint('構図ガイドを表示しました (G)。種類は、カメラパネルの「種類…」で選べます');
+  else gizmoHint('構図ガイドをオンにしました。FBX のカメラに切り替えると表示されます（フリーカメラでも出すには「種類…」で設定）');
+}
+$('comp-guides-open').addEventListener('click', () => {
+  const p = $('panel-guides');
+  setPanelVisible(p, true);
+  p.classList.remove('collapsed');
+});
+
 let cameraSeq = 0;
 
 function collectCameras(actor) {
@@ -4955,6 +4979,7 @@ function tick(now) {
   if (!ui.ikPanel.hidden) refreshIkPanel();
   updateIkGizmo();
   updatePoseGuides();
+  compGuides.sync();
 
   if (pivotHideAt && now > pivotHideAt) {
     viewer.hidePivot();
