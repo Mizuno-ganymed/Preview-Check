@@ -11,7 +11,7 @@ import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer, evalChannel } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
-import { PoseGuide } from './poseGuide.js';
+import { PoseGuide, makeDepthClearer } from './poseGuide.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
@@ -2059,9 +2059,13 @@ ikGizmo.addEventListener('mouseUp', () => {
  * ------------------------------------------------------------------ */
 const POSE_LINE_RADIUS_CM = 1.9;
 const poseGuides = new Map();       // Actor -> PoseGuide
+const poseDepthClearer = makeDepthClearer();
+poseDepthClearer.visible = false;
+viewer.gizmos.add(poseDepthClearer);
 
 function updatePoseGuides() {
   const on = ui.showPoseGuide.checked;
+  let any = false;
   for (const [actor, guide] of poseGuides) {
     if (!state.actors.includes(actor)) { guide.dispose(); poseGuides.delete(actor); }
   }
@@ -2075,8 +2079,9 @@ function updatePoseGuides() {
       poseGuides.set(a, guide);
     }
     guide.group.visible = on && a.visible;
-    if (guide.group.visible) guide.update(POSE_LINE_RADIUS_CM / a.cmPerUnit);
+    if (guide.group.visible) { guide.update(POSE_LINE_RADIUS_CM / a.cmPerUnit); any = true; }
   }
+  poseDepthClearer.visible = any;
 }
 
 let ikSig = '';
