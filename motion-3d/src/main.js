@@ -2087,19 +2087,18 @@ let camNavWheel = null;       // ホイールの連続操作を 1 回の取り�
 let camNavHintAt = 0;
 
 /**
- * カメラビューでの回転の中心・距離の基準を決める。ふだんの決め方（resolveOrbitPivot）で決めた点が
- * 画面の外にあるときは、同じ奥行きの、画面の真ん中の点にする（見えない点を中心に回ると、画が大きく飛ぶ）。
+ * カメラビューでの回転の中心・距離の基準を決める。決め方はフリーカメラと同じ（resolveOrbitPivot）：
+ * カーソルの下のキャラクターの面、無ければ選んでいるもの・選んでいるモデルの中心。
+ * 中心にできるものが何も無いときだけ、画面の真ん中の先の点にする。
  */
 function resolveCamNavPivot(clientX, clientY) {
   resolveOrbitPivot(clientX, clientY);
+  if (_orbitPivotFound) return;
   const cam = viewer.activeCamera;
   cam.updateWorldMatrix(true, false);
-  _navLP.copy(_orbitPivot).project(cam);
-  if (Math.abs(_navLP.x) <= 1 && Math.abs(_navLP.y) <= 1 && _navLP.z > -1 && _navLP.z < 1) return;
   cam.matrixWorld.decompose(_navPos, _navQuat, _navScale);
   _navAxis.set(0, 0, -1).applyQuaternion(_navQuat);
-  const depth = Math.max(_navLP.copy(_orbitPivot).sub(_navPos).dot(_navAxis), viewer.unit * 0.5);
-  _orbitPivot.copy(_navPos).addScaledVector(_navAxis, depth);
+  _orbitPivot.copy(_navPos).addScaledVector(_navAxis, viewer.unit);
 }
 
 function activeFbxCamera() {
@@ -4737,7 +4736,7 @@ function pickScenePoint(clientX, clientY) {
  *   キャラクター（骨のあるモデル）の上 … カーソルの下の点
  *   背景（骨の無いモデル）の上や、何もないところ
  *     … 選んでいるもの（骨・IK のコントローラ）の中心。選択を外していれば、最後に選んでいたもの。
- *        一度も選んでいなければ、一番上の階層のボーン（ルートボーン）。
+ *        一度も選んでいなければ、選んでいるモデル（無ければ最初のキャラクター）の、今の姿勢での中心。
  */
 function resolveOrbitPivot(clientX, clientY) {
   // 背景を外して当たりを取る（背景の上で押しても、背景の面を中心にしない）
@@ -4747,6 +4746,7 @@ function resolveOrbitPivot(clientX, clientY) {
       if (a.noSkeleton && a.root.visible) { a.root.visible = false; hidden.push(a); }
     }
   }
+  _orbitPivotFound = true;
   const hit = pickScenePoint(clientX, clientY);
   for (const a of hidden) a.root.visible = true;
   if (hit) return _orbitPivot.copy(hit.point);
@@ -4759,17 +4759,32 @@ function resolveOrbitPivot(clientX, clientY) {
     if (selBox) return selBox.getCenter(_orbitPivot);
   }
 
-  const actor = activeActor() || state.actors.find((a) => a.visible);
-  if (actor && actor.rootBone) {
+  // 何も選んでいなければ、選んでいるモデル（無ければ最初のキャラクター）の、今の姿勢での中心
+  const act = activeActor();
+  const actor = (act && act.visible && !act.noSkeleton ? act : null)
+    || state.actors.find((a) => a.visible && !a.noSkeleton);
+  if (actor) {
     actor.root.updateMatrixWorld(true);
-    return _orbitPivot.setFromMatrixPosition(actor.rootBone.matrixWorld);
+    _box.makeEmpty();
+    // 原点に残るルートの骨（Reference など）を入れると中心がキャラクターから外れるので、
+    // 枝分かれが始まる骨（ふつうは腰）から先だけで囲む。
+    let top = actor.bones.find((x) => x.isBone && !(x.parent && x.parent.isBone));
+    while (top) {
+      const kids = top.children.filter((c) => c.isBone);
+      if (kids.length !== 1) break;
+      top = kids[0];
+    }
+    if (top) top.traverse((o) => { if (o.isBone) _box.expandByPoint(_v.setFromMatrixPosition(o.matrixWorld)); });
+    if (!_box.isEmpty()) return _box.getCenter(_orbitPivot);
   }
 
   const box = currentBox();
   if (box) return box.getCenter(_orbitPivot);
 
+  _orbitPivotFound = false;
   return _orbitPivot.copy(viewer.controls.target);
 }
+let _orbitPivotFound = true;      // 回転の中心にできるものが見つかったか（false は、何も読み込んでいないとき）
 
 /** 点と線分の距離 */
 function distanceToSegment(p, a, b) {
