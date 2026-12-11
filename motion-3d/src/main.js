@@ -9,6 +9,7 @@ import { Annotations } from './annotations.js';
 import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
+import { CurveView, CurveSet } from './curves.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
 /* ================================================================== *
@@ -93,6 +94,19 @@ const ui = {
   annoSave: $('anno-save'),
   annoLoad: $('anno-load'),
   annoFile: $('anno-file'),
+  curvePanel: $('panel-curves'),
+  curveTarget: $('curve-target'),
+  curveFit: $('curve-fit'),
+  curveChannels: $('curve-channels'),
+  curveShowAll: $('curve-show-all'),
+  curveShowPos: $('curve-show-pos'),
+  curveShowRot: $('curve-show-rot'),
+  curveCanvas: $('curve-canvas'),
+  curveStatus: $('curve-status'),
+  curveFalloff: $('curve-falloff'),
+  curveDelete: $('curve-delete'),
+  curveUndo: $('curve-undo'),
+  curveReset: $('curve-reset'),
   warpPanel: $('panel-warp'),
   warpEnable: $('warp-enable'),
   warpCanvas: $('warp-canvas'),
@@ -1593,21 +1607,212 @@ window.addEventListener('keydown', (e) => {
     case 'ArrowRight': e.preventDefault(); setPlaying(false); seekToFrame(currentFrame() + step); break;
     case 'Home': e.preventDefault(); setPlaying(false); seekToFrame(0); break;
     case 'End': e.preventDefault(); setPlaying(false); seekToFrame(totalFrames()); break;
-    case 'KeyF': fitSelection(); break;
-    case 'KeyA': fitAll(); break;
+    // カーブエディタの上にマウスがあるときは、カーブの表示を合わせる（Maya と同じ）
+    case 'KeyF': if (curveHovered()) curveView.fit(true); else fitSelection(); break;
+    case 'KeyA': if (curveHovered()) curveView.fit(); else fitAll(); break;
     case 'KeyP': setPaintMode(!state.paintMode); break;
     case 'KeyZ':
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
+        if (curveHovered()) { curveView.undo(); break; }
         paint.undo();
         renderPaintLayers();
       }
+      break;
+    case 'Delete':
+    case 'Backspace':
+      if (curveHovered()) { e.preventDefault(); curveView.deleteSelected(); }
       break;
     case 'KeyS': ui.showSkeleton.checked = !ui.showSkeleton.checked; applyVisibility(); break;
     case 'KeyW': ui.showWire.checked = !ui.showWire.checked; applyWireframe(); break;
     default: break;
   }
 });
+
+/* ================================================================== *
+ * カーブエディタ（表示）
+ *
+ * 選んだ骨、または FBX のカメラ（とその親）の動きを、チャンネルごとのカーブで見せる。
+ * 横軸は元のモーションのフレーム。タイムワープを掛けていても、カーブの形は変わらず、
+ * 今のフレームの線だけがワープに合わせて動く。
+ * ================================================================== */
+const curveView = new CurveView(ui.curveCanvas, {
+  onScrub: scrubToSourceFrame,
+  onEdit: () => applyTime(true),              // クリップの値は書き換え済み。今のフレームを当て直す
+  onEditEnd: () => {
+    rebuildTrail();
+    if (ui.dynEnable.checked) rebuildAllDynamics();   // 揺れものは、直した動きで揺れ直す
+    updateCurveStatus();
+  },
+  onSelect: () => updateCurveStatus(),
+});
+let curveKey = null;         // いま表示しているもの（対象・クリップ・FPS）の目印
+/* 編集できるカーブの束。クリップとノードの組ごとに 1 つ作って使い回す
+ * （間引いたキーや取り消しの履歴は、対象を切り替えても残る）。 */
+const curveSets = new Map();
+
+function curveSetFor(node, clip) {
+  if (!node || !clip) return new CurveSet(null, null);
+  const key = `${clip.uuid}|${node.uuid}`;
+  let set = curveSets.get(key);
+  if (!set) {
+    set = new CurveSet(node, clip);
+    curveSets.set(key, set);
+  }
+  return set;
+}
+
+function updateCurveStatus() {
+  const set = curveView.set;
+  const has = !!set && set.channels.length > 0;
+  ui.curveDelete.disabled = !has || !curveView.selectedCount;
+  ui.curveUndo.disabled = !has || !set.undoStack.length;
+  ui.curveReset.disabled = !has || !set.edited;
+  if (!has) return;
+  const n = Math.max(...set.channels.map((c) => c.times.length));
+  let text = `${set.node.name}　キー ${n} 個 @${state.fps}fps`;
+  if (curveView.selectedCount) text += `　|　選択 ${curveView.selectedCount} 個`;
+  if (set.edited) text += '　|　編集あり（保存はまだできません）';
+  ui.curveStatus.textContent = text;
+}
+let curveTargetSig = '';     // 「対象」の選択肢の目印
+
+function curveHovered() {
+  return curveView.hover && !ui.curvePanel.hidden;
+}
+
+/** 「対象」に並べるもの。先頭は、ボーン一覧で選んだ骨 */
+function curveTargets() {
+  const bone = state.selectedBone;
+  const list = [{
+    id: '',
+    label: bone ? `選択中の骨: ${bone.name}` : '選択中の骨（未選択）',
+    node: bone,
+    actor: bone ? activeActor() : null,
+  }];
+  const seen = new Set();
+  for (const c of fbxCameras) {
+    list.push({ id: c.id, label: `カメラ: ${c.name}`, node: c.node, actor: c.actor });
+    // カメラを動かしているのが親（ロケーターなど）のこともあるので、親も選べるようにする
+    // カメラだけの FBX では、いちばん上のノードがそのロケーターになっている。
+    const clip = c.actor.action ? c.actor.action.getClip() : null;
+    for (let p = c.node.parent; p; p = p.parent) {
+      const isRoot = p === c.actor.root;
+      const usable = p.name && !seen.has(p.uuid)
+        && (!isRoot || (clip && clip.tracks.some((t) => t.name.startsWith(`${p.name}.`))));
+      if (usable) {
+        seen.add(p.uuid);
+        list.push({ id: `node-${p.uuid}`, label: `カメラの親: ${p.name}`, node: p, actor: c.actor });
+      }
+      if (isRoot) break;
+    }
+  }
+  return list;
+}
+
+function renderCurveChannels() {
+  ui.curveChannels.innerHTML = '';
+  for (const c of curveView.channels) {
+    const label = document.createElement('label');
+    label.className = 'chk';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !curveView.hidden.has(c.id);
+    box.addEventListener('change', () => {
+      if (box.checked) curveView.hidden.delete(c.id);
+      else curveView.hidden.add(c.id);
+      curveView.requestDraw();
+    });
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = c.color;
+    label.append(box, swatch, c.label);
+    ui.curveChannels.appendChild(label);
+  }
+}
+
+/** 表示するチャンネルをまとめて切り替える（group を省くと全部） */
+function showCurveGroup(group) {
+  curveView.hidden.clear();
+  if (group) {
+    for (const c of curveView.channels) if (c.group !== group) curveView.hidden.add(c.id);
+  }
+  renderCurveChannels();
+  curveView.fit();
+}
+
+/** パネルが出ているあいだ毎フレーム呼ぶ。変わったところだけ作り直す */
+function refreshCurves() {
+  const targets = curveTargets();
+  const sig = targets.map((t) => `${t.id}\t${t.label}`).join('\n');
+  if (sig !== curveTargetSig) {
+    curveTargetSig = sig;
+    const prev = ui.curveTarget.value;
+    ui.curveTarget.innerHTML = '';
+    for (const t of targets) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.label;
+      ui.curveTarget.appendChild(opt);
+    }
+    ui.curveTarget.value = targets.some((t) => t.id === prev) ? prev : '';
+  }
+
+  const target = targets.find((t) => t.id === ui.curveTarget.value) || targets[0];
+  const clip = target.actor?.action ? target.actor.action.getClip() : null;
+  const key = `${target.node?.uuid}|${clip?.uuid}|${state.fps}`;
+  if (key !== curveKey) {
+    curveKey = key;
+    const set = curveSetFor(target.node, clip);
+    const channels = set.channels;
+    curveView.setCurveSet(set, state.fps);
+    renderCurveChannels();
+    curveView.fit();
+    if (!target.node) {
+      curveView.emptyText = fbxCameras.length
+        ? 'ボーンを選ぶか、「対象」でカメラを選んでください'
+        : 'ボーン一覧でボーンを選んでください';
+      ui.curveStatus.textContent = 'ボーンかカメラを選ぶとカーブが出ます';
+    } else if (!channels.length) {
+      curveView.emptyText = clip ? 'この対象にはキーがありません' : 'クリップが適用されていません';
+      ui.curveStatus.textContent = `${target.node.name}：${curveView.emptyText}`;
+    }
+    updateCurveStatus();
+  }
+  curveView.setFrame(sourceTime(state.time) * state.fps);
+}
+
+/** カーブエディタの目盛りをつまんだとき。元のモーションのフレームへ移動する */
+function scrubToSourceFrame(frame) {
+  if (state.duration <= 0) return;
+  const src = Math.min(Math.max(frame / state.fps, 0), state.duration);
+  let t = src;
+  if (warp.enabled) {
+    // ワープは前へ進むだけのカーブなので、二分法で「その元時刻を映す再生時刻」を探す
+    let lo = 0;
+    let hi = playDuration();
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (sourceTime(mid) < src) lo = mid; else hi = mid;
+    }
+    t = (lo + hi) / 2;
+  }
+  setPlaying(false);
+  seekToFrame(t * state.fps);
+}
+
+ui.curveTarget.addEventListener('change', () => { curveKey = null; });
+ui.curveFit.addEventListener('click', () => curveView.fit());
+ui.curveFalloff.addEventListener('input', () => {
+  curveView.falloff = Math.max(0, parseFloat(ui.curveFalloff.value) || 0);
+});
+ui.curveFalloff.addEventListener('keydown', (e) => e.stopPropagation());   // ショートカットを走らせない
+ui.curveDelete.addEventListener('click', () => curveView.deleteSelected());
+ui.curveUndo.addEventListener('click', () => curveView.undo());
+ui.curveReset.addEventListener('click', () => curveView.reset());
+ui.curveShowAll.addEventListener('click', () => showCurveGroup(null));
+ui.curveShowPos.addEventListener('click', () => showCurveGroup('pos'));
+ui.curveShowRot.addEventListener('click', () => showCurveGroup('rot'));
 
 /* ================================================================== *
  * カメラの選択（FBX 内のカメラ）とカメラアニメ（キーフレーム）
@@ -3100,6 +3305,14 @@ function buildContextMenuItems() {
     },
     { separator: true },
     {
+      label: 'カーブエディタ',
+      checked: !ui.curvePanel.hidden,
+      action: () => {
+        setPanelVisible(ui.curvePanel, ui.curvePanel.hidden);
+        ui.curvePanel.classList.remove('collapsed');
+      },
+    },
+    {
       label: 'タイムワープ',
       checked: ui.warpEnable.checked,
       enabled: state.duration > 0,
@@ -3532,6 +3745,7 @@ function tick(now) {
   }
 
   updateBoneLock();
+  if (!ui.curvePanel.hidden) refreshCurves();
 
   if (pivotHideAt && now > pivotHideAt) {
     viewer.hidePivot();
