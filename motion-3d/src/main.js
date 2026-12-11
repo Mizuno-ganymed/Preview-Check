@@ -10,6 +10,7 @@ import { PaintLayers } from './paint.js';
 import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer } from './curves.js';
+import { ActorIK, LIMBS } from './ik.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
 /* ================================================================== *
@@ -94,6 +95,12 @@ const ui = {
   annoSave: $('anno-save'),
   annoLoad: $('anno-load'),
   annoFile: $('anno-file'),
+  ikPanel: $('panel-ik'),
+  ikLimbs: $('ik-limbs'),
+  ikBake: $('ik-bake'),
+  ikRemove: $('ik-remove'),
+  ikEnable: $('ik-enable'),
+  ikStatus: $('ik-status'),
   curvePanel: $('panel-curves'),
   curveTarget: $('curve-target'),
   curveFit: $('curve-fit'),
@@ -468,6 +475,8 @@ function applyClipToActor(actor, clipEntry, { silent = false, mode = ui.applyMod
     },
   );
 
+  // IK のコントローラは前のモーションから作ったものなので、モーションを当て直したら消す
+  if (actor.ik) dropIk(actor);
   const ok = actor.setClip(clip, `${clipEntry.fileName} / ${clipEntry.name}`);
   actor.setLoop(state.loop);
   actor.clipEntryId = clipEntry.id;
@@ -1659,6 +1668,171 @@ function onShortcutKey(e) {
 window.addEventListener('keydown', onShortcutKey);
 
 /* ================================================================== *
+ * IK（腕・足）
+ * ================================================================== */
+function ikFor(actor) {
+  if (!actor.ik) actor.ik = new ActorIK(actor);
+  return actor.ik;
+}
+
+/** IK のコントローラに付いた編集（カーブの束とレイヤ）を捨てる */
+function forgetIkEdits(actor) {
+  for (const [key, set] of curveSets) if (set.node && set.node.userData.mcIk && isUnder(set.node, actor.root)) curveSets.delete(key);
+  if (actor.layer) {
+    for (const [key, set] of actor.layer.sets) if (set.node && set.node.userData.mcIk) actor.layer.sets.delete(key);
+  }
+  curveKey = null;
+}
+
+function ikHasEdits(actor) {
+  for (const set of curveSets.values()) if (set.node && set.node.userData.mcIk && set.edited && isUnder(set.node, actor.root)) return true;
+  if (actor.layer) for (const set of actor.layer.sets.values()) if (set.node && set.node.userData.mcIk && set.edited) return true;
+  return false;
+}
+
+/** コントローラを消す（クリップからトラックも外す）。モーションは当て直さない */
+function dropIk(actor) {
+  if (!actor.ik) return;
+  forgetIkEdits(actor);
+  actor.ik.remove();
+  ikSig = '';
+}
+
+/** トラックを足したり外したりしたクリップを、ミキサーに当て直す */
+function rebindClip(actor) {
+  const clip = actor.action ? actor.action.getClip() : null;
+  if (!clip) return;
+  const label = actor.clipLabel;
+  actor.setClip(clip, label);
+  actor.setLoop(state.loop);
+  actor.dynamics = null;
+  if (ui.dynEnable.checked) rebuildAllDynamics();
+  curveKey = null;
+  applyTime(true);
+  rebuildTrail();
+}
+
+/** ベイクする時刻。FBX が 1 フレームごとにキーを持っていればその時刻、粗ければ今の fps で刻む */
+function ikBakeTimes(actor, clip) {
+  const names = new Set();
+  for (const ch of Object.values(actor.ik.chains)) for (const b of [ch.upper, ch.lower, ch.end]) names.add(`${b.name}.quaternion`);
+  let best = null;
+  for (const t of clip.tracks) if (names.has(t.name) && (!best || t.times.length > best.length)) best = t.times;
+  if (best && best.length >= 2) {
+    const step = (best[best.length - 1] - best[0]) / (best.length - 1);
+    if (step <= 1 / 23) return Array.from(best);
+  }
+  const n = Math.max(1, Math.round(clip.duration * state.fps));
+  return Array.from({ length: n + 1 }, (_, i) => Math.min(i / state.fps, clip.duration));
+}
+
+function bakeIk(actor) {
+  const clip = actor.action ? actor.action.getClip() : null;
+  if (!clip) return 0;
+  const ik = ikFor(actor);
+  forgetIkEdits(actor);
+  const times = ikBakeTimes(actor, clip);
+  const count = ik.bake(clip, times, (t) => actor.setTimeRaw(t));
+  ik.enabled = ui.ikEnable.checked;
+  rebindClip(actor);
+  ikSig = '';
+  return count ? { count, frames: times.length } : 0;
+}
+
+let ikSig = '';
+function refreshIkPanel() {
+  const a = activeActor();
+  const hasClip = !!(a && a.action);
+  const usable = !!a && !a.noSkeleton;
+  const ik = usable ? ikFor(a) : null;
+  const bone = state.selectedBone;
+  const sig = [
+    a ? a.id : '', hasClip, ik ? ik.ready : '', bone ? bone.uuid : '',
+    ...(ik ? LIMBS.map((l) => { const c = ik.chains[l.key]; return `${c ? c.end.uuid : '-'}${ik.off.has(l.key) ? 'x' : ''}`; }) : []),
+  ].join('|');
+  if (sig === ikSig) return;
+  ikSig = sig;
+
+  ui.ikLimbs.innerHTML = '';
+  let found = 0;
+  for (const limb of ik ? LIMBS : []) {
+    const chain = ik.chains[limb.key];
+    const use = document.createElement('label');
+    use.className = 'chk';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !!chain && !ik.off.has(limb.key);
+    box.disabled = !chain || ik.ready;
+    box.addEventListener('change', () => {
+      if (box.checked) ik.off.delete(limb.key); else ik.off.add(limb.key);
+      ikSig = '';
+    });
+    use.append(box, ` ${limb.label}`);
+    const text = document.createElement('span');
+    text.className = `ik-chain${chain ? ' ok' : ''}`;
+    const names = chain ? [chain.upper.name, chain.lower.name, chain.end.name] : [];
+    // 3 つの名前に共通する頭の部分（キャラクター名など）は、長いので省いて見せる
+    let cut = 0;
+    if (chain) {
+      while (cut < names[0].length && names.every((n) => n[cut] === names[0][cut])) cut++;
+      cut = names[0].slice(0, cut).search(/[^_:|.]*$/);
+    }
+    text.textContent = chain ? names.map((n) => n.slice(cut)).join(' › ') : '見つかりません';
+    text.title = chain ? names.join(' › ') : `ボーン一覧で${limb.ctrlLabel}の骨を選んで、右のボタンを押してください`;
+    const pick = document.createElement('button');
+    pick.className = 'btn';
+    pick.textContent = '選択中の骨を先端に';
+    pick.title = `ボーン一覧で選んでいる骨を、${limb.label}の先端（${limb.ctrlLabel}）にします。その親 2 つが IK で動く骨になります`;
+    pick.disabled = !bone || ik.ready;
+    pick.addEventListener('click', () => {
+      if (!ik.setEnd(limb.key, state.selectedBone)) {
+        ui.ikStatus.textContent = `${state.selectedBone.name} の上に、IK で動かす骨が 2 つ見つかりませんでした`;
+      } else {
+        ik.off.delete(limb.key);
+        ui.ikStatus.textContent = `${limb.label}の先端を ${state.selectedBone.name} にしました`;
+      }
+      ikSig = '';
+    });
+    ui.ikLimbs.append(use, text, pick);
+    if (chain && !ik.off.has(limb.key)) found++;
+  }
+
+  ui.ikBake.disabled = !ik || !hasClip || !found;
+  ui.ikBake.textContent = ik && ik.ready ? 'ベイクし直す' : 'IK を設定してベイク';
+  ui.ikRemove.disabled = !ik || !ik.ready;
+  if (!a) ui.ikStatus.textContent = 'モデルとモーションを読み込むと使えます';
+  else if (!usable) ui.ikStatus.textContent = 'このモデルには骨がありません';
+  else if (!hasClip) ui.ikStatus.textContent = 'モーションを適用すると、ベイクできます';
+  else if (!ik.ready && !found) ui.ikStatus.textContent = '腕・足の骨が名前から見つかりませんでした。ボーン一覧で手首や足首の骨を選び、「選択中の骨を先端に」を押してください';
+  else if (!ik.ready) ui.ikStatus.textContent = `${found} か所に IK を設定できます。骨の並びが違うところは、ボーン一覧で先端の骨を選んで直してください`;
+}
+
+ui.ikBake.addEventListener('click', () => {
+  const a = activeActor();
+  if (!a || !a.action) return;
+  if (a.ik && a.ik.ready && ikHasEdits(a)
+    && !window.confirm('ベイクし直すと、IK コントローラに付けた編集（キーの修正とレイヤ）は消えます。続けますか？')) return;
+  const res = bakeIk(a);
+  ui.ikStatus.textContent = res
+    ? `${res.count} か所に IK を設定して、${res.frames} フレームぶんベイクしました。カーブエディタの「対象」から IK のコントローラを選んで編集できます`
+    : 'IK を設定できる腕・足がありませんでした';
+  if (res && ui.curvePanel.hidden) setPanelVisible(ui.curvePanel, true);
+});
+ui.ikRemove.addEventListener('click', () => {
+  const a = activeActor();
+  if (!a || !a.ik || !a.ik.ready) return;
+  if (ikHasEdits(a) && !window.confirm('IK を解除すると、IK コントローラに付けた編集は消えます。続けますか？')) return;
+  dropIk(a);
+  rebindClip(a);
+  ui.ikStatus.textContent = 'IK を解除しました（元の骨の動きに戻しました）';
+});
+ui.ikEnable.addEventListener('change', () => {
+  for (const a of state.actors) if (a.ik) a.ik.enabled = ui.ikEnable.checked;
+  applyTime(true);
+  rebuildTrail();
+});
+
+/* ================================================================== *
  * カーブエディタ（表示）
  *
  * 選んだ骨、または FBX のカメラ（とその親）の動きを、チャンネルごとのカーブで見せる。
@@ -1721,6 +1895,12 @@ function curveTargets() {
     node: bone,
     actor: bone ? activeActor() : null,
   }];
+  // IK のコントローラ（手首・足首と、ひじ・ひざの向き）
+  for (const a of state.actors) {
+    if (!a.ik || !a.ik.ready) continue;
+    const who = state.actors.length > 1 ? `${a.name} ` : '';
+    for (const c of a.ik.controls()) list.push({ id: `ik-${a.id}-${c.key}`, label: `${who}${c.label}`, node: c.node, actor: a });
+  }
   const seen = new Set();
   for (const c of fbxCameras) {
     list.push({ id: c.id, label: `カメラ: ${c.name}`, node: c.node, actor: c.actor });
@@ -1893,7 +2073,12 @@ function serializeMotionEdit() {
       }
       layer.push({ node: set.node.name, order: set.node.rotation.order, channels });
     }
-    if (base.length || layer.length) actors.push({ name: a.name, clip: a.clipLabel, base, layer });
+    if (base.length || layer.length) {
+      const entry = { name: a.name, clip: a.clipLabel, base, layer };
+      // IK を使っているなら、どの骨で組んだかも残す（読み込むときに同じ IK を作り直す）
+      if (a.ik && a.ik.ready) entry.ik = a.ik.describe();
+      actors.push(entry);
+    }
   }
   return {
     type: MOTION_EDIT_TYPE,
@@ -1937,6 +2122,12 @@ function applyMotionEdit(data, fileName) {
     const actor = state.actors.find((a) => a.name === A.name) || (list.length === 1 ? activeActor() : null);
     if (!actor) { missing.push(A.name); continue; }
     const clip = actor.action ? actor.action.getClip() : null;
+    // IK を使って保存したファイルなら、同じ骨で IK を作り直してから編集を当てる
+    if (A.ik && clip && !(actor.ik && actor.ik.ready)) {
+      const ik = ikFor(actor);
+      if (ik.adopt(A.ik)) bakeIk(actor);
+      else missing.push('IK の骨');
+    }
     for (const N of A.base || []) {
       const node = actor.root.getObjectByName(N.node);
       if (!node || !clip) { missing.push(N.node); continue; }
@@ -3681,6 +3872,14 @@ function buildContextMenuItems() {
       },
     },
     {
+      label: 'IK（腕・足）',
+      checked: !ui.ikPanel.hidden,
+      action: () => {
+        setPanelVisible(ui.ikPanel, ui.ikPanel.hidden);
+        ui.ikPanel.classList.remove('collapsed');
+      },
+    },
+    {
       label: 'タイムワープ',
       checked: ui.warpEnable.checked,
       enabled: state.duration > 0,
@@ -4114,6 +4313,7 @@ function tick(now) {
 
   updateBoneLock();
   if (!ui.curvePanel.hidden) refreshCurves();
+  if (!ui.ikPanel.hidden) refreshIkPanel();
 
   if (pivotHideAt && now > pivotHideAt) {
     viewer.hidePivot();

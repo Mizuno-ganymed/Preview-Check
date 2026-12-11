@@ -620,3 +620,10 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
 
 /* 選んでいる FBX カメラの数値（Maya の値と見比べる。コピーできるようにしておく） */
 #cam-info { white-space: pre-line; user-select: text; font-variant-numeric: tabular-nums; }
+
+/* IK（腕・足）パネル */
+.float-panel.ik-panel { width: 380px; }
+.ik-limbs { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 6px; align-items: center; margin-bottom: 6px; font-size: 11px; }
+.ik-limbs .ik-chain { color: var(--muted, #9aa); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ik-limbs .ik-chain.ok { color: inherit; }
+.ik-limbs .btn { padding: 1px 6px; font-size: 11px; }
