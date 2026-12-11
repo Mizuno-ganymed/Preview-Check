@@ -11,6 +11,7 @@ import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
+import { PoseGuide } from './poseGuide.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
 
@@ -41,6 +42,7 @@ const ui = {
 
   showMesh: $('show-mesh'),
   showSkeleton: $('show-skeleton'),
+  showPoseGuide: $('show-pose-guide'),
   showWire: $('show-wire'),
   showGrid: $('show-grid'),
   showAxes: $('show-axes'),
@@ -1763,10 +1765,8 @@ ikGizmo.setMode('translate');
 ikGizmo.setSpace('world');
 ikGizmo.setSize(0.8);
 ikGizmo.enabled = false;
-const ikGizmoHelper = ikGizmo.getHelper();
-ikGizmoHelper.visible = false;
-viewer.gizmos.add(ikGizmoHelper);
-ikGizmo.attach(ikProxy);
+// 表示・非表示は attach / detach で切り替える（ヘルパーの visible は TransformControls が毎フレーム上書きする）
+viewer.gizmos.add(ikGizmo.getHelper());
 let ikPick = null;                      // いまつかんでいるコントローラ（ikMarkerMap の値）
 let ikDrag = null;                      // ドラッグ中の控え
 
@@ -1774,7 +1774,7 @@ function selectIkControl(entry) {
   if (ikPick === entry) return;
   ikPick = entry || null;
   ikGizmo.enabled = !!ikPick;
-  ikGizmoHelper.visible = !!ikPick;
+  if (ikPick) ikGizmo.attach(ikProxy); else ikGizmo.detach();
   if (!ikPick) return;
   ikPick.node.updateWorldMatrix(true, false);
   ikProxy.position.setFromMatrixPosition(ikPick.node.matrixWorld);
@@ -1903,6 +1903,32 @@ ikGizmo.addEventListener('mouseUp', () => {
   updateCurveStatus();
   if (ikPick) ui.ikStatus.textContent = `${ikPick.label} を動かして、${currentFrame()} フレームに${ui.curveMode.value === 'layer' ? 'レイヤの' : ''}キーを入れました`;
 });
+
+/* ------------------------------------------------------------------ *
+ * 姿勢ライン（腰・肩＝赤、背骨＝青）
+ * 太さは、リレーのバトンくらい（直径 約 3.8cm）。
+ * ------------------------------------------------------------------ */
+const POSE_LINE_RADIUS_CM = 1.9;
+const poseGuides = new Map();       // Actor -> PoseGuide
+
+function updatePoseGuides() {
+  const on = ui.showPoseGuide.checked;
+  for (const [actor, guide] of poseGuides) {
+    if (!state.actors.includes(actor)) { guide.dispose(); poseGuides.delete(actor); }
+  }
+  for (const a of state.actors) {
+    if (a.noSkeleton) continue;
+    let guide = poseGuides.get(a);
+    if (!guide) {
+      if (!on) continue;
+      guide = new PoseGuide(a, ikFor(a).chains);
+      viewer.gizmos.add(guide.group);
+      poseGuides.set(a, guide);
+    }
+    guide.group.visible = on && a.visible;
+    if (guide.group.visible) guide.update(POSE_LINE_RADIUS_CM / a.cmPerUnit);
+  }
+}
 
 let ikSig = '';
 function refreshIkPanel() {
@@ -4037,6 +4063,11 @@ function buildContextMenuItems() {
       },
     },
     {
+      label: '姿勢ライン（腰・肩・背骨）',
+      checked: ui.showPoseGuide.checked,
+      action: () => { ui.showPoseGuide.checked = !ui.showPoseGuide.checked; },
+    },
+    {
       label: 'IK（腕・足）',
       checked: !ui.ikPanel.hidden,
       action: () => {
@@ -4504,6 +4535,7 @@ function tick(now) {
   if (!ui.curvePanel.hidden) refreshCurves();
   if (!ui.ikPanel.hidden) refreshIkPanel();
   updateIkGizmo();
+  updatePoseGuides();
 
   if (pivotHideAt && now > pivotHideAt) {
     viewer.hidePivot();
