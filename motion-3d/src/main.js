@@ -1073,6 +1073,8 @@ function buildBoneTree() {
 }
 
 /** ボーンを選択する。別アクターのボーンなら対象アクターも切り替える */
+let lastSelectedBone = null;
+
 function selectBone(bone, actor = null) {
   if (actor && actor.id !== state.activeActorId) {
     state.activeActorId = actor.id;
@@ -1083,6 +1085,7 @@ function selectBone(bone, actor = null) {
     buildBoneTree();
   }
   state.selectedBone = bone;
+  lastSelectedBone = bone;      // 選択を外したあとも、右ドラッグの回転の中心に使う
 
   for (const el of ui.boneTree.querySelectorAll('.tree-item')) el.classList.remove('sel');
   const btn = boneButtons.get(bone);
@@ -1312,8 +1315,7 @@ function fitAll() {
 }
 
 /** 選んでいるもの（ボーン → 無ければ選んでいるアクター）を囲む箱。何も選んでいなければ null */
-function selectionBox() {
-  const bone = state.selectedBone;
+function selectionBox(bone = state.selectedBone) {
   if (bone) {
     bone.updateWorldMatrix(true, true);
     // グループなど、下にメッシュを持つノードは、そのメッシュ全体
@@ -4272,7 +4274,7 @@ function pickScenePoint(clientX, clientY) {
   } else {
     const meshes = [];
     for (const a of state.actors) {
-      if (!a.visible) continue;
+      if (!a.visible || !a.root.visible) continue;
       a.root.traverse((o) => { if (o.isMesh && o.visible) meshes.push(o); });
     }
     if (meshes.length) {
@@ -4286,7 +4288,7 @@ function pickScenePoint(clientX, clientY) {
   let bestActor = null;
   let bestPx = BONE_PICK_RADIUS_PX;
   for (const a of state.actors) {
-    if (!a.visible) continue;
+    if (!a.visible || !a.root.visible) continue;
     a.root.updateMatrixWorld(true);
     for (const b of a.bones) {
       _boneWorld.setFromMatrixPosition(b.matrixWorld);
@@ -4310,11 +4312,30 @@ function pickScenePoint(clientX, clientY) {
 
 /**
  * 右ドラッグの回転中心を決める。
- * カーソルの下に何も無いときは、一番上の階層のボーン（ルートボーン）を使う。
+ *   キャラクター（骨のあるモデル）の上 … カーソルの下の点
+ *   背景（骨の無いモデル）の上や、何もないところ
+ *     … 選んでいるもの（骨・IK のコントローラ）の中心。選択を外していれば、最後に選んでいたもの。
+ *        一度も選んでいなければ、一番上の階層のボーン（ルートボーン）。
  */
 function resolveOrbitPivot(clientX, clientY) {
+  // 背景を外して当たりを取る（背景の上で押しても、背景の面を中心にしない）
+  const hidden = [];
+  if (state.actors.some((a) => !a.noSkeleton)) {
+    for (const a of state.actors) {
+      if (a.noSkeleton && a.root.visible) { a.root.visible = false; hidden.push(a); }
+    }
+  }
   const hit = pickScenePoint(clientX, clientY);
+  for (const a of hidden) a.root.visible = true;
   if (hit) return _orbitPivot.copy(hit.point);
+
+  if (ikPick) return _orbitPivot.copy(ikPick.mesh.position);
+  const alive = (b) => !!b && state.actors.some((a) => a.visible && isUnder(b, a.root));
+  const sel = alive(state.selectedBone) ? state.selectedBone : (alive(lastSelectedBone) ? lastSelectedBone : null);
+  if (sel) {
+    const selBox = selectionBox(sel);
+    if (selBox) return selBox.getCenter(_orbitPivot);
+  }
 
   const actor = activeActor() || state.actors.find((a) => a.visible);
   if (actor && actor.rootBone) {
