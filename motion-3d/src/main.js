@@ -11,7 +11,7 @@ import { SpringBones, DEFAULT_PATTERN, DEFAULT_PARAMS } from './dynamics.js';
 import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer, KeySet, evalChannel } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
-import { PoseGuide, makeDepthClearer } from './poseGuide.js';
+import { PoseGuide, makeDepthClearer, POSE_PARTS } from './poseGuide.js';
 import { initCompGuides } from './compGuides.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
@@ -44,6 +44,7 @@ const ui = {
   showMesh: $('show-mesh'),
   showSkeleton: $('show-skeleton'),
   showPoseGuide: $('show-pose-guide'),
+  poseParts: $('pose-parts'),
   showWire: $('show-wire'),
   showGrid: $('show-grid'),
   showAxes: $('show-axes'),
@@ -2265,17 +2266,50 @@ ikGizmo.addEventListener('mouseUp', () => {
 });
 
 /* ------------------------------------------------------------------ *
- * 姿勢ライン（腰・肩＝赤、背骨＝青）
+ * 姿勢ライン（腰・肩＝赤、背骨＝青、左の腕と足＝緑、右の腕と足＝黄）
  * 太さは、リレーのバトンくらい（直径 約 3.8cm）。
+ * 出す部位は「表示」の下の一覧で選ぶ（選んだ内容はブラウザに覚えておく）。
  * ------------------------------------------------------------------ */
 const POSE_LINE_RADIUS_CM = 1.9;
+const POSE_PARTS_KEY = 'motioncheck3d.poseParts';
+const poseParts = Object.fromEntries(POSE_PARTS.map((p) => [p.key, p.on]));
+try {
+  const saved = JSON.parse(localStorage.getItem(POSE_PARTS_KEY) || 'null');
+  if (saved && typeof saved === 'object') {
+    for (const p of POSE_PARTS) if (typeof saved[p.key] === 'boolean') poseParts[p.key] = saved[p.key];
+  }
+} catch { /* 覚えられない環境・壊れた値 */ }
+
+for (const part of POSE_PARTS) {
+  const label = document.createElement('label');
+  label.className = 'chk';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = poseParts[part.key];
+  box.dataset.posePart = part.key;
+  box.addEventListener('change', () => setPosePart(part.key, box.checked));
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  dot.style.background = part.color;
+  label.append(box, dot, part.label);
+  ui.poseParts.appendChild(label);
+}
 const poseGuides = new Map();       // Actor -> PoseGuide
 const poseDepthClearer = makeDepthClearer();
 poseDepthClearer.visible = false;
 viewer.gizmos.add(poseDepthClearer);
 
+/** 姿勢ラインの部位を出す / 消す（左のパネルのチェックと、右クリックメニューの両方から使う） */
+function setPosePart(key, on) {
+  poseParts[key] = !!on;
+  const box = ui.poseParts.querySelector(`input[data-pose-part="${key}"]`);
+  if (box) box.checked = poseParts[key];
+  try { localStorage.setItem(POSE_PARTS_KEY, JSON.stringify(poseParts)); } catch { /* 覚えられない環境 */ }
+}
+
 function updatePoseGuides() {
-  const on = ui.showPoseGuide.checked;
+  const on = ui.showPoseGuide.checked && POSE_PARTS.some((p) => poseParts[p.key]);
+  ui.poseParts.classList.toggle('off', !ui.showPoseGuide.checked);
   let any = false;
   for (const [actor, guide] of poseGuides) {
     if (!state.actors.includes(actor)) { guide.dispose(); poseGuides.delete(actor); }
@@ -2290,7 +2324,7 @@ function updatePoseGuides() {
       poseGuides.set(a, guide);
     }
     guide.group.visible = on && a.visible;
-    if (guide.group.visible) { guide.update(POSE_LINE_RADIUS_CM / a.cmPerUnit); any = true; }
+    if (guide.group.visible) { guide.update(POSE_LINE_RADIUS_CM / a.cmPerUnit, poseParts); any = true; }
   }
   poseDepthClearer.visible = any;
 }
@@ -4558,9 +4592,25 @@ function buildContextMenuItems() {
       action: () => { if (ikPick) selectIkControl(null); selectCamera(null); toggleRotateGizmo(); },
     },
     {
-      label: '姿勢ライン（腰・肩・背骨）',
-      checked: ui.showPoseGuide.checked,
-      action: () => { ui.showPoseGuide.checked = !ui.showPoseGuide.checked; },
+      label: '姿勢ライン',
+      hint: ui.showPoseGuide.checked ? POSE_PARTS.filter((p) => poseParts[p.key]).map((p) => p.label).join('・') || 'なし' : 'オフ',
+      submenu: [
+        {
+          label: '表示する',
+          checked: ui.showPoseGuide.checked,
+          action: () => { ui.showPoseGuide.checked = !ui.showPoseGuide.checked; },
+        },
+        { separator: true },
+        ...POSE_PARTS.map((p) => ({
+          label: p.label,
+          checked: poseParts[p.key],
+          // 部位を入れたのに全体が切れていると何も出ないので、入れるときは全体も入れる
+          action: () => {
+            setPosePart(p.key, !poseParts[p.key]);
+            if (poseParts[p.key]) ui.showPoseGuide.checked = true;
+          },
+        })),
+      ],
     },
     {
       label: 'IK（腕・足）',
