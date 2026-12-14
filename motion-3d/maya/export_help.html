@@ -8,6 +8,9 @@
   Maya の書き出しスクリプト motioncheck3d_export.py のヘルプ（図解つき）。
   内容は、スクリプトの HELP_TEXT と同じ。スクリプトの設定・ダイアログの文言・ボタン名を変えたときは、
   HELP_TEXT と、このページの両方を直す。
+  このページは、スクリプトの中（HELP_HTML）にも同じものが入っている。Maya のヘルプの
+  「図解つきのヘルプをブラウザで開く」は、それを PC の一時フォルダに書き出して開く（インターネットは使わない）。
+  このファイルを直したら、motion-3d フォルダで  python3 tests/sync_export_help.py --write  を実行して入れ直す。
   図はすべて模式図（Maya や MotionCheck 3D の実際の画面を写したものではない）。
   このファイルだけで表示できる（ほかのファイルを読み込まない）。
 -->
@@ -534,7 +537,6 @@ FBX を書き出したあとにプレイブラストして、同じフォルダ�
     <tr><td><code>PLAYBLAST_HUD</code></td><td><code>True</code></td><td>HUD・カメラ名などを焼き込みます</td></tr>
     <tr><td><code>PLAYBLAST_AUDIO</code></td><td><code>True</code></td><td>タイムラインのサウンドを入れます</td></tr>
     <tr><td><code>FBX_VERSION</code></td><td><code>'FBX201800'</code></td><td>FBX のバージョン</td></tr>
-    <tr><td><code>HELP_URL</code></td><td>このページの場所</td><td>Maya の中のヘルプの「図解つきのヘルプをブラウザで開く」ボタンで開くページ</td></tr>
   </tbody>
 </table>
 </div>
@@ -586,21 +588,41 @@ motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera=
 </details>
 <p class="muted">Maya の中のヘルプ（「ヘルプ…」ボタン）の終わりには、「いまの環境」として、ffmpeg が見つかるか・fbxmaya を読み込んでいるか・Maya のバージョンが出ます。</p>
 
+<h3>このページについて（Maya から開いたとき）</h3>
+<p>Maya のヘルプの「図解つきのヘルプをブラウザで開く」は、インターネット上のページを開いているのではありません。
+スクリプトの中に入っている HTML を、PC の一時フォルダに書き出して、そのファイルをブラウザで開いています。</p>
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>書き出す場所</th><td>Maya の一時フォルダ（<code>cmds.internalVar(userTmpDir=True)</code> が返すフォルダ）。<br>
+      Windows では、ふつう <code>C:/Users/&lt;ユーザー名&gt;/AppData/Local/Temp/</code></td></tr>
+    <tr><th>ファイル名</th><td><code>motioncheck3d_export_help.html</code>（開くたびに書き直します）</td></tr>
+  </tbody>
+</table>
+</div>
+
 <!-- ============================================================ -->
 <h2 id="related">11. 関連するスクリプト</h2>
 <ul>
-  <li><a href="motioncheck3d_import.py" download="motioncheck3d_import.py"><code>motioncheck3d_import.py</code></a> … MotionCheck 3D で直した動きを、Maya に戻す</li>
-  <li><a href="motioncheck3d_poselines.py" download="motioncheck3d_poselines.py"><code>motioncheck3d_poselines.py</code></a> … MotionCheck 3D と同じ姿勢の線を、Maya のビューに出す</li>
-  <li><a href="motioncheck3d_export.py" download="motioncheck3d_export.py"><code>motioncheck3d_export.py</code></a> … この書き出しスクリプト</li>
+  <li><a class="site-only" href="motioncheck3d_import.py" download="motioncheck3d_import.py"><code>motioncheck3d_import.py</code></a> … MotionCheck 3D で直した動きを、Maya に戻す</li>
+  <li><a class="site-only" href="motioncheck3d_poselines.py" download="motioncheck3d_poselines.py"><code>motioncheck3d_poselines.py</code></a> … MotionCheck 3D と同じ姿勢の線を、Maya のビューに出す</li>
+  <li><a class="site-only" href="motioncheck3d_export.py" download="motioncheck3d_export.py"><code>motioncheck3d_export.py</code></a> … この書き出しスクリプト</li>
 </ul>
+<p class="muted local-only" hidden>スクリプトは、MotionCheck 3D のページからダウンロードできます。</p>
 
 <footer>
   <p>図はすべて模式図です（Maya や MotionCheck 3D の実際の画面を写したものではありません）。</p>
-  <p><a href="../">MotionCheck 3D を開く</a></p>
+  <p class="site-only"><a href="../">MotionCheck 3D を開く</a></p>
 </footer>
 </main>
 
 <script>
+  // PC のファイルとして開いたとき（Maya から開いたとき）は、サイトの中へのリンクを外す
+  if (location.protocol === 'file:') {
+    document.querySelectorAll('a.site-only').forEach(function (a) { a.replaceWith.apply(a, Array.prototype.slice.call(a.childNodes)); });
+    document.querySelectorAll('p.site-only').forEach(function (p) { p.hidden = true; });
+    document.querySelectorAll('.local-only').forEach(function (p) { p.hidden = false; });
+  }
   // 文字の大きさ（ブラウザに覚える）
   (function () {
     var KEY = 'motioncheck3d.helpFontSize';
