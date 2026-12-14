@@ -865,7 +865,18 @@ three.js の `FBXLoader` が読まないため、入れても反映されませ�
 - ヘルプだけを開く：`import motioncheck3d_export; motioncheck3d_export.show_help()`
   （ふつうのウインドウで出るので、開いたまま Maya を操作できます）
 
-> **ヘルプのウインドウとボタンも、実機の Maya ではまだ確かめていません**（Maya の命令をまねた
+**図解つき・大きな文字のヘルプ（HTML）**
+
+同じ内容を、図解つき・大きな文字でブラウザで読めます（`maya/export_help.html`）。
+
+- MotionCheck 3D の左のパネル（と、何も読み込んでいないときの案内）の「Maya から書き出すスクリプト」の横の **「使い方（図解）」**
+- Maya の中のヘルプにある **「図解つきのヘルプをブラウザで開く」** ボタン（スクリプト先頭の `HELP_URL` のページを開きます。
+  初めの値は開発用サイトのページです。インターネットにつながっている必要があります）
+- 右上の「小」「大」で文字の大きさを変えられます（同じブラウザなら次も覚えています）。印刷もできます
+- 図はすべて模式図です（Maya や MotionCheck 3D の実際の画面を写したものではありません）
+- **スクリプトの設定・ダイアログの文言・ボタン名を変えたときは、スクリプトの `HELP_TEXT` と `maya/export_help.html` の両方を直します**
+
+> **ヘルプのウインドウとボタン（「図解つきのヘルプをブラウザで開く」を含む）も、実機の Maya ではまだ確かめていません**（Maya の命令をまねた
 > 模擬環境で、ボタンの並び・押したときの流れ・文の中身だけを確かめています）。保存ダイアログの上に
 > 重ねて出せない Maya では、ふつうのウインドウで出すようにしてあります。
 
@@ -1053,7 +1064,8 @@ motion-3d/
 ├─ _sample/            動作確認用の FBX（Blender で作ったもの。配信はしない）
 ├─ maya/               Maya のスクリプト（FBX の書き出し motioncheck3d_export.py、
 │                      直した動きを戻す motioncheck3d_import.py、
-│                      姿勢ラインをビューに出す motioncheck3d_poselines.py）
+│                      姿勢ラインをビューに出す motioncheck3d_poselines.py）と、
+│                      書き出しスクリプトの図解つきヘルプ export_help.html
 ├─ blender/            Blender のスクリプト（姿勢ラインをビューに出す motioncheck3d_poselines.py）
 ├─ src/
 │   ├─ main.js         UI と全体の制御
