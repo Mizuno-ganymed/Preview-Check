@@ -6,8 +6,10 @@
 #
 #   腰・肩 … 左右のももの付け根を結ぶ線と、左右の肩（上腕の付け根）を結ぶ線（赤）
 #   背骨   … 腰から背骨のいちばん上（首元）まで、背骨の骨を 1 本ずつ結ぶ（青）
-#   左腕 / 右腕 … 肩（上腕の付け根）→ ひじ → 手首（左＝緑、右＝黄）
-#   左足 / 右足 … ももの付け根 → ひざ → 足首（左＝緑、右＝黄）
+#   左腕 / 右腕 … 肩（上腕の付け根）→ ひじ → 手首 → 中指の先（左＝緑、右＝黄）
+#   左足 / 右足 … ももの付け根 → ひざ → 足首 → つま先（左＝緑、右＝黄）
+#   手首 / 足首から先は、中指・つま先の骨をたどります。指先・つま先を表す骨が無いリグでは、
+#   最後の骨のテール（骨の先）までを結びます。
 #
 # 色と部位は MotionCheck 3D の姿勢ラインと同じです。
 #
@@ -35,7 +37,7 @@ from gpu_extras.batch import batch_for_shader
 bl_info = {
     "name": "MotionCheck 3D Pose Lines",
     "author": "MotionCheck 3D",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (3, 6, 0),
     "location": "3D Viewport > Sidebar (N) > MotionCheck",
     "description": "骨の流れが分かる姿勢ライン（腰・肩 / 背骨 / 腕 / 足）を 3D ビューに出す",
@@ -78,6 +80,20 @@ _CONTROL = re.compile(u'(^|[^a-z])(ik|fk|pole|ctrl|tweak|target)([^a-z]|$)', re.
 _HIP = (re.compile(u'hip|pelvis|腰', re.I), re.compile(u'twist|roll|share', re.I))
 _NECK = (re.compile(u'neck|首', re.I), re.compile(u'share', re.I))
 _LIMBS = (('armL', 'arm', 'L'), ('armR', 'arm', 'R'), ('legL', 'leg', 'L'), ('legR', 'leg', 'R'))
+# 手首 / 足首から先（中指・つま先）
+_MIDDLE = re.compile(u'middle|中指|mid(?![a-z])|finger2', re.I)
+_THUMB = re.compile(u'thumb|親指|finger0', re.I)
+_PALM = re.compile(u'metacarpal|inhand|palm', re.I)             # 手のひらの中の骨（指の関節に数えない）
+_TOE = re.compile(u'toe|ball|つま先|爪先', re.I)
+_ONE_TOE = re.compile(u'big|thumb|index|mid|ring|pinky|little', re.I)
+_HEEL = re.compile(u'heel|かかと', re.I)
+# 先端を表すだけの骨（LeftToe_End、Toe0Nub など）
+_TIP = re.compile(u'(?:(?<![A-Za-z])(?:end|nub|tip|eff|null)|End|Nub|Tip|Eff|Null|END|NUB|TIP|先)'
+                  u'(?:[._ ]?(?:[LlRr]|left|right|Left|Right))?\\d*$')
+# 先端の骨が無いときに、最後の骨から先へ伸ばす長さ（手前の骨の長さに掛ける）
+_EXTEND_FINGER = 0.8       # 指の最後の節
+_EXTEND_HAND = 0.7         # 指の骨が無いときの、手首から中指の先まで（前腕に対して）
+_EXTEND_TOE = 0.55         # 足首から指の付け根までの、すねに垂直な長さに対して
 
 
 def _plain(name):
@@ -112,9 +128,25 @@ def side_of(name):
 
 
 def detect_chains(bones):
+    u"""部位ごとの線だけを返す（detect_lines の 1 つ目）"""
+    return detect_lines(bones)[0]
+
+
+def detect_lines(bones):
+    u"""(線, 先へ伸ばす部位)。
+    線は {部位: [[骨の番号, ...], ...]}。腕は 上腕 → 前腕 → 手 → 中指の骨、足は もも → すね → 足首 → つま先の骨。
+    先へ伸ばす部位は {部位: (伸ばし方, 長さの係数)}。線の最後の骨が先端そのものではない（指先・つま先を
+    表す骨が無い）ときに入る。伸ばし方は
+      'straight' … 1 つ手前の骨から最後の骨への向きに、そのまま伸ばす（指）
+      'sole'     … 足首 → 指の付け根 の向きから、すねに沿った成分を除いた向きに伸ばす（つま先）
+    """
     names = [_plain(name) for name, _parent in bones]
     parents = [parent for _name, parent in bones]
     count = len(bones)
+    children = [[] for _ in range(count)]
+    for i, parent in enumerate(parents):
+        if parent is not None:
+            children[parent].append(i)
 
     def depth(i):
         d = 0
@@ -166,10 +198,78 @@ def detect_chains(bones):
                 limbs[key] = [upper, lower, end]
                 break
 
+    def descendants(i):
+        queue = list(children[i])
+        while queue:
+            child = queue.pop(0)
+            yield child
+            queue.extend(children[child])
+
+    def no_controls(found):
+        plain = [i for i in found if not _CONTROL.search(names[i])]
+        return plain or found
+
+    def follow(start, pattern):
+        u"""start から子をたどる。枝分かれでは、名前が pattern に合う 1 本だけを進む"""
+        chain = [start]
+        while True:
+            kids = no_controls([c for c in children[chain[-1]] if not _HELPER.search(names[c])])
+            if len(kids) > 1:
+                kids = [c for c in kids if pattern.search(names[c])]
+            if len(kids) != 1:
+                return chain
+            chain.append(kids[0])
+
+    def finger(hand):
+        u"""手から先の、中指の骨。(骨の並び, 最後の骨が指先そのものか)"""
+        found = no_controls([i for i in descendants(hand)
+                             if _MIDDLE.search(names[i]) and not _HELPER.search(names[i])])
+        if found:
+            start = min(found, key=lambda i: (depth(i), i))
+        else:
+            # 名前で分からないとき：親指のほかに指が 1 本だけなら、それを使う（ミトンの手）
+            kids = no_controls([c for c in children[hand]
+                                if not _HELPER.search(names[c]) and not _THUMB.search(names[c])])
+            if len(kids) != 1:
+                return [], False
+            start = kids[0]
+        chain = follow(start, _MIDDLE)
+        joints = [i for i in chain if not _PALM.search(names[i])]
+        last = chain[-1]
+        return chain, not children[last] and (len(joints) >= 4 or bool(_TIP.search(names[last])))
+
+    def toes(foot):
+        u"""足首から先の、つま先の骨。(骨の並び, 最後の骨がつま先そのものか)"""
+        found = no_controls([i for i in descendants(foot)
+                             if _TOE.search(names[i]) and not _HELPER.search(names[i])
+                             and not _HEEL.search(names[i])])
+        if found:
+            start = min(found, key=lambda i: (depth(i), bool(_ONE_TOE.search(names[i])), i))
+        else:
+            kids = no_controls([c for c in children[foot]
+                                if not _HELPER.search(names[c]) and not _HEEL.search(names[c])])
+            if len(kids) != 1:
+                return [], False
+            start = kids[0]
+        chain = follow(start, _TIP)
+        last = chain[-1]
+        return chain, not children[last] and (len(chain) >= 2 or bool(_TIP.search(names[last])))
+
     lines = {}
-    for key in ('armL', 'armR', 'legL', 'legR'):
-        if key in limbs:
-            lines[key] = [limbs[key]]
+    extend = {}
+    for key, kind, _side in _LIMBS:
+        if key not in limbs:
+            continue
+        tail, is_tip = (finger if kind == 'arm' else toes)(limbs[key][2])
+        lines[key] = [limbs[key] + tail]
+        if is_tip:
+            continue
+        if kind == 'arm':
+            extend[key] = ('straight', _EXTEND_FINGER if tail else _EXTEND_HAND)
+        elif len(tail) == 1:
+            extend[key] = ('sole', _EXTEND_TOE)
+        elif tail:
+            extend[key] = ('straight', _EXTEND_FINGER)
 
     girdle = []
     if 'legL' in limbs and 'legR' in limbs:
@@ -199,7 +299,7 @@ def detect_chains(bones):
                 break
         if len(spine) >= 2:
             lines['spine'] = [spine[::-1]]
-    return lines
+    return lines, extend
 
 
 # ====================================================================
@@ -208,19 +308,25 @@ def detect_chains(bones):
 _cache = {}
 
 
-def lines_for(obj):
-    u"""{部位: [[骨の名前, ...], ...]}。骨の数が変わったら探し直す"""
+def _found_for(obj):
+    u"""(線, 先へ伸ばす部位)。骨の数が変わったら探し直す"""
     bones = obj.data.bones
     signature = (obj.data.name, len(bones))
     cached = _cache.get(obj.name)
     if cached and cached[0] == signature:
-        return cached[1]
+        return cached[1], cached[2]
     index = dict((bone.name, i) for i, bone in enumerate(bones))
     listed = [(bone.name, index[bone.parent.name] if bone.parent else None) for bone in bones]
+    found_lines, extend = detect_lines(listed)
     lines = dict((part, [[listed[i][0] for i in line] for line in found])
-                 for part, found in detect_chains(listed).items())
-    _cache[obj.name] = (signature, lines)
-    return lines
+                 for part, found in found_lines.items())
+    _cache[obj.name] = (signature, lines, extend)
+    return lines, extend
+
+
+def lines_for(obj):
+    u"""{部位: [[骨の名前, ...], ...]}"""
+    return _found_for(obj)[0]
 
 
 def _armatures(context, settings):
@@ -288,7 +394,7 @@ def _draw():
             continue
         pose_bones = posed.pose.bones
         world = posed.matrix_world
-        lines = lines_for(obj)
+        lines, extend = _found_for(obj)
         for key, color in parts:
             for names in lines.get(key, ()):
                 coords = []
@@ -296,6 +402,11 @@ def _draw():
                     bone = pose_bones.get(name)
                     if bone is not None:
                         coords.append(tuple(world @ bone.head))
+                # 指先・つま先を表す骨が無いときは、最後の骨の先（テール）まで
+                if key in extend and coords:
+                    bone = pose_bones.get(names[-1])
+                    if bone is not None:
+                        coords.append(tuple(world @ bone.tail))
                 if len(coords) >= 2:
                     strips.setdefault(color, []).append(coords)
     if not strips:
