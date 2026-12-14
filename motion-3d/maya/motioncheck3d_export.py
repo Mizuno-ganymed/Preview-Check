@@ -37,6 +37,11 @@
 #         import sys; sys.path.insert(0, r'このファイルのあるフォルダ')
 #         import motioncheck3d_export; motioncheck3d_export.run()
 #
+# ヘルプ（使い方・できるファイル・困ったとき）
+#   ・保存ダイアログの右側の「オプション」欄にある「ヘルプ…」ボタン
+#   ・終わりの一覧や、エラーを知らせるダイアログの「ヘルプ」ボタン
+#   ・ヘルプだけを開く：  import motioncheck3d_export; motioncheck3d_export.show_help()
+#
 # 対象：Maya 2022 以降（Python 3）。fbxmaya プラグインが必要です。
 # ======================================================================
 from __future__ import print_function
@@ -88,6 +93,128 @@ _PB_VAR = 'motioncheck3d_playblast'
 _PB_CAM_VAR = 'motioncheck3d_playblast_cam'
 _PB_SEEN_VAR = 'motioncheck3d_playblast_seen'
 CURRENT_VIEW = u'（現在のビュー）'
+# ヘルプ
+HELP_TITLE = u'MotionCheck 3D 書き出し：ヘルプ'
+HELP_LABEL = u'ヘルプ'
+_HELP_WINDOW = 'mc3dExportHelpWindow'
+# 保存ダイアログのボタン（MEL）から呼ぶための名前（__main__ に置く）
+_HELP_HOOK = '_mc3d_export_show_help'
+
+HELP_TEXT = u'''■ このスクリプトは
+Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめて書き出します。
+（対象：Maya 2022 以降。FBX プラグイン fbxmaya を使います）
+
+■ 流れ
+1. シーンを保存します（変更があるときだけ）。
+   上書きはせず、名前の末尾の番号を 1 つ増やした別のファイルにします。
+   例： shot_v03.ma → shot_v04.ma ／ 番号が無ければ shot.ma → shot_01.ma
+2. スキンの付いたキャラクター、カメラ、それ以外のメッシュ（背景・小物）を探します。
+3. 保存ダイアログで、書き出し先のフォルダとファイル名を決めて「書き出す」を押します。
+   （初めはシーン名が入っています。フォルダは前回の場所を覚えています）
+4. 付けた名前の後ろに種類を足したファイルを、そのフォルダに書き出します。
+5. シーンを元の状態に戻します（T スタンスにするための変更は取り消します）。
+6. 終わると、書き出したファイル・フレーム範囲・FPS の一覧を出します。
+
+■ できるファイル（名前を shot01 にしたとき）
+・shot01_キャラ名_model.fbx
+    T スタンス（バインドポーズ）のモデル。メッシュ + スケルトン。アニメーションなし
+・shot01_キャラ名_anim.fbx
+    ベイクした骨のアニメーション。ジョイントだけ
+・shot01_camera.fbx
+    カメラ。シーンに置いたカメラ全部を 1 つのファイルに
+・shot01_bg.fbx
+    背景・小物。キャラクターとカメラ以外の、表示されているメッシュ全部
+・shot01_preview.mp4
+    プレイブラストのプレビュー動画（チェックを入れたときだけ）
+
+アニメーションは、タイムスライダーの再生範囲を、1 フレームごとにベイクして出します。
+コンストレイントで動いているカメラ・背景・小物も、ベイクしてキーにして出します
+（シーンのコンストレイントは、そのまま残ります）。
+キャラ名は、ネームスペースがあればそれ、無ければ一番上のグループ名です。
+
+■ 保存ダイアログ
+・前に書き出したファイル（shot01_camera.fbx など）を選ぶと、同じ shot01 の名前で
+  書き出し直します。
+・同じ名前のファイルがあるときは、一覧を出して、上書きしてよいか聞きます。
+・「キャンセル」を押すと、何も書き出しません。
+・右側の「オプション」欄
+    「プレイブラストのプレビュー動画（mp4）も作る」… 動画を作るかどうか
+    「動画のカメラ」… 書き出すカメラか、「（現在のビュー）」
+    「ヘルプ…」… このヘルプ
+  チェックとカメラは、次回も覚えています。
+
+■ プレビュー動画（mp4）
+・FBX を書き出したあとにプレイブラストして、同じフォルダに 名前_preview.mp4 を作ります。
+・ffmpeg が必要です。PATH を通すか、スクリプト先頭の FFMPEG_PATH にフルパスを書きます。
+    例： FFMPEG_PATH = r'C:\\ffmpeg\\bin\\ffmpeg.exe'
+  見つからないときは、書き出しを始める前に知らせます（動画なしで続けることもできます）。
+・大きさは、レンダー設定の解像度です。範囲は、タイムスライダーの再生範囲です。
+・H.264 の mp4 です。タイムラインにサウンドがあれば、音声も入ります。
+・画質・HUD の焼き込み・音声は、スクリプト先頭の
+  PLAYBLAST_CRF / PLAYBLAST_HUD / PLAYBLAST_AUDIO で変えられます。
+
+■ 書き出されるもの・されないもの
+・キャラクター：スキンの付いたメッシュと、そのスケルトン（一番上のジョイントごとに 1 体）。
+  隠してあるメッシュ（非表示の LOD や仮メッシュ）は入りません。
+・カメラ：自分で置いたカメラ全部。persp などの標準カメラは、キーが打ってあるときだけ。
+  正投影のカメラ（top / front / side など）は書き出しません。
+・背景・小物：スキンでキャラクターに付いているメッシュと、キャラクターの骨の下にある
+  メッシュ（これらはモデルに入ります）を除いた、表示されているメッシュ全部。
+  隠してあるメッシュ、ライト、カーブ、NURBS サーフェスは入りません。
+  表示（Visibility）にキーが打ってあるメッシュは、いま隠れていても入ります。
+・キャラクターが居なくても、カメラや背景があれば、それだけ書き出します。
+
+■ MotionCheck 3D で見る
+1. 書き出した FBX を、全部まとめてドロップします。
+   名前の前半が同じ _model と _anim は組として扱い、アニメーションを自動でモデルに当てます。
+2. 下部バーの FPS を、Maya のシーンと同じ値にします（終わりの一覧に出ます）。
+3. カメラから見るときは、カメラパネルの「カメラ」で …_camera / カメラ名 を選びます。
+
+■ スクリプト先頭の設定
+・OUTPUT_DIR_NAME … ダイアログを出せないとき（バッチ）の、書き出し先のフォルダ名
+・INCREMENT_SCENE_SAVE … False にすると、シーンを上書きで保存します
+・FIRST_NUMBER … 名前に番号が無いときに付ける番号（'_01'）
+・VISIBLE_MESH_ONLY … False にすると、隠してあるメッシュもモデルに入れます
+・EXPORT_CAMERAS … False にすると、カメラを書き出しません
+・EXPORT_BG … False にすると、背景・小物を書き出しません
+・EMBED_TEXTURES … テクスチャを FBX に埋め込みます
+・FFMPEG_PATH … ffmpeg のフルパス（空なら PATH から探します）
+・PLAYBLAST_CRF … 動画の画質（小さいほど高画質。28=低 / 23=中 / 18=高 / 14=最高）
+・PLAYBLAST_HUD … HUD・カメラ名などを焼き込みます
+・PLAYBLAST_AUDIO … タイムラインのサウンドを入れます
+・FBX_VERSION … FBX のバージョン（FBX201800）
+
+■ ダイアログを出さずに実行する（シェルフ・バッチ）
+    import motioncheck3d_export
+    motioncheck3d_export.run(r'D:/out/shot01.fbx')
+    motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera='shotCam')
+D:/out に shot01_camera.fbx などを作ります。
+バッチモードで書き出し先を渡さないときは、シーンと同じフォルダの中の
+「motioncheck_fbx」フォルダに、シーン名で書き出します。
+
+■ 困ったとき
+・「ffmpeg が見つかりません」
+    ffmpeg をインストールして PATH を通すか、FFMPEG_PATH にフルパスを書きます。
+    PATH を変えたあとは、Maya を起動し直してください。
+・「FBX プラグイン（fbxmaya）を読み込めませんでした」
+    ウィンドウ → 設定/プリファレンス → プラグイン マネージャ で fbxmaya を入れます。
+・「書き出すものが見つかりませんでした」
+    スキンの付いたキャラクター、カメラ、表示されているメッシュのどれも無いときに出ます。
+・カメラのファイルができない
+    置いたカメラが無いか、正投影のカメラだけです。persp はキーを打つと書き出します。
+・動画が作られない／「ffmpeg の変換に失敗しました」
+    スクリプトエディタに ffmpeg のメッセージが出ています。
+・終わりの一覧に「注意」が出た
+    T スタンスに戻せなかった骨などの名前です。モデルの形を MotionCheck 3D で確かめてください。
+・シーンが元に戻らなかったと知らされた
+    保存せずに、シーンを開き直してください（書き出しの前に保存してあります）。
+・MotionCheck 3D で動きの速さが合わない
+    下部バーの FPS を、Maya のシーンと同じ値にします。
+
+■ 関連するスクリプト
+・motioncheck3d_import.py … MotionCheck 3D で直した動きを、Maya に戻す
+・motioncheck3d_poselines.py … MotionCheck 3D と同じ姿勢の線を、Maya のビューに出す
+'''
 
 # ジョイントの姿勢を決めるアトリビュート（T スタンスにするとき、ここへの接続を一時的に外す）
 _POSE_ATTRS = ('translate', 'rotate', 'scale', 'jointOrient', 'rotateAxis')
@@ -121,14 +248,108 @@ def _is_batch():
     return bool(cmds.about(batch=True))
 
 
-def _dialog(message, buttons=None):
+def _dialog(message, buttons=None, with_help=False):
+    u"""知らせる・聞くダイアログ。押されたボタンの名前を返す。
+
+    with_help=True のときは、最後のボタンの手前に「ヘルプ」を足す。
+    「ヘルプ」が押されたら、ヘルプを出して、閉じたあとに同じダイアログへ戻る。
+    """
     print(u'[{0}] {1}'.format(TITLE, message))
     if _is_batch():
         return None
-    buttons = buttons or [u'閉じる']
-    return cmds.confirmDialog(title=TITLE, message=message, button=buttons,
-                              defaultButton=buttons[-1], cancelButton=buttons[-1],
-                              dismissString=buttons[-1])
+    buttons = list(buttons or [u'閉じる'])
+    shown = buttons[:-1] + [HELP_LABEL] + buttons[-1:] if with_help else buttons
+    while True:
+        answer = cmds.confirmDialog(title=TITLE, message=message, button=shown,
+                                    defaultButton=buttons[-1], cancelButton=buttons[-1],
+                                    dismissString=buttons[-1])
+        if not with_help or answer != HELP_LABEL:
+            return answer
+        show_help(modal=True)
+
+
+# ====================================================================
+# ヘルプ
+# ====================================================================
+def _help_text():
+    u"""ヘルプの文。終わりに、いまの環境（ffmpeg が見つかるか、など）を足す"""
+    lines = [HELP_TEXT.rstrip(), u'', u'■ いまの環境']
+    try:
+        ffmpeg = _find_ffmpeg()
+        lines.append(u'・ffmpeg: {0}'.format(
+            ffmpeg if ffmpeg else u'見つかりません（プレビュー動画は作れません）'))
+    except Exception:
+        pass
+    try:
+        loaded = cmds.pluginInfo('fbxmaya', q=True, loaded=True)
+        lines.append(u'・FBX プラグイン（fbxmaya）: {0}'.format(
+            u'読み込み済み' if loaded else u'まだ読み込んでいません（書き出すときに読み込みます）'))
+    except Exception:
+        pass
+    try:
+        lines.append(u'・Maya: {0}'.format(cmds.about(version=True)))
+    except Exception:
+        pass
+    return u'\n'.join(lines) + u'\n'
+
+
+def _help_layout(form, on_close):
+    u"""form（formLayout）の中に、ヘルプの文と「閉じる」ボタンを並べる"""
+    field = cmds.scrollField(parent=form, text=_help_text(), editable=False, wordWrap=True)
+    close = cmds.button(parent=form, label=u'閉じる', height=28, command=on_close)
+    cmds.formLayout(form, e=True,
+                    attachForm=[(field, 'top', 6), (field, 'left', 6), (field, 'right', 6),
+                                (close, 'left', 6), (close, 'right', 6), (close, 'bottom', 6)],
+                    attachControl=[(field, 'bottom', 6, close)])
+
+
+def _help_dialog_ui():
+    u"""layoutDialog の中身（ほかのダイアログの上に重ねて出すとき用）"""
+    form = cmds.setParent(q=True)
+    cmds.formLayout(form, e=True, width=680, height=620)    # layoutDialog は大きさを変えられない
+    _help_layout(form, lambda *_: cmds.layoutDialog(dismiss='close'))
+
+
+def _help_window():
+    u"""ふつうのウインドウ（開いたまま、Maya を操作できる）"""
+    if cmds.window(_HELP_WINDOW, exists=True):
+        cmds.deleteUI(_HELP_WINDOW)
+    cmds.window(_HELP_WINDOW, title=HELP_TITLE, widthHeight=(680, 620), sizeable=True)
+    form = cmds.formLayout()
+    _help_layout(form, lambda *_: cmds.deleteUI(_HELP_WINDOW))
+    cmds.showWindow(_HELP_WINDOW)
+
+
+def show_help(modal=False):
+    u"""ヘルプを出す。
+
+    modal=False: ふつうのウインドウで出す（開いたまま Maya を操作できる）。
+    modal=True:  ほかのダイアログ（保存ダイアログなど）の上に重ねて出す。閉じるまで待つ。
+    バッチモードでは、文をそのまま出力する。出せなくても、エラーにはしない。
+    """
+    if _is_batch():
+        print(_help_text())
+        return
+    if modal:
+        try:
+            cmds.layoutDialog(ui=_help_dialog_ui, title=HELP_TITLE)
+            return
+        except Exception:           # 重ねて出せない Maya では、ふつうのウインドウで出す
+            traceback.print_exc()
+    try:
+        _help_window()
+    except Exception:               # ウインドウを出せなくても、文は読めるようにする
+        traceback.print_exc()
+        print(_help_text())
+
+
+def _register_help_hook():
+    u"""保存ダイアログのボタン（MEL）から show_help を呼べるように、__main__ に置く。
+
+    このファイルは、ドロップ・貼り付け・import のどれでも動くので、モジュール名では呼べない。
+    """
+    import __main__
+    setattr(__main__, _HELP_HOOK, show_help)
 
 
 def _open_folder(path):
@@ -442,11 +663,13 @@ def _mel_string(text):
 
 
 def _define_option_procs(labels, checked, selected):
-    u"""保存ダイアログの右側に出す「オプション」欄（チェックボックスとカメラ）を作る MEL
+    u"""保存ダイアログの右側に出す「オプション」欄（チェックボックス・カメラ・ヘルプ）を作る MEL
 
     fileDialog2 のオプション欄は MEL のプロシージャで作る決まりなので、ここで定義する。
     「書き出す」を押したときに、チェックとカメラを optionVar に控える。
+    「ヘルプ…」は、保存ダイアログの上に重ねてヘルプを出す（閉じると、保存ダイアログに戻る）。
     """
+    _register_help_hook()
     items = u''.join(u'    menuItem -label {0};\n'.format(_mel_string(label))
                      for label in [CURRENT_VIEW] + [l for l, _ in labels])
     names = [CURRENT_VIEW] + [l for l, _ in labels]
@@ -459,6 +682,8 @@ global proc mc3dExportOptionsCreate(string $parent) {{
     optionMenu -label {cam_label} mc3dPbCam;
 {items}    optionMenu -e -select {index} mc3dPbCam;
     text -align "left" -label {note};
+    separator -style "in";
+    button -label {help_label} -annotation {help_note} -command {help_command};
 }}
 global proc mc3dExportOptionsCommit(string $parent) {{
     optionVar -intValue "{pb}" `checkBox -q -value mc3dPbCheck`;
@@ -468,6 +693,9 @@ global proc mc3dExportOptionsCommit(string $parent) {{
 '''.format(check_label=_mel_string(u'プレイブラストのプレビュー動画（mp4）も作る'),
            cam_label=_mel_string(u'動画のカメラ'),
            note=_mel_string(u'動画は「名前_preview.mp4」で同じフォルダにできます（ffmpeg が必要）'),
+           help_label=_mel_string(HELP_LABEL + u'…'),
+           help_note=_mel_string(u'使い方・できるファイル・困ったときの説明を出します'),
+           help_command=_mel_string(u'python("{0}(True)")'.format(_HELP_HOOK)),
            checked=1 if checked else 0, items=items, index=index,
            pb=_PB_VAR, cam=_PB_CAM_VAR, seen=_PB_SEEN_VAR))
 
@@ -522,7 +750,7 @@ def _ask_output(scene_path, chars, default_name, cameras=()):
     else:
         yes = u'作る'
         playblast = _dialog(u'プレイブラストのプレビュー動画（mp4）も作りますか？',
-                            [yes, u'作らない']) == yes
+                            [yes, u'作らない'], with_help=True) == yes
         try:
             cmds.optionVar(intValue=(_PB_VAR, int(playblast)))
         except RuntimeError:
@@ -1028,7 +1256,7 @@ def _export_all(output=None, playblast=None, playblast_camera=None):
         go_on = u'動画なしで続ける'
         answer = _dialog(u'ffmpeg が見つからないので、プレビュー動画（mp4）を作れません。\n\n'
                          u'ffmpeg をインストールして PATH を通すか、スクリプト先頭の FFMPEG_PATH に\n'
-                         u'ffmpeg のフルパスを書いてください。', [go_on, u'やめる'])
+                         u'ffmpeg のフルパスを書いてください。', [go_on, u'やめる'], with_help=True)
         if answer != go_on:
             return None
         playblast = False
@@ -1206,18 +1434,18 @@ def run(output=None, playblast=None, playblast_camera=None):
     try:
         result = _export_all(output, playblast, playblast_camera)
     except ExportError as err:
-        _dialog(u'{0}'.format(err))
+        _dialog(u'{0}'.format(err), with_help=True)
         return None
     except Exception as err:        # 想定していないエラーも、黙って終わらせない
         traceback.print_exc()
         _dialog(u'書き出しの途中でエラーが出ました。\n{0}\n\n'
-                u'詳しくはスクリプトエディタを見てください。'.format(err))
+                u'詳しくはスクリプトエディタを見てください。'.format(err), with_help=True)
         return None
     if result is None:
         return None
 
     open_label = u'フォルダを開く'
-    if _dialog(_report(result), [open_label, u'閉じる']) == open_label:
+    if _dialog(_report(result), [open_label, u'閉じる'], with_help=True) == open_label:
         _open_folder(result['dir'])
     return result
 
