@@ -648,3 +648,10 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
 .guide-panel a.guide-help { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .guide-panel a.guide-help:hover { color: var(--accent); }
 .guide-panel a.small-link { float: right; font-weight: normal; font-size: 11px; }
+
+/* 姿勢ラインの部位ごとのオンオフ（表示セクション） */
+.pose-parts { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 3px 10px;
+  margin: 0 0 6px 18px; font-size: 11px; }
+.pose-parts.off { opacity: 0.45; }
+.pose-parts .dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+.pose-scripts { margin: 0 0 6px 18px; }

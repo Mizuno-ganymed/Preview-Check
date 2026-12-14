@@ -83,11 +83,17 @@
         <div class="grid2">
           <label class="chk"><input type="checkbox" id="show-mesh" checked> メッシュ</label>
           <label class="chk"><input type="checkbox" id="show-skeleton"> スケルトン</label>
-          <label class="chk" title="姿勢を見るための太いライン。赤＝腰の左右と両肩、青＝腰から首元までの背骨"><input type="checkbox" id="show-pose-guide" checked> 姿勢ライン</label>
+          <label class="chk" title="姿勢を見るための太いライン。下の一覧で、出す部位を選べます"><input type="checkbox" id="show-pose-guide" checked> 姿勢ライン</label>
           <label class="chk"><input type="checkbox" id="show-wire"> ワイヤーフレーム</label>
           <label class="chk"><input type="checkbox" id="show-grid" checked> グリッド</label>
           <label class="chk"><input type="checkbox" id="show-axes"> 軸</label>
           <label class="chk"><input type="checkbox" id="show-shadow" checked> 影</label>
+        </div>
+        <!-- 姿勢ラインのうち、出す部位（中身は main.js が POSE_PARTS から作る） -->
+        <div id="pose-parts" class="pose-parts" title="姿勢ラインのうち、表示する部位。腕は肩→ひじ→手首、足はももの付け根→ひざ→足首"></div>
+        <div class="hint pose-scripts">同じ線を Maya / Blender のビューに出すスクリプト：
+          <a href="maya/motioncheck3d_poselines.py" download="motioncheck3d_poselines.py" style="color: var(--accent)" title="Maya のビューにドラッグ＆ドロップすると、部位ごとにオン / オフするウインドウが開きます">Maya 用</a> /
+          <a href="blender/motioncheck3d_poselines.py" download="motioncheck3d_poselines_blender.py" style="color: var(--accent)" title="アドオンとして入れるか、テキストエディタで実行します。サイドバー (N) の MotionCheck タブに出ます">Blender 用</a>
         </div>
         <div class="row">
           <label>質感</label>

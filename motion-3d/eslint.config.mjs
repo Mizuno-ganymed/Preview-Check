@@ -28,6 +28,8 @@ const browserGlobals = {
   devicePixelRatio: 'readonly',
   alert: 'readonly',
   getComputedStyle: 'readonly',
+  location: 'readonly',
+  URLSearchParams: 'readonly',
   localStorage: 'readonly',
   Node: 'readonly',
   MediaRecorder: 'readonly',

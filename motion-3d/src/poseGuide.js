@@ -3,6 +3,9 @@
  *   腰のライン   … 左右のももの付け根を結ぶ（赤）
  *   肩のライン   … 左右の腕の付け根を結ぶ（赤）
  *   背骨のライン … 腰から首元まで、背骨の骨を 1 本ずつ結ぶ（青）
+ *   腕のライン   … 肩（上腕の付け根）→ ひじ → 手首（左＝緑、右＝黄）
+ *   足のライン   … ももの付け根 → ひざ → 足首（左＝緑、右＝黄）
+ * どれを出すかは update() の parts で選ぶ（POSE_PARTS の key）。
  *
  * 体の中にあるので、メッシュに隠れないように、いつも手前に描く。
  * ライトの当たる材質で描くので、丸い棒として陰影が付く。ライン同士の前後は正しく出したいので、
@@ -12,6 +15,20 @@ import * as THREE from 'three';
 
 const RED = 0xe5382e;
 const BLUE = 0x2f7bff;
+const GREEN = 0x35c46a;     // 左の腕・足
+const YELLOW = 0xf2b61f;    // 右の腕・足
+
+/** 出し分けできる部位。color は画面の色見本用（CSS の色） */
+export const POSE_PARTS = [
+  { key: 'girdle', label: '腰・肩', color: '#e5382e', on: true },
+  { key: 'spine', label: '背骨', color: '#2f7bff', on: true },
+  { key: 'armL', label: '左腕', color: '#35c46a', on: false },
+  { key: 'armR', label: '右腕', color: '#f2b61f', on: false },
+  { key: 'legL', label: '左足', color: '#35c46a', on: false },
+  { key: 'legR', label: '右足', color: '#f2b61f', on: false },
+];
+const LIMB_COLOR = { armL: 'green', armR: 'yellow', legL: 'green', legR: 'yellow' };
+const DEFAULT_PARTS = Object.fromEntries(POSE_PARTS.map((p) => [p.key, p.on]));
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -64,11 +81,11 @@ export class PoseGuide {
     this.sphere = new THREE.SphereGeometry(1, 20, 12);
     // transparent にしてあるのは、不透明なもの・半透明の床などを全部描いたあとに描かせるため
     const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.05, transparent: true });
-    this.materials = { red: mat(RED), blue: mat(BLUE) };
+    this.materials = { red: mat(RED), blue: mat(BLUE), green: mat(GREEN), yellow: mat(YELLOW) };
     this.hip = shallowest(actor, /hip|pelvis|腰/i, /twist|roll|share/i);
     this.neck = shallowest(actor, /neck|首/i, /share/i);
-    this.pool = { red: [], blue: [] };      // 使い回す棒と玉
-    this.used = { red: 0, blue: 0 };
+    this.pool = { red: [], blue: [], green: [], yellow: [] };      // 使い回す棒と玉
+    this.used = { red: 0, blue: 0, green: 0, yellow: 0 };
     this.spineKey = null;
     this.spine = [];
   }
@@ -154,30 +171,47 @@ export class PoseGuide {
     m.scale.set(radius, len, radius);
   }
 
-  /** 骨の今の位置に合わせる。radius はラインの半径（ワールドの単位） */
-  update(radius) {
+  /**
+   * 骨の今の位置に合わせる。
+   * @param radius ラインの半径（ワールドの単位）
+   * @param parts  出す部位（POSE_PARTS の key -> true / false）。省くと腰・肩・背骨
+   */
+  update(radius, parts = DEFAULT_PARTS) {
     const c = this.chains;
     this.actor.root.updateMatrixWorld(true);
-    this.used.red = 0;
-    this.used.blue = 0;
-    if (c.legL && c.legR) {
-      this._pos(c.legL.upper, _a); this._pos(c.legR.upper, _b);
-      this._stick('red', radius);
-    }
-    if (c.armL && c.armR) {
-      this._pos(c.armL.upper, _a); this._pos(c.armR.upper, _b);
-      this._stick('red', radius);
-    }
-    const spine = this._spineBones();
-    if (spine.length >= 2) {
-      for (let i = 0; i < spine.length - 1; i++) {
-        this._pos(spine[i], _a); this._pos(spine[i + 1], _b);
-        this._stick('blue', radius, i === 0);
+    for (const color in this.used) this.used[color] = 0;
+    if (parts.girdle) {
+      if (c.legL && c.legR) {
+        this._pos(c.legL.upper, _a); this._pos(c.legR.upper, _b);
+        this._stick('red', radius);
       }
-    } else if (this._spineEnds()) {
-      this._stick('blue', radius);
+      if (c.armL && c.armR) {
+        this._pos(c.armL.upper, _a); this._pos(c.armR.upper, _b);
+        this._stick('red', radius);
+      }
     }
-    for (const color of ['red', 'blue']) {
+    if (parts.spine) {
+      const spine = this._spineBones();
+      if (spine.length >= 2) {
+        for (let i = 0; i < spine.length - 1; i++) {
+          this._pos(spine[i], _a); this._pos(spine[i + 1], _b);
+          this._stick('blue', radius, i === 0);
+        }
+      } else if (this._spineEnds()) {
+        this._stick('blue', radius);
+      }
+    }
+    // 腕・足：付け根 → ひじ / ひざ → 手首 / 足首
+    for (const key in LIMB_COLOR) {
+      const chain = c[key];
+      if (!parts[key] || !chain) continue;
+      const color = LIMB_COLOR[key];
+      this._pos(chain.upper, _a); this._pos(chain.lower, _b);
+      this._stick(color, radius);
+      this._pos(chain.lower, _a); this._pos(chain.end, _b);
+      this._stick(color, radius, false);
+    }
+    for (const color in this.used) {
       for (let i = this.used[color]; i < this.pool[color].length; i++) this.pool[color][i].visible = false;
     }
   }
