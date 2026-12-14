@@ -8,8 +8,9 @@
   Maya の書き出しスクリプト motioncheck3d_export.py のヘルプ（図解つき）。
   内容は、スクリプトの HELP_TEXT と同じ。スクリプトの設定・ダイアログの文言・ボタン名を変えたときは、
   HELP_TEXT と、このページの両方を直す。
-  このページは、スクリプトの中（HELP_HTML）にも同じものが入っている。Maya のヘルプの
-  「図解つきのヘルプをブラウザで開く」は、それを PC の一時フォルダに書き出して開く（インターネットは使わない）。
+  このページは、スクリプトの中（HELP_HTML）にも同じものが入っている。Maya の「ヘルプ」ボタンは、
+  それを PC の一時フォルダに書き出して、ブラウザで開く（インターネットは使わない）。
+  そのとき、「いまの環境」の欄（MC3D_ENV の目印のところ）に、ffmpeg などの様子を書き足す。
   このファイルを直したら、motion-3d フォルダで  python3 tests/sync_export_help.py --write  を実行して入れ直す。
   図はすべて模式図（Maya や MotionCheck 3D の実際の画面を写したものではない）。
   このファイルだけで表示できる（ほかのファイルを読み込まない）。
@@ -261,7 +262,7 @@
   <li><strong>シェルフに登録する</strong>（何度も使うとき）。次の 2 行を Python のシェルフボタンにします。
 <pre><code>import sys; sys.path.insert(0, r'このファイルのあるフォルダ')
 import motioncheck3d_export; motioncheck3d_export.run()</code></pre></li>
-  <li><strong>ヘルプだけを開く</strong>：
+  <li><strong>ヘルプだけを開く</strong>（このページがブラウザで開きます）：
 <pre><code>import motioncheck3d_export; motioncheck3d_export.show_help()</code></pre></li>
 </ul>
 
@@ -359,7 +360,7 @@ import motioncheck3d_export; motioncheck3d_export.run()</code></pre></li>
     <ul>
       <li>「プレイブラストのプレビュー動画（mp4）も作る」… 動画を作るかどうか</li>
       <li>「動画のカメラ」… 書き出すカメラか、「（現在のビュー）」</li>
-      <li>「ヘルプ…」… Maya の中でヘルプを開きます（その中の「図解つきのヘルプをブラウザで開く」で、このページが開きます）</li>
+      <li>「ヘルプ…」… このページをブラウザで開きます（保存ダイアログは、開いたままです）</li>
     </ul>
     チェックとカメラは、次回も覚えています。</li>
   <li><strong>「書き出す」を押します。</strong><br>「キャンセル」を押すと、何も書き出しません。</li>
@@ -586,10 +587,11 @@ motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera=
   <summary>MotionCheck 3D で動きの速さが合わない</summary>
   <div><p>下部バーの FPS を、Maya のシーンと同じ値にします（<a href="#view">7. MotionCheck 3D で見る</a>）。</p></div>
 </details>
-<p class="muted">Maya の中のヘルプ（「ヘルプ…」ボタン）の終わりには、「いまの環境」として、ffmpeg が見つかるか・fbxmaya を読み込んでいるか・Maya のバージョンが出ます。</p>
+<p class="muted">Maya の「ヘルプ」ボタンからこのページを開いたときは、この下に「いまの環境」として、ffmpeg が見つかるか・fbxmaya を読み込んでいるか・Maya のバージョンが出ます。</p>
+<!-- MC3D_ENV -->
 
 <h3>このページについて（Maya から開いたとき）</h3>
-<p>Maya のヘルプの「図解つきのヘルプをブラウザで開く」は、インターネット上のページを開いているのではありません。
+<p>Maya の「ヘルプ」ボタン（保存ダイアログの「ヘルプ…」、終わりの一覧やエラーの知らせの「ヘルプ」）は、インターネット上のページを開いているのではありません。
 スクリプトの中に入っている HTML を、PC の一時フォルダに書き出して、そのファイルをブラウザで開いています。</p>
 <div class="table-wrap">
 <table>
@@ -600,6 +602,7 @@ motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera=
   </tbody>
 </table>
 </div>
+<p class="muted">ブラウザで開けなかったときだけ、Maya の中に、文字だけのヘルプのウインドウが出ます。</p>
 
 <!-- ============================================================ -->
 <h2 id="related">11. 関連するスクリプト</h2>

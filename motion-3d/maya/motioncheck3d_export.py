@@ -37,13 +37,13 @@
 #         import sys; sys.path.insert(0, r'このファイルのあるフォルダ')
 #         import motioncheck3d_export; motioncheck3d_export.run()
 #
-# ヘルプ（使い方・できるファイル・困ったとき）
+# ヘルプ（使い方・できるファイル・困ったとき）。図解つき・大きな文字の HTML が、ブラウザで開く
 #   ・保存ダイアログの右側の「オプション」欄にある「ヘルプ…」ボタン
 #   ・終わりの一覧や、エラーを知らせるダイアログの「ヘルプ」ボタン
 #   ・ヘルプだけを開く：  import motioncheck3d_export; motioncheck3d_export.show_help()
-#   ・図解つき・大きな文字のヘルプ（ブラウザ）：ヘルプの中の「図解つきのヘルプをブラウザで開く」ボタン
-#     （インターネットは使わない。このスクリプトの終わりに入っている HTML を、Maya の一時フォルダに
-#       motioncheck3d_export_help.html として書き出して、そのファイルをブラウザで開く）
+#   インターネットは使わない。このスクリプトの終わりに入っている HTML を、Maya の一時フォルダに
+#   motioncheck3d_export_help.html として書き出して、そのファイルをブラウザで開く。
+#   ブラウザで開けなかったときだけ、Maya の中に、文字だけのヘルプのウインドウを出す。
 #
 # 対象：Maya 2022 以降（Python 3）。fbxmaya プラグインが必要です。
 # ======================================================================
@@ -100,8 +100,10 @@ CURRENT_VIEW = u'（現在のビュー）'
 # ヘルプ
 HELP_TITLE = u'MotionCheck 3D 書き出し：ヘルプ'
 # 図解つきのヘルプ（HTML）。中身は、このファイルの終わりの HELP_HTML。
-# 「図解つきのヘルプをブラウザで開く」ボタンで、Maya の一時フォルダにこの名前で書き出して開く
+# 「ヘルプ」を押すと、Maya の一時フォルダにこの名前で書き出して、ブラウザで開く
 HELP_HTML_NAME = 'motioncheck3d_export_help.html'
+# HTML の中の、「いまの環境」を書き足す場所の目印
+_HELP_ENV_MARK = u'<!-- MC3D_ENV -->'
 HELP_WEB_LABEL = u'図解つきのヘルプをブラウザで開く'
 HELP_LABEL = u'ヘルプ'
 _HELP_WINDOW = 'mc3dExportHelpWindow'
@@ -111,8 +113,10 @@ _HELP_HOOK = '_mc3d_export_show_help'
 HELP_TEXT = u'''■ このスクリプトは
 Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめて書き出します。
 （対象：Maya 2022 以降。FBX プラグイン fbxmaya を使います）
-図解つき・大きな文字で読みたいときは、下の「図解つきのヘルプをブラウザで開く」を押します。
+ふつうは、「ヘルプ」を押すと、図解つき・大きな文字のヘルプがブラウザで開きます。
 （インターネットは使いません。スクリプトに入っている HTML を、PC の一時フォルダに書き出して開きます）
+この文字だけのヘルプは、ブラウザで開けなかったときに出ます。
+下の「図解つきのヘルプをブラウザで開く」で、もう一度試せます。
 
 ■ 流れ
 1. シーンを保存します（変更があるときだけ）。
@@ -150,7 +154,7 @@ Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめ�
 ・右側の「オプション」欄
     「プレイブラストのプレビュー動画（mp4）も作る」… 動画を作るかどうか
     「動画のカメラ」… 書き出すカメラか、「（現在のビュー）」
-    「ヘルプ…」… このヘルプ
+    「ヘルプ…」… ヘルプをブラウザで開く
   チェックとカメラは、次回も覚えています。
 
 ■ プレビュー動画（mp4）
@@ -262,7 +266,7 @@ def _dialog(message, buttons=None, with_help=False):
     u"""知らせる・聞くダイアログ。押されたボタンの名前を返す。
 
     with_help=True のときは、最後のボタンの手前に「ヘルプ」を足す。
-    「ヘルプ」が押されたら、ヘルプを出して、閉じたあとに同じダイアログへ戻る。
+    「ヘルプ」が押されたら、ヘルプ（ブラウザ）を開いて、同じダイアログへ戻る。
     """
     print(u'[{0}] {1}'.format(TITLE, message))
     if _is_batch():
@@ -281,9 +285,9 @@ def _dialog(message, buttons=None, with_help=False):
 # ====================================================================
 # ヘルプ
 # ====================================================================
-def _help_text():
-    u"""ヘルプの文。終わりに、いまの環境（ffmpeg が見つかるか、など）を足す"""
-    lines = [HELP_TEXT.rstrip(), u'', u'■ いまの環境']
+def _env_lines():
+    u"""いまの環境（ffmpeg が見つかるか、など）を、1 行ずつの文にして返す"""
+    lines = []
     try:
         ffmpeg = _find_ffmpeg()
         lines.append(u'・ffmpeg: {0}'.format(
@@ -300,7 +304,22 @@ def _help_text():
         lines.append(u'・Maya: {0}'.format(cmds.about(version=True)))
     except Exception:
         pass
-    return u'\n'.join(lines) + u'\n'
+    return lines
+
+
+def _help_text():
+    u"""文字だけのヘルプの文。終わりに、いまの環境を足す"""
+    return u'\n'.join([HELP_TEXT.rstrip(), u'', u'■ いまの環境'] + _env_lines()) + u'\n'
+
+
+def _help_html():
+    u"""図解つきのヘルプ（HTML）。目印のところに、いまの環境を書き足す"""
+    from html import escape
+    items = u''.join(u'  <li>{0}</li>\n'.format(escape(line.lstrip(u'・'))) for line in _env_lines())
+    if not items:
+        return HELP_HTML
+    block = u'<h3>いまの環境</h3>\n<ul>\n{0}</ul>'.format(items)
+    return HELP_HTML.replace(_HELP_ENV_MARK, block, 1)
 
 
 def help_page_path():
@@ -319,7 +338,7 @@ def write_help_page():
     u"""図解つきのヘルプ（HTML）を一時フォルダに書き出して、そのパスを返す（毎回書き直す）"""
     path = help_page_path()
     with io.open(path, 'w', encoding='utf-8', newline='\n') as handle:
-        handle.write(HELP_HTML)
+        handle.write(_help_html())
     return path
 
 
@@ -377,14 +396,17 @@ def _help_window():
 
 
 def show_help(modal=False):
-    u"""ヘルプを出す。
+    u"""ヘルプを出す。図解つきのヘルプ（HTML）を、ブラウザで開く。
 
-    modal=False: ふつうのウインドウで出す（開いたまま Maya を操作できる）。
-    modal=True:  ほかのダイアログ（保存ダイアログなど）の上に重ねて出す。閉じるまで待つ。
+    ブラウザで開けなかったときだけ、Maya の中に、文字だけのヘルプを出す。
+      modal=False: ふつうのウインドウで出す（開いたまま Maya を操作できる）。
+      modal=True:  ほかのダイアログ（保存ダイアログなど）の上に重ねて出す。閉じるまで待つ。
     バッチモードでは、文をそのまま出力する。出せなくても、エラーにはしない。
     """
     if _is_batch():
         print(_help_text())
+        return
+    if open_help_page():
         return
     if modal:
         try:
@@ -723,7 +745,7 @@ def _define_option_procs(labels, checked, selected):
 
     fileDialog2 のオプション欄は MEL のプロシージャで作る決まりなので、ここで定義する。
     「書き出す」を押したときに、チェックとカメラを optionVar に控える。
-    「ヘルプ…」は、保存ダイアログの上に重ねてヘルプを出す（閉じると、保存ダイアログに戻る）。
+    「ヘルプ…」は、ヘルプをブラウザで開く（保存ダイアログは、開いたまま）。
     """
     _register_help_hook()
     items = u''.join(u'    menuItem -label {0};\n'.format(_mel_string(label))
@@ -750,7 +772,7 @@ global proc mc3dExportOptionsCommit(string $parent) {{
            cam_label=_mel_string(u'動画のカメラ'),
            note=_mel_string(u'動画は「名前_preview.mp4」で同じフォルダにできます（ffmpeg が必要）'),
            help_label=_mel_string(HELP_LABEL + u'…'),
-           help_note=_mel_string(u'使い方・できるファイル・困ったときの説明を出します'),
+           help_note=_mel_string(u'使い方・できるファイル・困ったときの説明を、ブラウザで開きます'),
            help_command=_mel_string(u'python("{0}(True)")'.format(_HELP_HOOK)),
            checked=1 if checked else 0, items=items, index=index,
            pb=_PB_VAR, cam=_PB_CAM_VAR, seen=_PB_SEEN_VAR))
@@ -1523,8 +1545,9 @@ HELP_HTML = r'''<!DOCTYPE html>
   Maya の書き出しスクリプト motioncheck3d_export.py のヘルプ（図解つき）。
   内容は、スクリプトの HELP_TEXT と同じ。スクリプトの設定・ダイアログの文言・ボタン名を変えたときは、
   HELP_TEXT と、このページの両方を直す。
-  このページは、スクリプトの中（HELP_HTML）にも同じものが入っている。Maya のヘルプの
-  「図解つきのヘルプをブラウザで開く」は、それを PC の一時フォルダに書き出して開く（インターネットは使わない）。
+  このページは、スクリプトの中（HELP_HTML）にも同じものが入っている。Maya の「ヘルプ」ボタンは、
+  それを PC の一時フォルダに書き出して、ブラウザで開く（インターネットは使わない）。
+  そのとき、「いまの環境」の欄（MC3D_ENV の目印のところ）に、ffmpeg などの様子を書き足す。
   このファイルを直したら、motion-3d フォルダで  python3 tests/sync_export_help.py --write  を実行して入れ直す。
   図はすべて模式図（Maya や MotionCheck 3D の実際の画面を写したものではない）。
   このファイルだけで表示できる（ほかのファイルを読み込まない）。
@@ -1776,7 +1799,7 @@ HELP_HTML = r'''<!DOCTYPE html>
   <li><strong>シェルフに登録する</strong>（何度も使うとき）。次の 2 行を Python のシェルフボタンにします。
 <pre><code>import sys; sys.path.insert(0, r'このファイルのあるフォルダ')
 import motioncheck3d_export; motioncheck3d_export.run()</code></pre></li>
-  <li><strong>ヘルプだけを開く</strong>：
+  <li><strong>ヘルプだけを開く</strong>（このページがブラウザで開きます）：
 <pre><code>import motioncheck3d_export; motioncheck3d_export.show_help()</code></pre></li>
 </ul>
 
@@ -1874,7 +1897,7 @@ import motioncheck3d_export; motioncheck3d_export.run()</code></pre></li>
     <ul>
       <li>「プレイブラストのプレビュー動画（mp4）も作る」… 動画を作るかどうか</li>
       <li>「動画のカメラ」… 書き出すカメラか、「（現在のビュー）」</li>
-      <li>「ヘルプ…」… Maya の中でヘルプを開きます（その中の「図解つきのヘルプをブラウザで開く」で、このページが開きます）</li>
+      <li>「ヘルプ…」… このページをブラウザで開きます（保存ダイアログは、開いたままです）</li>
     </ul>
     チェックとカメラは、次回も覚えています。</li>
   <li><strong>「書き出す」を押します。</strong><br>「キャンセル」を押すと、何も書き出しません。</li>
@@ -2101,10 +2124,11 @@ motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera=
   <summary>MotionCheck 3D で動きの速さが合わない</summary>
   <div><p>下部バーの FPS を、Maya のシーンと同じ値にします（<a href="#view">7. MotionCheck 3D で見る</a>）。</p></div>
 </details>
-<p class="muted">Maya の中のヘルプ（「ヘルプ…」ボタン）の終わりには、「いまの環境」として、ffmpeg が見つかるか・fbxmaya を読み込んでいるか・Maya のバージョンが出ます。</p>
+<p class="muted">Maya の「ヘルプ」ボタンからこのページを開いたときは、この下に「いまの環境」として、ffmpeg が見つかるか・fbxmaya を読み込んでいるか・Maya のバージョンが出ます。</p>
+<!-- MC3D_ENV -->
 
 <h3>このページについて（Maya から開いたとき）</h3>
-<p>Maya のヘルプの「図解つきのヘルプをブラウザで開く」は、インターネット上のページを開いているのではありません。
+<p>Maya の「ヘルプ」ボタン（保存ダイアログの「ヘルプ…」、終わりの一覧やエラーの知らせの「ヘルプ」）は、インターネット上のページを開いているのではありません。
 スクリプトの中に入っている HTML を、PC の一時フォルダに書き出して、そのファイルをブラウザで開いています。</p>
 <div class="table-wrap">
 <table>
@@ -2115,6 +2139,7 @@ motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera=
   </tbody>
 </table>
 </div>
+<p class="muted">ブラウザで開けなかったときだけ、Maya の中に、文字だけのヘルプのウインドウが出ます。</p>
 
 <!-- ============================================================ -->
 <h2 id="related">11. 関連するスクリプト</h2>
