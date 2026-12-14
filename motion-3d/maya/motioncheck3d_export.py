@@ -42,12 +42,14 @@
 #   ・終わりの一覧や、エラーを知らせるダイアログの「ヘルプ」ボタン
 #   ・ヘルプだけを開く：  import motioncheck3d_export; motioncheck3d_export.show_help()
 #   ・図解つき・大きな文字のヘルプ（ブラウザ）：ヘルプの中の「図解つきのヘルプをブラウザで開く」ボタン
-#     （下の HELP_URL のページを開く。インターネットにつながっている必要がある）
+#     （インターネットは使わない。このスクリプトの終わりに入っている HTML を、Maya の一時フォルダに
+#       motioncheck3d_export_help.html として書き出して、そのファイルをブラウザで開く）
 #
 # 対象：Maya 2022 以降（Python 3）。fbxmaya プラグインが必要です。
 # ======================================================================
 from __future__ import print_function
 
+import io
 import os
 import re
 import shutil
@@ -97,8 +99,9 @@ _PB_SEEN_VAR = 'motioncheck3d_playblast_seen'
 CURRENT_VIEW = u'（現在のビュー）'
 # ヘルプ
 HELP_TITLE = u'MotionCheck 3D 書き出し：ヘルプ'
-# 図解つきのヘルプ（HTML）の場所。ヘルプの「図解つきのヘルプをブラウザで開く」ボタンで開く
-HELP_URL = 'https://preview-check.kouitimizuno.workers.dev/motion-3d/maya/export_help.html'
+# 図解つきのヘルプ（HTML）。中身は、このファイルの終わりの HELP_HTML。
+# 「図解つきのヘルプをブラウザで開く」ボタンで、Maya の一時フォルダにこの名前で書き出して開く
+HELP_HTML_NAME = 'motioncheck3d_export_help.html'
 HELP_WEB_LABEL = u'図解つきのヘルプをブラウザで開く'
 HELP_LABEL = u'ヘルプ'
 _HELP_WINDOW = 'mc3dExportHelpWindow'
@@ -109,6 +112,7 @@ HELP_TEXT = u'''■ このスクリプトは
 Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめて書き出します。
 （対象：Maya 2022 以降。FBX プラグイン fbxmaya を使います）
 図解つき・大きな文字で読みたいときは、下の「図解つきのヘルプをブラウザで開く」を押します。
+（インターネットは使いません。スクリプトに入っている HTML を、PC の一時フォルダに書き出して開きます）
 
 ■ 流れ
 1. シーンを保存します（変更があるときだけ）。
@@ -189,7 +193,6 @@ Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめ�
 ・PLAYBLAST_HUD … HUD・カメラ名などを焼き込みます
 ・PLAYBLAST_AUDIO … タイムラインのサウンドを入れます
 ・FBX_VERSION … FBX のバージョン（FBX201800）
-・HELP_URL … 図解つきのヘルプ（HTML）の場所
 
 ■ ダイアログを出さずに実行する（シェルフ・バッチ）
     import motioncheck3d_export
@@ -300,15 +303,48 @@ def _help_text():
     return u'\n'.join(lines) + u'\n'
 
 
-def open_help_page(*_args):
-    u"""図解つきのヘルプ（HTML）をブラウザで開く。開けなければ、場所を出力するだけ（エラーにはしない）"""
-    print(u'[{0}] {1}: {2}'.format(TITLE, HELP_WEB_LABEL, HELP_URL))
+def help_page_path():
+    u"""図解つきのヘルプ（HTML）を書き出す場所。Maya の一時フォルダ（分からなければ OS の一時フォルダ）"""
+    folder = ''
     try:
-        import webbrowser
-        return bool(webbrowser.open(HELP_URL))
+        folder = cmds.internalVar(userTmpDir=True) or ''
+    except Exception:
+        pass
+    if not folder or not os.path.isdir(folder):
+        folder = tempfile.gettempdir()
+    return os.path.join(folder, HELP_HTML_NAME).replace('\\', '/')
+
+
+def write_help_page():
+    u"""図解つきのヘルプ（HTML）を一時フォルダに書き出して、そのパスを返す（毎回書き直す）"""
+    path = help_page_path()
+    with io.open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write(HELP_HTML)
+    return path
+
+
+def open_help_page(*_args):
+    u"""図解つきのヘルプ（HTML）をブラウザで開く。
+
+    インターネット上のページではなく、このスクリプトに入っている HTML（HELP_HTML）を
+    一時フォルダに書き出して、そのファイルを開く。開けなくても、エラーにはしない。
+    """
+    try:
+        path = write_help_page()
     except Exception:
         traceback.print_exc()
+        print(u'[{0}] 図解つきのヘルプを書き出せませんでした。'.format(TITLE))
         return False
+    print(u'[{0}] {1}: {2}'.format(TITLE, HELP_WEB_LABEL, path))
+    try:
+        import webbrowser
+        from pathlib import Path
+        if webbrowser.open(Path(path).as_uri()):
+            return True
+    except Exception:
+        traceback.print_exc()
+    _open_folder(path)              # ブラウザを呼べないときは、OS の「開く」に任せる
+    return True
 
 
 def _help_layout(form, on_close):
@@ -349,7 +385,6 @@ def show_help(modal=False):
     """
     if _is_batch():
         print(_help_text())
-        print(u'{0}: {1}'.format(HELP_WEB_LABEL, HELP_URL))
         return
     if modal:
         try:
@@ -1469,6 +1504,659 @@ def run(output=None, playblast=None, playblast_camera=None):
     if _dialog(_report(result), [open_label, u'閉じる'], with_help=True) == open_label:
         _open_folder(result['dir'])
     return result
+
+
+# ====================================================================
+# 図解つきのヘルプ（HTML）
+#
+# 「図解つきのヘルプをブラウザで開く」で、一時フォルダに書き出して開く中身。
+# maya/export_help.html の写しなので、ここを直接は直さない。直すときは export_help.html を直して、
+# motion-3d フォルダで  python3 tests/sync_export_help.py --write  を実行する。
+# ====================================================================
+HELP_HTML = r'''<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MotionCheck 3D 書き出し（Maya）：ヘルプ</title>
+<!--
+  Maya の書き出しスクリプト motioncheck3d_export.py のヘルプ（図解つき）。
+  内容は、スクリプトの HELP_TEXT と同じ。スクリプトの設定・ダイアログの文言・ボタン名を変えたときは、
+  HELP_TEXT と、このページの両方を直す。
+  このページは、スクリプトの中（HELP_HTML）にも同じものが入っている。Maya のヘルプの
+  「図解つきのヘルプをブラウザで開く」は、それを PC の一時フォルダに書き出して開く（インターネットは使わない）。
+  このファイルを直したら、motion-3d フォルダで  python3 tests/sync_export_help.py --write  を実行して入れ直す。
+  図はすべて模式図（Maya や MotionCheck 3D の実際の画面を写したものではない）。
+  このファイルだけで表示できる（ほかのファイルを読み込まない）。
+-->
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #eef1f6; --line: #d3d8e2; --text: #1b1e25; --muted: #5c6474;
+    --accent: #2563d9; --on: #ffffff; --warn-bg: #fff4d6; --warn-line: #e0a400; --ok-bg: #e3f6ea;
+    --c-model: #2f6fe4; --c-anim: #1f9d55; --c-camera: #b97f00; --c-bg: #7c4ddb; --c-mp4: #d9532c;
+    --size: 19px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171c; --panel: #1d2027; --panel-2: #252932; --line: #3a4050; --text: #e9ebf0; --muted: #a0a7b6;
+      --accent: #6ea0ff; --on: #10131a; --warn-bg: #3a3118; --warn-line: #d9a520; --ok-bg: #1c3526;
+      --c-model: #6ea0ff; --c-anim: #4fd08a; --c-camera: #f2b61f; --c-bg: #b79cff; --c-mp4: #ff8a66;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { font-size: var(--size); scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic UI", "Meiryo", sans-serif;
+    line-height: 1.85; -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 22px 80px; }
+  header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; justify-content: space-between; }
+  h1 { font-size: 1.75rem; line-height: 1.35; margin: 8px 0 4px; }
+  h2 {
+    font-size: 1.4rem; line-height: 1.4; margin: 64px 0 14px; padding: 6px 0 6px 14px;
+    border-left: 8px solid var(--accent); scroll-margin-top: 16px;
+  }
+  h3 { font-size: 1.12rem; margin: 30px 0 8px; }
+  p { margin: 10px 0; }
+  a { color: var(--accent); }
+  code, kbd {
+    font-family: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace; font-size: 0.92em;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+    overflow-x: auto; line-height: 1.6; font-size: 0.9rem;
+  }
+  pre code { background: none; border: 0; padding: 0; font-size: 1em; overflow-wrap: normal; }
+  .lead { font-size: 1.08rem; }
+  .muted { color: var(--muted); }
+  .size { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+  .size button {
+    font: inherit; font-size: 1.1rem; font-weight: 700; min-width: 48px; height: 44px; cursor: pointer;
+    color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  }
+  .size button:hover { border-color: var(--accent); }
+  nav.toc { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 20px; margin: 22px 0 0; }
+  nav.toc ol { margin: 6px 0; padding-left: 1.5em; columns: 2; column-gap: 40px; }
+  nav.toc li { break-inside: avoid; padding: 2px 0; }
+  @media (max-width: 640px) { nav.toc ol { columns: 1; } }
+
+  figure { margin: 18px 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 10px; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { color: var(--muted); font-size: 0.86rem; margin-top: 6px; text-align: center; }
+
+  /* 図の中で使う線と文字 */
+  svg text { fill: var(--text); font-family: inherit; }
+  svg .t-muted { fill: var(--muted); }
+  svg .t-on { fill: var(--on); }
+  svg .box { fill: var(--panel-2); stroke: var(--line); stroke-width: 2; }
+  svg .win { fill: var(--panel); stroke: var(--muted); stroke-width: 2; }
+  svg .bar { fill: var(--panel-2); stroke: var(--muted); stroke-width: 2; }
+  svg .ln { fill: none; stroke: var(--muted); stroke-width: 2; }
+  svg .thin { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  svg .arrow { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  svg .dash { stroke-dasharray: 9 8; }
+  svg .accent { fill: var(--accent); }
+  svg .accent-line { fill: none; stroke: var(--accent); stroke-width: 3; }
+  svg .num { fill: var(--accent); }
+  .k-model { color: var(--c-model); } .k-anim { color: var(--c-anim); } .k-camera { color: var(--c-camera); }
+  .k-bg { color: var(--c-bg); } .k-mp4 { color: var(--c-mp4); }
+  svg .f-model { fill: var(--c-model); } svg .f-anim { fill: var(--c-anim); } svg .f-camera { fill: var(--c-camera); }
+  svg .f-bg { fill: var(--c-bg); } svg .f-mp4 { fill: var(--c-mp4); }
+  svg .st-model { fill: none; stroke: var(--c-model); } svg .st-anim { fill: none; stroke: var(--c-anim); }
+  svg .st-camera { fill: none; stroke: var(--c-camera); } svg .st-bg { fill: none; stroke: var(--c-bg); }
+  svg .st-mp4 { fill: none; stroke: var(--c-mp4); }
+
+  /* 手順 */
+  ol.steps { list-style: none; padding: 0; margin: 14px 0; counter-reset: step; }
+  ol.steps > li {
+    counter-increment: step; position: relative; padding: 4px 0 14px 62px; min-height: 52px;
+  }
+  ol.steps > li::before {
+    content: counter(step); position: absolute; left: 0; top: 2px; width: 44px; height: 44px; border-radius: 50%;
+    background: var(--accent); color: var(--on); font-weight: 700; font-size: 1.15rem;
+    display: flex; align-items: center; justify-content: center;
+  }
+  ol.steps > li strong { font-size: 1.05rem; }
+
+  /* できるファイルのカード */
+  .files { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; margin: 16px 0; }
+  .file { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; border-top: 8px solid currentColor; }
+  .file > * { color: var(--text); }
+  .file svg { width: 92px; height: 92px; display: block; margin: 2px auto 6px; color: inherit; }
+  .file .name { font-family: "Cascadia Mono", Consolas, Menlo, monospace; font-weight: 700; font-size: 0.95rem; overflow-wrap: anywhere; }
+  .file .name b { color: inherit; }
+  .file p { margin: 6px 0 0; font-size: 0.93rem; line-height: 1.7; }
+  .file.k-model .name b { color: var(--c-model); } .file.k-anim .name b { color: var(--c-anim); }
+  .file.k-camera .name b { color: var(--c-camera); } .file.k-bg .name b { color: var(--c-bg); }
+  .file.k-mp4 .name b { color: var(--c-mp4); }
+
+  table { border-collapse: collapse; width: 100%; margin: 14px 0; background: var(--panel); font-size: 0.95rem; }
+  th, td { border: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; line-height: 1.65; }
+  th { background: var(--panel-2); white-space: nowrap; }
+  .table-wrap { overflow-x: auto; }
+  table.settings td:nth-child(-n+2) code { white-space: nowrap; overflow-wrap: normal; }
+  .chip { display: inline-block; border-radius: 999px; padding: 0 12px; font-weight: 700; font-size: 0.88rem; border: 2px solid currentColor; white-space: nowrap; }
+  .no { color: var(--muted); font-weight: 700; white-space: nowrap; }
+
+  .note { background: var(--warn-bg); border-left: 8px solid var(--warn-line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  .tip { background: var(--ok-bg); border-left: 8px solid var(--c-anim); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+
+  /* 困ったとき */
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; }
+  details > summary { cursor: pointer; padding: 14px 16px; font-weight: 700; list-style-position: outside; margin-left: 1.2em; }
+  details > div { padding: 0 18px 14px; border-top: 1px solid var(--line); }
+  footer { margin-top: 70px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
+
+  @media print {
+    :root { --bg: #fff; --panel: #fff; --panel-2: #f1f1f1; --line: #999; --text: #000; --muted: #444; --size: 12pt; }
+    .size, nav.toc { display: none; }
+    h2 { break-after: avoid; margin-top: 30px; } figure, .file, details { break-inside: avoid; }
+    details > div { display: block; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header class="top">
+  <div>
+    <div class="muted">Maya 用スクリプト <code>motioncheck3d_export.py</code></div>
+    <h1>MotionCheck 3D 書き出し：ヘルプ</h1>
+  </div>
+  <div class="size" aria-label="文字の大きさ">
+    文字の大きさ
+    <button type="button" id="size-down" title="文字を小さく">小</button>
+    <button type="button" id="size-up" title="文字を大きく">大</button>
+  </div>
+</header>
+
+<p class="lead">Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめて書き出すスクリプトです。<br>
+<span class="muted">対象：Maya 2022 以降。FBX プラグイン（fbxmaya）を使います。</span></p>
+
+<figure>
+  <svg viewBox="0 0 940 250" role="img" aria-label="全体の流れ：Maya のシーンでスクリプトを実行すると FBX ができ、それを MotionCheck 3D にドロップして見る">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10 z" class="accent"/>
+      </marker>
+    </defs>
+    <!-- Maya のシーン -->
+    <rect class="box" x="10" y="30" width="230" height="170" rx="14"/>
+    <text x="125" y="62" text-anchor="middle" font-size="20" font-weight="700">Maya のシーン</text>
+    <g class="ln" stroke-linecap="round">
+      <circle cx="70" cy="100" r="11"/><path d="M70 111 V150 M48 124 H92 M70 150 L56 180 M70 150 L84 180"/>
+    </g>
+    <g class="ln"><rect x="112" y="104" width="40" height="28" rx="3"/><path d="M152 112 L172 102 V134 L152 124"/></g>
+    <g class="ln"><path d="M186 180 V140 L206 122 L226 140 V180 Z"/></g>
+        <text x="125" y="226" text-anchor="middle" font-size="17">キャラクター・カメラ・背景</text>
+    <path class="arrow" d="M252 115 H296" marker-end="url(#ah)"/>
+    <!-- スクリプト -->
+    <rect class="box" x="312" y="30" width="190" height="170" rx="14"/>
+    <text x="407" y="62" text-anchor="middle" font-size="20" font-weight="700">スクリプトを実行</text>
+    <path class="ln" d="M376 86 H422 L440 104 V168 H376 Z M422 86 V104 H440"/>
+    <text x="408" y="140" text-anchor="middle" font-size="18" font-weight="700" class="num">.py</text>
+    <text x="407" y="226" text-anchor="middle" font-size="17">ビューにドロップ</text>
+    <path class="arrow" d="M514 115 H558" marker-end="url(#ah)"/>
+    <!-- ファイル -->
+    <rect class="box" x="574" y="30" width="150" height="170" rx="14"/>
+    <text x="649" y="62" text-anchor="middle" font-size="20" font-weight="700">ファイル</text>
+    <g font-size="15" font-weight="700" text-anchor="middle">
+      <rect class="f-model" x="594" y="78" width="110" height="22" rx="5"/><text class="t-on" x="649" y="95">_model.fbx</text>
+      <rect class="f-anim" x="594" y="104" width="110" height="22" rx="5"/><text class="t-on" x="649" y="121">_anim.fbx</text>
+      <rect class="f-camera" x="594" y="130" width="110" height="22" rx="5"/><text class="t-on" x="649" y="147">_camera.fbx</text>
+      <rect class="f-bg" x="594" y="156" width="110" height="22" rx="5"/><text class="t-on" x="649" y="173">_bg.fbx</text>
+    </g>
+    <text x="649" y="226" text-anchor="middle" font-size="17">＋ プレビュー動画</text>
+    <path class="arrow" d="M736 115 H780" marker-end="url(#ah)"/>
+    <!-- MotionCheck 3D -->
+    <rect class="box" x="796" y="30" width="134" height="170" rx="14"/>
+    <text x="863" y="58" text-anchor="middle" font-size="17" font-weight="700">MotionCheck</text>
+    <text x="863" y="80" text-anchor="middle" font-size="17" font-weight="700">3D</text>
+    <rect class="win" x="816" y="94" width="94" height="80" rx="6"/>
+    <path class="accent" d="M852 118 L880 134 L852 150 Z"/>
+    <text x="863" y="226" text-anchor="middle" font-size="17">ドロップして見る</text>
+  </svg>
+  <figcaption>図 1　全体の流れ（模式図）</figcaption>
+</figure>
+
+<nav class="toc" aria-label="目次">
+  <strong>目次</strong>
+  <ol>
+    <li><a href="#run">実行のしかた</a></li>
+    <li><a href="#flow">実行すると起きること</a></li>
+    <li><a href="#dialog">保存ダイアログ</a></li>
+    <li><a href="#files">できるファイル</a></li>
+    <li><a href="#what">書き出されるもの・されないもの</a></li>
+    <li><a href="#preview">プレビュー動画（mp4）</a></li>
+    <li><a href="#view">MotionCheck 3D で見る</a></li>
+    <li><a href="#settings">スクリプト先頭の設定</a></li>
+    <li><a href="#batch">ダイアログを出さずに実行する</a></li>
+    <li><a href="#trouble">困ったとき</a></li>
+    <li><a href="#related">関連するスクリプト</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="run">1. 実行のしかた</h2>
+<p>どれでも同じ結果になります。いちばん簡単なのは、ドラッグ＆ドロップです。</p>
+
+<figure>
+  <svg viewBox="0 0 940 300" role="img" aria-label="スクリプトのファイルを Maya のビューにドラッグ＆ドロップする">
+    <!-- フォルダ側 -->
+    <rect class="win" x="10" y="40" width="250" height="220" rx="10"/>
+    <rect class="bar" x="10" y="40" width="250" height="34" rx="10"/>
+    <text x="26" y="63" font-size="16" class="t-muted">ダウンロードしたフォルダ</text>
+    <path class="accent-line" d="M96 104 H148 L170 126 V206 H96 Z M148 104 V126 H170"/>
+    <text x="133" y="170" text-anchor="middle" font-size="22" font-weight="700" class="num">.py</text>
+    <text x="135" y="238" text-anchor="middle" font-size="16">motioncheck3d_export.py</text>
+    <!-- 矢印 -->
+    <text x="560" y="62" text-anchor="middle" font-size="21" font-weight="700" class="num">つかんで、ビューの上で離す</text>
+    <!-- Maya 側 -->
+    <rect class="win" x="440" y="100" width="490" height="190" rx="10"/>
+    <rect class="bar" x="440" y="100" width="490" height="34" rx="10"/>
+    <text x="456" y="123" font-size="16" class="t-muted">Maya</text>
+    <rect class="box" x="456" y="146" width="458" height="130" rx="6"/>
+    <g class="thin"><path d="M470 250 L900 250 M500 232 L870 232 M540 216 L830 216 M560 250 L620 216 M700 250 L700 216 M830 250 L770 216"/></g>
+    <g class="ln" stroke-linecap="round"><circle cx="700" cy="172" r="9"/><path d="M700 181 V212 M682 190 H718 M700 212 L690 236 M700 212 L710 236"/></g>
+    <text x="474" y="170" font-size="16" class="t-muted">ビュー</text>
+    <path class="arrow dash" d="M190 150 C 300 70, 440 80, 566 176" marker-end="url(#ah)"/>
+    <path class="accent" d="M580 184 l0 30 l8 -7 l6 13 l6 -3 l-6 -12 l10 -1 z"/>
+  </svg>
+  <figcaption>図 2　ファイルを Maya のビューにドラッグ＆ドロップする（模式図）</figcaption>
+</figure>
+
+<h3>ほかの方法</h3>
+<ul>
+  <li><strong>スクリプトエディタ</strong>（Python のタブ）に、ファイルの中身を貼り付けて実行する</li>
+  <li><strong>シェルフに登録する</strong>（何度も使うとき）。次の 2 行を Python のシェルフボタンにします。
+<pre><code>import sys; sys.path.insert(0, r'このファイルのあるフォルダ')
+import motioncheck3d_export; motioncheck3d_export.run()</code></pre></li>
+  <li><strong>ヘルプだけを開く</strong>：
+<pre><code>import motioncheck3d_export; motioncheck3d_export.show_help()</code></pre></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="flow">2. 実行すると起きること</h2>
+<ol class="steps">
+  <li><strong>シーンを保存します</strong>（変更があるときだけ）。<br>
+    上書きはせず、名前の末尾の番号を 1 つ増やした別のファイルにします。</li>
+  <li><strong>書き出すものを探します。</strong><br>スキンの付いたキャラクター、カメラ、それ以外のメッシュ（背景・小物）。</li>
+  <li><strong>保存ダイアログが出ます。</strong><br>書き出し先のフォルダとファイル名を決めて「書き出す」を押します。</li>
+  <li><strong>ファイルを書き出します。</strong><br>付けた名前の後ろに種類を足したファイルを、そのフォルダに作ります。</li>
+  <li><strong>シーンを元の状態に戻します。</strong><br>T スタンスにするための変更は取り消します（ここでは保存しません）。</li>
+  <li><strong>終わりの一覧が出ます。</strong><br>書き出したファイル・フレーム範囲・FPS が出ます。FPS は、あとで MotionCheck 3D に入れます。</li>
+</ol>
+
+<figure>
+  <svg viewBox="0 0 940 190" role="img" aria-label="シーンの保存は、番号を 1 つ増やした別のファイルになる">
+    <g>
+      <path class="ln" d="M150 30 H214 L240 56 V140 H150 Z M214 30 V56 H240"/>
+      <text x="195" y="100" text-anchor="middle" font-size="20" font-weight="700">v03</text>
+      <text x="195" y="170" text-anchor="middle" font-size="17">shot_v03.ma</text>
+      <text x="195" y="20" text-anchor="middle" font-size="16" class="t-muted">開いていたシーン（そのまま残る）</text>
+    </g>
+    <path class="arrow" d="M300 85 H430" marker-end="url(#ah)"/>
+    <text x="365" y="66" text-anchor="middle" font-size="17" font-weight="700" class="num">番号を 1 つ増やす</text>
+    <g>
+      <path class="accent-line" d="M490 30 H554 L580 56 V140 H490 Z M554 30 V56 H580"/>
+      <text x="535" y="100" text-anchor="middle" font-size="20" font-weight="700" class="num">v04</text>
+      <text x="535" y="170" text-anchor="middle" font-size="17">shot_v04.ma</text>
+      <text x="535" y="20" text-anchor="middle" font-size="16" class="t-muted">新しく保存したシーン</text>
+    </g>
+    <text x="640" y="76" font-size="17">番号が無い名前のとき</text>
+    <text x="640" y="110" font-size="19"><tspan font-weight="700">shot.ma</tspan> → <tspan font-weight="700" class="num">shot_01.ma</tspan></text>
+  </svg>
+  <figcaption>図 3　シーンは上書きせず、別の名前で保存します（模式図）</figcaption>
+</figure>
+<p class="muted">名前の無いシーンのときは、先に保存先を聞きます。上書きで保存したいときは、<a href="#settings">設定</a>の <code>INCREMENT_SCENE_SAVE</code> を <code>False</code> にします。</p>
+
+<!-- ============================================================ -->
+<h2 id="dialog">3. 保存ダイアログ</h2>
+<figure>
+  <svg viewBox="0 0 940 430" role="img" aria-label="保存ダイアログの見取り図。左にフォルダとファイル名、右にオプション欄、下に書き出すとキャンセルのボタン">
+    <rect class="win" x="10" y="10" width="920" height="410" rx="10"/>
+    <rect class="bar" x="10" y="10" width="920" height="38" rx="10"/>
+    <text x="28" y="35" font-size="16" class="t-muted">MotionCheck 3D 書き出し</text>
+    <!-- 左：ファイル一覧 -->
+    <rect class="box" x="28" y="64" width="560" height="232" rx="6"/>
+    <text x="44" y="92" font-size="16" class="t-muted">書き出し先のフォルダ</text>
+    <g font-size="17">
+      <text x="60" y="130">shot01_hero_model.fbx</text>
+      <text x="60" y="160">shot01_hero_anim.fbx</text>
+      <text x="60" y="190">shot01_camera.fbx</text>
+      <text x="60" y="220">shot01_bg.fbx</text>
+    </g>
+    <text x="60" y="264" font-size="16" class="t-muted">（前に書き出したファイルが見えます）</text>
+    <!-- ファイル名 -->
+    <text x="28" y="334" font-size="16">ファイル名</text>
+    <rect class="box" x="128" y="312" width="460" height="36" rx="6"/>
+    <text x="142" y="336" font-size="17" font-weight="700">shot01</text>
+    <!-- 右：オプション -->
+    <rect class="box" x="608" y="64" width="304" height="284" rx="6"/>
+    <text x="624" y="92" font-size="17" font-weight="700">オプション</text>
+    <rect class="win" x="624" y="112" width="20" height="20" rx="3"/>
+    <path class="accent-line" d="M628 122 l5 6 l9 -12"/>
+    <text x="654" y="126" font-size="16">プレイブラストの</text>
+    <text x="654" y="148" font-size="16">プレビュー動画（mp4）も作る</text>
+    <text x="624" y="188" font-size="16">動画のカメラ</text>
+    <rect class="win" x="624" y="196" width="272" height="32" rx="5"/>
+    <text x="636" y="218" font-size="16">（現在のビュー）</text>
+    <path class="ln" d="M872 208 l7 8 l7 -8"/>
+    <rect class="win" x="624" y="282" width="120" height="34" rx="6"/>
+    <text x="684" y="305" text-anchor="middle" font-size="16">ヘルプ…</text>
+    <!-- 下：ボタン -->
+    <rect class="accent" x="596" y="366" width="150" height="40" rx="7"/>
+    <text class="t-on" x="671" y="392" text-anchor="middle" font-size="17" font-weight="700">書き出す</text>
+    <rect class="win" x="762" y="366" width="150" height="40" rx="7"/>
+    <text x="837" y="392" text-anchor="middle" font-size="17">キャンセル</text>
+    <!-- 番号 -->
+    <g font-size="18" font-weight="700" text-anchor="middle">
+      <circle class="num" cx="560" cy="88" r="16"/><text class="t-on" x="560" y="95">1</text>
+      <circle class="num" cx="560" cy="330" r="16"/><text class="t-on" x="560" y="337">2</text>
+      <circle class="num" cx="884" cy="88" r="16"/><text class="t-on" x="884" y="95">3</text>
+      <circle class="num" cx="570" cy="386" r="16"/><text class="t-on" x="570" y="393">4</text>
+    </g>
+  </svg>
+  <figcaption>図 4　保存ダイアログの見取り図（模式図。実際の見た目は Maya の設定や OS で変わります）</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><strong>書き出し先のフォルダを選びます。</strong><br>フォルダは、前回の場所を覚えています。</li>
+  <li><strong>ファイル名を決めます。</strong>初めはシーン名が入っています。<br>
+    ここで付けた名前（図では <code>shot01</code>）が、できるファイルの名前の前半になります。<br>
+    前に書き出したファイル（<code>shot01_camera.fbx</code> など）を選ぶと、同じ <code>shot01</code> の名前で書き出し直します。</li>
+  <li><strong>オプション欄</strong>（右側）
+    <ul>
+      <li>「プレイブラストのプレビュー動画（mp4）も作る」… 動画を作るかどうか</li>
+      <li>「動画のカメラ」… 書き出すカメラか、「（現在のビュー）」</li>
+      <li>「ヘルプ…」… Maya の中でヘルプを開きます（その中の「図解つきのヘルプをブラウザで開く」で、このページが開きます）</li>
+    </ul>
+    チェックとカメラは、次回も覚えています。</li>
+  <li><strong>「書き出す」を押します。</strong><br>「キャンセル」を押すと、何も書き出しません。</li>
+</ol>
+<div class="note">同じ名前のファイルがあるときは、一覧を出して、上書きしてよいか聞きます。</div>
+
+<!-- ============================================================ -->
+<h2 id="files">4. できるファイル</h2>
+<p>ファイル名を <code>shot01</code> にしたときの例です。<span class="muted">「キャラ名」は、ネームスペースがあればそれ、無ければ一番上のグループ名です。</span></p>
+
+<div class="files">
+  <div class="file k-model">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="46" cy="16" r="9"/><path d="M8 34 H84"/><path d="M36 30 H56 V58 H36 Z" fill="currentColor" fill-opacity=".25"/><path d="M40 58 V86 M52 58 V86"/></g></svg>
+    <div class="name">shot01_キャラ名<b>_model</b>.fbx</div>
+    <p><strong>T スタンスのモデル</strong>（バインドポーズ）。<br>メッシュ + スケルトン。アニメーションなし。キャラクターごとに 1 つ。</p>
+  </div>
+  <div class="file k-anim">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="52" cy="14" r="8"/><path d="M50 24 L44 50 M48 32 L28 40 M48 32 L68 26 M44 50 L60 64 L56 84 M44 50 L30 66 L14 68"/>
+      <path d="M72 46 q10 8 6 22 M80 40 q12 12 8 30" stroke-width="3" opacity=".7"/></g></svg>
+    <div class="name">shot01_キャラ名<b>_anim</b>.fbx</div>
+    <p><strong>骨のアニメーション</strong>。<br>ジョイントだけ。再生範囲を 1 フレームごとにベイクしたもの。キャラクターごとに 1 つ。</p>
+  </div>
+  <div class="file k-camera">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="10" y="34" width="46" height="34" rx="4" fill="currentColor" fill-opacity=".25"/><path d="M56 44 L82 32 V70 L56 58"/><circle cx="22" cy="22" r="9"/><circle cx="44" cy="22" r="9"/></g></svg>
+    <div class="name">shot01<b>_camera</b>.fbx</div>
+    <p><strong>カメラ</strong>。<br>シーンに置いたカメラ全部を 1 つのファイルに。動きはベイクします。</p>
+  </div>
+  <div class="file k-bg">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 82 H84"/><path d="M16 82 V46 L36 28 L56 46 V82" fill="currentColor" fill-opacity=".25"/><path d="M30 82 V62 H42 V82"/><rect x="62" y="58" width="18" height="24"/></g></svg>
+    <div class="name">shot01<b>_bg</b>.fbx</div>
+    <p><strong>背景・小物</strong>。<br>キャラクターとカメラ以外の、表示されているメッシュ全部を 1 つのファイルに。動くものはベイクします。</p>
+  </div>
+  <div class="file k-mp4">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="8" y="20" width="76" height="52" rx="6" fill="currentColor" fill-opacity=".2"/><path d="M38 34 L60 46 L38 58 Z" fill="currentColor"/></g></svg>
+    <div class="name">shot01<b>_preview</b>.mp4</div>
+    <p><strong>プレビュー動画</strong>。<br>プレイブラストの動画（H.264）。オプションにチェックを入れたときだけ作ります。</p>
+  </div>
+</div>
+
+<h3>アニメーションは「ベイク」して出します</h3>
+<p>タイムスライダーの<strong>再生範囲</strong>を、<strong>1 フレームごと</strong>にキーにして書き出します。
+コンストレイントで動いているカメラ・背景・小物も、同じようにキーにします（シーンのコンストレイントは、そのまま残ります）。</p>
+<figure>
+  <svg viewBox="0 0 940 210" role="img" aria-label="ベイク：コンストレイントやリグで動いているものを、再生範囲の 1 フレームごとのキーにする">
+    <text x="20" y="34" font-size="17" font-weight="700">Maya の中（リグやコンストレイントで動いている）</text>
+    <path class="ln" d="M40 90 C 160 20, 260 130, 400 70 S 640 30, 780 84"/>
+    <g class="accent"><circle cx="40" cy="90" r="7"/><circle cx="400" cy="70" r="7"/><circle cx="780" cy="84" r="7"/></g>
+    <text x="800" y="90" font-size="16">キーは少し</text>
+    <text x="20" y="140" font-size="17" font-weight="700">書き出したファイル（1 フレームごとにキー）</text>
+    <path class="thin" d="M40 180 H780"/>
+    <g class="f-anim">
+      <circle cx="40" cy="180" r="6"/><circle cx="77" cy="180" r="6"/><circle cx="114" cy="180" r="6"/><circle cx="151" cy="180" r="6"/><circle cx="188" cy="180" r="6"/>
+      <circle cx="225" cy="180" r="6"/><circle cx="262" cy="180" r="6"/><circle cx="299" cy="180" r="6"/><circle cx="336" cy="180" r="6"/><circle cx="373" cy="180" r="6"/>
+      <circle cx="410" cy="180" r="6"/><circle cx="447" cy="180" r="6"/><circle cx="484" cy="180" r="6"/><circle cx="521" cy="180" r="6"/><circle cx="558" cy="180" r="6"/>
+      <circle cx="595" cy="180" r="6"/><circle cx="632" cy="180" r="6"/><circle cx="669" cy="180" r="6"/><circle cx="706" cy="180" r="6"/><circle cx="743" cy="180" r="6"/><circle cx="780" cy="180" r="6"/>
+    </g>
+    <text x="800" y="186" font-size="16">再生範囲ぶん</text>
+  </svg>
+  <figcaption>図 5　ベイク（模式図）。シーンの側は変えません</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="what">5. 書き出されるもの・されないもの</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>シーンにあるもの</th><th>入るファイル</th><th>補足</th></tr></thead>
+  <tbody>
+    <tr><td>スキンの付いたメッシュと、そのスケルトン</td>
+      <td><span class="chip k-model">_model</span> <span class="chip k-anim">_anim</span></td>
+      <td>一番上のジョイントごとに 1 体として扱います</td></tr>
+    <tr><td>キャラクターの骨の下にあるメッシュ<br><span class="muted">（骨に直接ぶら下げた小物など）</span></td>
+      <td><span class="chip k-model">_model</span></td><td>背景ではなく、モデルに入ります</td></tr>
+    <tr><td>キャラクターの、隠してあるメッシュ<br><span class="muted">（非表示の LOD、仮メッシュ）</span></td>
+      <td><span class="no">入りません</span></td><td><code>VISIBLE_MESH_ONLY = False</code> にすると入ります</td></tr>
+    <tr><td>自分で置いたカメラ</td><td><span class="chip k-camera">_camera</span></td><td>全部を 1 つのファイルに入れます</td></tr>
+    <tr><td>persp などの標準カメラ</td><td><span class="chip k-camera">_camera</span><br><span class="muted">キーがあるときだけ</span></td>
+      <td>キーを打っていなければ、入りません</td></tr>
+    <tr><td>正投影のカメラ<span class="muted">（top / front / side など）</span></td><td><span class="no">入りません</span></td><td></td></tr>
+    <tr><td>それ以外の、表示されているメッシュ<br><span class="muted">（背景・小物）</span></td><td><span class="chip k-bg">_bg</span></td>
+      <td>表示（Visibility）にキーが打ってあるメッシュは、いま隠れていても入ります</td></tr>
+    <tr><td>隠してあるメッシュ、ライト、カーブ、NURBS サーフェス</td><td><span class="no">入りません</span></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+<div class="tip">キャラクターが居なくても、カメラや背景があれば、それだけ書き出します。</div>
+
+<!-- ============================================================ -->
+<h2 id="preview">6. プレビュー動画（mp4）</h2>
+<p>保存ダイアログの「プレイブラストのプレビュー動画（mp4）も作る」にチェックを入れると、
+FBX を書き出したあとにプレイブラストして、同じフォルダに <code>名前_preview.mp4</code> を作ります。</p>
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>必要なもの</th><td><strong>ffmpeg</strong>。PATH を通すか、スクリプト先頭の <code>FFMPEG_PATH</code> にフルパスを書きます。<br>
+      例：<code>FFMPEG_PATH = r'C:\ffmpeg\bin\ffmpeg.exe'</code><br>
+      見つからないときは、書き出しを始める前に知らせます（動画なしで続けることもできます）。</td></tr>
+    <tr><th>大きさ</th><td>レンダー設定の解像度</td></tr>
+    <tr><th>範囲</th><td>タイムスライダーの再生範囲</td></tr>
+    <tr><th>形式</th><td>H.264 の mp4。タイムラインにサウンドがあれば、音声も入ります</td></tr>
+    <tr><th>変えられるもの</th><td>画質・HUD の焼き込み・音声（スクリプト先頭の <code>PLAYBLAST_CRF</code> / <code>PLAYBLAST_HUD</code> / <code>PLAYBLAST_AUDIO</code>）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="view">7. MotionCheck 3D で見る</h2>
+<figure>
+  <svg viewBox="0 0 940 400" role="img" aria-label="MotionCheck 3D の画面の見取り図。ファイルをまとめてドロップし、下のバーで FPS を合わせ、カメラパネルでカメラを選ぶ">
+    <!-- 画面 -->
+    <rect class="win" x="250" y="20" width="680" height="370" rx="10"/>
+    <rect class="bar" x="250" y="20" width="680" height="32" rx="10"/>
+    <text x="266" y="42" font-size="16" class="t-muted">MotionCheck 3D</text>
+    <rect class="box" x="262" y="62" width="430" height="262" rx="6"/>
+    <g class="thin"><path d="M276 300 L678 300 M300 282 L654 282 M330 268 L624 268 M372 300 L420 268 M477 300 L477 268 M582 300 L534 268"/></g>
+    <g class="st-model" stroke-width="4" stroke-linecap="round"><circle cx="477" cy="146" r="12"/><path d="M477 158 V214 M448 176 L506 170 M477 214 L462 262 M477 214 L494 262"/></g>
+    <g class="st-bg" stroke-width="3"><path d="M580 262 V206 L610 182 L640 206 V262 Z"/></g>
+    <!-- カメラパネル -->
+    <rect class="box" x="704" y="62" width="214" height="124" rx="6"/>
+    <text x="716" y="88" font-size="17" font-weight="700">カメラ</text>
+    <rect class="win" x="716" y="100" width="190" height="34" rx="5"/>
+    <text x="726" y="123" font-size="15">…_camera / shotCam</text>
+    <!-- 下部バー -->
+    <rect class="bar" x="262" y="336" width="656" height="42" rx="6"/>
+    <path class="accent" d="M284 347 L302 357 L284 367 Z"/>
+    <path class="ln" d="M322 357 H640"/>
+    <text x="664" y="363" font-size="17">FPS</text>
+    <rect class="win" x="706" y="343" width="70" height="28" rx="5"/>
+    <text x="741" y="363" text-anchor="middle" font-size="16" font-weight="700">30</text>
+    <!-- ドロップするファイル -->
+    <g font-size="15" font-weight="700" text-anchor="middle">
+      <rect class="f-model" x="16" y="70" width="160" height="28" rx="5"/><text class="t-on" x="96" y="90">…_model.fbx</text>
+      <rect class="f-anim" x="16" y="104" width="160" height="28" rx="5"/><text class="t-on" x="96" y="124">…_anim.fbx</text>
+      <rect class="f-camera" x="16" y="138" width="160" height="28" rx="5"/><text class="t-on" x="96" y="158">…_camera.fbx</text>
+      <rect class="f-bg" x="16" y="172" width="160" height="28" rx="5"/><text class="t-on" x="96" y="192">…_bg.fbx</text>
+    </g>
+    <path class="arrow dash" d="M186 134 C 250 100, 320 110, 378 168" marker-end="url(#ah)"/>
+    <text x="96" y="232" text-anchor="middle" font-size="16">まとめてドロップ</text>
+    <!-- 番号 -->
+    <g font-size="18" font-weight="700" text-anchor="middle">
+      <circle class="num" cx="96" cy="42" r="16"/><text class="t-on" x="96" y="49">1</text>
+      <circle class="num" cx="800" cy="357" r="16"/><text class="t-on" x="800" y="364">2</text>
+      <circle class="num" cx="890" cy="160" r="16"/><text class="t-on" x="890" y="167">3</text>
+    </g>
+  </svg>
+  <figcaption>図 6　MotionCheck 3D の見取り図（模式図。パネルの位置は、実際の画面と違うことがあります）</figcaption>
+</figure>
+<ol class="steps">
+  <li><strong>書き出した FBX を、全部まとめてドロップします。</strong><br>
+    名前の前半が同じ <span class="chip k-model">_model</span> と <span class="chip k-anim">_anim</span> は組として扱い、アニメーションを自動でモデルに当てます。</li>
+  <li><strong>下部バーの FPS を、Maya のシーンと同じ値にします。</strong><br>値は、書き出しの終わりの一覧に出ます。</li>
+  <li><strong>カメラから見るときは、</strong>カメラパネルの「カメラ」で <code>…_camera / カメラ名</code> を選びます。</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="settings">8. スクリプト先頭の設定</h2>
+<p>スクリプトをテキストエディタで開くと、先頭に設定が並んでいます。ふだんは変えなくて構いません。</p>
+<div class="table-wrap">
+<table class="settings">
+  <thead><tr><th>名前</th><th>初めの値</th><th>意味</th></tr></thead>
+  <tbody>
+    <tr><td><code>OUTPUT_DIR_NAME</code></td><td><code>'motioncheck_fbx'</code></td><td>ダイアログを出せないとき（バッチ）の、書き出し先のフォルダ名</td></tr>
+    <tr><td><code>INCREMENT_SCENE_SAVE</code></td><td><code>True</code></td><td><code>False</code> にすると、シーンを上書きで保存します</td></tr>
+    <tr><td><code>FIRST_NUMBER</code></td><td><code>'_01'</code></td><td>名前に番号が無いときに付ける番号</td></tr>
+    <tr><td><code>VISIBLE_MESH_ONLY</code></td><td><code>True</code></td><td><code>False</code> にすると、隠してあるメッシュもモデルに入れます</td></tr>
+    <tr><td><code>EXPORT_CAMERAS</code></td><td><code>True</code></td><td><code>False</code> にすると、カメラを書き出しません</td></tr>
+    <tr><td><code>EXPORT_BG</code></td><td><code>True</code></td><td><code>False</code> にすると、背景・小物を書き出しません</td></tr>
+    <tr><td><code>EMBED_TEXTURES</code></td><td><code>True</code></td><td>テクスチャを FBX に埋め込みます</td></tr>
+    <tr><td><code>FFMPEG_PATH</code></td><td><code>''</code></td><td>ffmpeg のフルパス（空なら PATH から探します）</td></tr>
+    <tr><td><code>PLAYBLAST_CRF</code></td><td><code>18</code></td><td>動画の画質。小さいほど高画質（28=低 / 23=中 / 18=高 / 14=最高）</td></tr>
+    <tr><td><code>PLAYBLAST_HUD</code></td><td><code>True</code></td><td>HUD・カメラ名などを焼き込みます</td></tr>
+    <tr><td><code>PLAYBLAST_AUDIO</code></td><td><code>True</code></td><td>タイムラインのサウンドを入れます</td></tr>
+    <tr><td><code>FBX_VERSION</code></td><td><code>'FBX201800'</code></td><td>FBX のバージョン</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="batch">9. ダイアログを出さずに実行する（シェルフ・バッチ）</h2>
+<p>書き出し先を渡すと、保存ダイアログを出さずに書き出します。</p>
+<pre><code>import motioncheck3d_export
+motioncheck3d_export.run(r'D:/out/shot01.fbx')
+motioncheck3d_export.run(r'D:/out/shot01.fbx', playblast=True, playblast_camera='shotCam')</code></pre>
+<p><code>D:/out</code> に <code>shot01_camera.fbx</code> などを作ります。</p>
+<p>バッチモードで書き出し先を渡さないときは、シーンと同じフォルダの中の「<code>motioncheck_fbx</code>」フォルダに、シーン名で書き出します。</p>
+
+<!-- ============================================================ -->
+<h2 id="trouble">10. 困ったとき</h2>
+
+<details open>
+  <summary>「ffmpeg が見つかりません」</summary>
+  <div><p>ffmpeg をインストールして PATH を通すか、スクリプト先頭の <code>FFMPEG_PATH</code> にフルパスを書きます。</p>
+  <p><strong>PATH を変えたあとは、Maya を起動し直してください。</strong></p></div>
+</details>
+<details>
+  <summary>「FBX プラグイン（fbxmaya）を読み込めませんでした」</summary>
+  <div><p><strong>ウィンドウ → 設定/プリファレンス → プラグイン マネージャ</strong> で、<code>fbxmaya</code> を入れます。</p></div>
+</details>
+<details>
+  <summary>「書き出すものが見つかりませんでした」</summary>
+  <div><p>スキンの付いたキャラクター、カメラ、表示されているメッシュのどれも無いときに出ます。</p></div>
+</details>
+<details>
+  <summary>カメラのファイルができない</summary>
+  <div><p>置いたカメラが無いか、正投影のカメラだけです。<code>persp</code> は、キーを打つと書き出します。</p></div>
+</details>
+<details>
+  <summary>動画が作られない ／「ffmpeg の変換に失敗しました」</summary>
+  <div><p>スクリプトエディタに、ffmpeg のメッセージが出ています。</p></div>
+</details>
+<details>
+  <summary>終わりの一覧に「注意」が出た</summary>
+  <div><p>T スタンスに戻せなかった骨などの名前です。モデルの形を MotionCheck 3D で確かめてください。</p></div>
+</details>
+<details>
+  <summary>シーンが元に戻らなかったと知らされた</summary>
+  <div><p><strong>保存せずに、シーンを開き直してください。</strong>書き出しの前に保存してあります。</p></div>
+</details>
+<details>
+  <summary>MotionCheck 3D で動きの速さが合わない</summary>
+  <div><p>下部バーの FPS を、Maya のシーンと同じ値にします（<a href="#view">7. MotionCheck 3D で見る</a>）。</p></div>
+</details>
+<p class="muted">Maya の中のヘルプ（「ヘルプ…」ボタン）の終わりには、「いまの環境」として、ffmpeg が見つかるか・fbxmaya を読み込んでいるか・Maya のバージョンが出ます。</p>
+
+<h3>このページについて（Maya から開いたとき）</h3>
+<p>Maya のヘルプの「図解つきのヘルプをブラウザで開く」は、インターネット上のページを開いているのではありません。
+スクリプトの中に入っている HTML を、PC の一時フォルダに書き出して、そのファイルをブラウザで開いています。</p>
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>書き出す場所</th><td>Maya の一時フォルダ（<code>cmds.internalVar(userTmpDir=True)</code> が返すフォルダ）。<br>
+      Windows では、ふつう <code>C:/Users/&lt;ユーザー名&gt;/AppData/Local/Temp/</code></td></tr>
+    <tr><th>ファイル名</th><td><code>motioncheck3d_export_help.html</code>（開くたびに書き直します）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="related">11. 関連するスクリプト</h2>
+<ul>
+  <li><a class="site-only" href="motioncheck3d_import.py" download="motioncheck3d_import.py"><code>motioncheck3d_import.py</code></a> … MotionCheck 3D で直した動きを、Maya に戻す</li>
+  <li><a class="site-only" href="motioncheck3d_poselines.py" download="motioncheck3d_poselines.py"><code>motioncheck3d_poselines.py</code></a> … MotionCheck 3D と同じ姿勢の線を、Maya のビューに出す</li>
+  <li><a class="site-only" href="motioncheck3d_export.py" download="motioncheck3d_export.py"><code>motioncheck3d_export.py</code></a> … この書き出しスクリプト</li>
+</ul>
+<p class="muted local-only" hidden>スクリプトは、MotionCheck 3D のページからダウンロードできます。</p>
+
+<footer>
+  <p>図はすべて模式図です（Maya や MotionCheck 3D の実際の画面を写したものではありません）。</p>
+  <p class="site-only"><a href="../">MotionCheck 3D を開く</a></p>
+</footer>
+</main>
+
+<script>
+  // PC のファイルとして開いたとき（Maya から開いたとき）は、サイトの中へのリンクを外す
+  if (location.protocol === 'file:') {
+    document.querySelectorAll('a.site-only').forEach(function (a) { a.replaceWith.apply(a, Array.prototype.slice.call(a.childNodes)); });
+    document.querySelectorAll('p.site-only').forEach(function (p) { p.hidden = true; });
+    document.querySelectorAll('.local-only').forEach(function (p) { p.hidden = false; });
+  }
+  // 文字の大きさ（ブラウザに覚える）
+  (function () {
+    var KEY = 'motioncheck3d.helpFontSize';
+    var MIN = 15, MAX = 30, STEP = 2;
+    var size = 19;
+    try { size = Number(localStorage.getItem(KEY)) || size; } catch (e) { /* 覚えられなくても動く */ }
+    function apply() {
+      size = Math.max(MIN, Math.min(MAX, size));
+      document.documentElement.style.setProperty('--size', size + 'px');
+      try { localStorage.setItem(KEY, String(size)); } catch (e) { /* 同上 */ }
+    }
+    document.getElementById('size-down').addEventListener('click', function () { size -= STEP; apply(); });
+    document.getElementById('size-up').addEventListener('click', function () { size += STEP; apply(); });
+    apply();
+  })();
+</script>
+</body>
+</html>
+'''  # HELP_HTML の終わり
 
 
 def onMayaDroppedPythonFile(*_args):
