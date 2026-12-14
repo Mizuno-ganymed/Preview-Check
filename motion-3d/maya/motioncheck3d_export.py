@@ -41,6 +41,8 @@
 #   ・保存ダイアログの右側の「オプション」欄にある「ヘルプ…」ボタン
 #   ・終わりの一覧や、エラーを知らせるダイアログの「ヘルプ」ボタン
 #   ・ヘルプだけを開く：  import motioncheck3d_export; motioncheck3d_export.show_help()
+#   ・図解つき・大きな文字のヘルプ（ブラウザ）：ヘルプの中の「図解つきのヘルプをブラウザで開く」ボタン
+#     （下の HELP_URL のページを開く。インターネットにつながっている必要がある）
 #
 # 対象：Maya 2022 以降（Python 3）。fbxmaya プラグインが必要です。
 # ======================================================================
@@ -95,6 +97,9 @@ _PB_SEEN_VAR = 'motioncheck3d_playblast_seen'
 CURRENT_VIEW = u'（現在のビュー）'
 # ヘルプ
 HELP_TITLE = u'MotionCheck 3D 書き出し：ヘルプ'
+# 図解つきのヘルプ（HTML）の場所。ヘルプの「図解つきのヘルプをブラウザで開く」ボタンで開く
+HELP_URL = 'https://preview-check.kouitimizuno.workers.dev/motion-3d/maya/export_help.html'
+HELP_WEB_LABEL = u'図解つきのヘルプをブラウザで開く'
 HELP_LABEL = u'ヘルプ'
 _HELP_WINDOW = 'mc3dExportHelpWindow'
 # 保存ダイアログのボタン（MEL）から呼ぶための名前（__main__ に置く）
@@ -103,6 +108,7 @@ _HELP_HOOK = '_mc3d_export_show_help'
 HELP_TEXT = u'''■ このスクリプトは
 Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめて書き出します。
 （対象：Maya 2022 以降。FBX プラグイン fbxmaya を使います）
+図解つき・大きな文字で読みたいときは、下の「図解つきのヘルプをブラウザで開く」を押します。
 
 ■ 流れ
 1. シーンを保存します（変更があるときだけ）。
@@ -183,6 +189,7 @@ Maya のシーンから、MotionCheck 3D で見るための FBX を、まとめ�
 ・PLAYBLAST_HUD … HUD・カメラ名などを焼き込みます
 ・PLAYBLAST_AUDIO … タイムラインのサウンドを入れます
 ・FBX_VERSION … FBX のバージョン（FBX201800）
+・HELP_URL … 図解つきのヘルプ（HTML）の場所
 
 ■ ダイアログを出さずに実行する（シェルフ・バッチ）
     import motioncheck3d_export
@@ -293,14 +300,27 @@ def _help_text():
     return u'\n'.join(lines) + u'\n'
 
 
+def open_help_page(*_args):
+    u"""図解つきのヘルプ（HTML）をブラウザで開く。開けなければ、場所を出力するだけ（エラーにはしない）"""
+    print(u'[{0}] {1}: {2}'.format(TITLE, HELP_WEB_LABEL, HELP_URL))
+    try:
+        import webbrowser
+        return bool(webbrowser.open(HELP_URL))
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
 def _help_layout(form, on_close):
-    u"""form（formLayout）の中に、ヘルプの文と「閉じる」ボタンを並べる"""
+    u"""form（formLayout）の中に、ヘルプの文と「ブラウザで開く」「閉じる」ボタンを並べる"""
     field = cmds.scrollField(parent=form, text=_help_text(), editable=False, wordWrap=True)
+    web = cmds.button(parent=form, label=HELP_WEB_LABEL, height=28, command=open_help_page)
     close = cmds.button(parent=form, label=u'閉じる', height=28, command=on_close)
     cmds.formLayout(form, e=True,
                     attachForm=[(field, 'top', 6), (field, 'left', 6), (field, 'right', 6),
+                                (web, 'left', 6), (web, 'right', 6),
                                 (close, 'left', 6), (close, 'right', 6), (close, 'bottom', 6)],
-                    attachControl=[(field, 'bottom', 6, close)])
+                    attachControl=[(field, 'bottom', 6, web), (web, 'bottom', 6, close)])
 
 
 def _help_dialog_ui():
@@ -329,6 +349,7 @@ def show_help(modal=False):
     """
     if _is_batch():
         print(_help_text())
+        print(u'{0}: {1}'.format(HELP_WEB_LABEL, HELP_URL))
         return
     if modal:
         try:
