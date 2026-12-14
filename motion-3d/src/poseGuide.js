@@ -3,8 +3,10 @@
  *   腰のライン   … 左右のももの付け根を結ぶ（赤）
  *   肩のライン   … 左右の腕の付け根を結ぶ（赤）
  *   背骨のライン … 腰から首元まで、背骨の骨を 1 本ずつ結ぶ（青）
- *   腕のライン   … 肩（上腕の付け根）→ ひじ → 手首（左＝緑、右＝黄）
- *   足のライン   … ももの付け根 → ひざ → 足首（左＝緑、右＝黄）
+ *   腕のライン   … 肩（上腕の付け根）→ ひじ → 手首 → 中指の先（左＝緑、右＝黄）
+ *   足のライン   … ももの付け根 → ひざ → 足首 → つま先（左＝緑、右＝黄）
+ * 手首 / 足首から先は、中指・つま先の骨をたどる。指先・つま先を表す骨が無いモデルでは、
+ * 最後の骨から先を、読み込んだときの姿勢（バインドポーズ）での向きに伸ばして補う。
  * どれを出すかは update() の parts で選ぶ（POSE_PARTS の key）。
  *
  * 体の中にあるので、メッシュに隠れないように、いつも手前に描く。
@@ -34,6 +36,84 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const ORDER = 12;       // 描く順番。モデルや床より後
+
+// 手首 / 足首から先（中指・つま先）。Maya / Blender 用のスクリプトと同じ決め方
+const HELPER = /twist|roll|share/i;
+const MIDDLE = /middle|中指|mid(?![a-z])|finger2/i;
+const THUMB = /thumb|親指|finger0/i;
+const PALM = /metacarpal|inhand|palm/i;         // 手のひらの中の骨（指の関節に数えない）
+const TOE = /toe|ball|つま先|爪先/i;
+const ONE_TOE = /big|thumb|index|mid|ring|pinky|little/i;
+const HEEL = /heel|かかと/i;
+// 先端を表すだけの骨（LeftToe_End、Toe0Nub など）
+const TIP = /(?:(?:^|[^A-Za-z])(?:end|nub|tip|eff|null)|End|Nub|Tip|Eff|Null|END|NUB|TIP|先)(?:[._ ]?(?:[LlRr]|left|right|Left|Right))?\d*$/;
+// 先端の骨が無いときに、最後の骨から先へ伸ばす長さ（手前の骨の長さに掛ける）
+const EXTEND_FINGER = 0.8;      // 指の最後の節
+const EXTEND_HAND = 0.7;        // 指の骨が無いときの、手首から中指の先まで（前腕に対して）
+const EXTEND_TOE = 0.55;        // 足首から指の付け根までの、すねに垂直な長さに対して
+
+const boneKids = (b) => b.children.filter((c) => c.isBone && !c.userData.mcIk && !HELPER.test(c.name));
+
+/** start から子をたどる。枝分かれでは、名前が pattern に合う 1 本だけを進む */
+function follow(start, pattern) {
+  const chain = [start];
+  for (;;) {
+    let kids = boneKids(chain[chain.length - 1]);
+    if (kids.length > 1) kids = kids.filter((c) => pattern.test(c.name));
+    if (kids.length !== 1) return chain;
+    chain.push(kids[0]);
+  }
+}
+
+/** end の下の骨のうち、test に合うものを浅い順に（[骨, 深さ]） */
+function below(end, test) {
+  const found = [];
+  let level = boneKids(end);
+  for (let depth = 1; level.length; depth++) {
+    for (const b of level) if (test(b.name)) found.push([b, depth]);
+    level = level.flatMap(boneKids);
+  }
+  return found;
+}
+
+/**
+ * 手首 / 足首（end）から先の骨の並びと、その先の伸ばし方。
+ *   bones  … 中指の骨 / つま先の骨（見つからなければ空）
+ *   extend … 最後の骨が先端そのものではないときの伸ばし方 { mode, factor }。先端の骨があれば null
+ *     'straight' … 1 つ手前の骨から最後の骨への向きに、そのまま伸ばす（指）
+ *     'sole'     … 足首 → 指の付け根 の向きから、すねに沿った成分を除いた向きに伸ばす（つま先）
+ */
+function limbTail(end, kind) {
+  let start = null;
+  if (kind === 'arm') {
+    const found = below(end, (n) => MIDDLE.test(n));
+    if (found.length) start = found[0][0];
+    else {
+      // 名前で分からないとき：親指のほかに指が 1 本だけなら、それを使う（ミトンの手）
+      const kids = boneKids(end).filter((c) => !THUMB.test(c.name));
+      if (kids.length === 1) start = kids[0];
+    }
+    if (!start) return { bones: [], extend: { mode: 'straight', factor: EXTEND_HAND } };
+    const bones = follow(start, MIDDLE);
+    const last = bones[bones.length - 1];
+    const joints = bones.filter((b) => !PALM.test(b.name)).length;
+    const isTip = !boneKids(last).length && (joints >= 4 || TIP.test(last.name));
+    return { bones, extend: isTip ? null : { mode: 'straight', factor: EXTEND_FINGER } };
+  }
+  const found = below(end, (n) => TOE.test(n) && !HEEL.test(n));
+  if (found.length) {
+    found.sort((a, b) => a[1] - b[1] || ONE_TOE.test(a[0].name) - ONE_TOE.test(b[0].name));
+    start = found[0][0];
+  } else {
+    const kids = boneKids(end).filter((c) => !HEEL.test(c.name));
+    if (kids.length === 1) start = kids[0];
+  }
+  if (!start) return { bones: [], extend: null };
+  const bones = follow(start, TIP);
+  const last = bones[bones.length - 1];
+  if (!boneKids(last).length && (bones.length >= 2 || TIP.test(last.name))) return { bones, extend: null };
+  return { bones, extend: bones.length === 1 ? { mode: 'sole', factor: EXTEND_TOE } : { mode: 'straight', factor: EXTEND_FINGER } };
+}
 
 /** 名前が pattern に合う骨のうち、いちばん階層の浅いもの */
 function shallowest(actor, pattern, skip) {
@@ -88,6 +168,50 @@ export class PoseGuide {
     this.used = { red: 0, blue: 0, green: 0, yellow: 0 };
     this.spineKey = null;
     this.spine = [];
+    this.tails = {};                // key -> 手首 / 足首から先（_tail）
+    // 読み込んだときの姿勢（先端の骨が無いモデルで、指先・つま先の向きを決めるのに使う）
+    this.restLocal = new Map((actor.restPose || []).map((r) => [r.bone, r]));
+    this.restWorld = new Map();
+  }
+
+  /** 読み込んだときの姿勢での、モデルのいちばん上から見た行列 */
+  _rest(node) {
+    let m = this.restWorld.get(node);
+    if (m) return m;
+    const r = this.restLocal.get(node);
+    m = new THREE.Matrix4();
+    if (r) m.compose(r.p, r.q, r.s);
+    else m.copy(node.matrix);
+    if (node !== this.actor.root && node.parent) m.premultiply(this._rest(node.parent));
+    this.restWorld.set(node, m);
+    return m;
+  }
+
+  /** 手首 / 足首から先の骨と、先端の位置（最後の骨のローカル座標。先端の骨があれば null） */
+  _tail(key) {
+    const chain = this.chains[key];
+    let t = this.tails[key];
+    if (t && t.end === chain.end) return t;
+    t = limbTail(chain.end, key.startsWith('arm') ? 'arm' : 'leg');
+    t.end = chain.end;
+    t.tip = null;
+    if (t.extend) {
+      const line = [chain.lower, chain.end, ...t.bones];
+      const last = line[line.length - 1];
+      const pLast = new THREE.Vector3().setFromMatrixPosition(this._rest(last));
+      const pPrev = new THREE.Vector3().setFromMatrixPosition(this._rest(line[line.length - 2]));
+      const dir = pLast.clone().sub(pPrev);
+      if (t.extend.mode === 'sole') {
+        // line = [すね, 足首, 指の付け根]。すねに沿った成分を除くと、足の裏に沿った向きになる
+        const shin = pPrev.clone().sub(_d.setFromMatrixPosition(this._rest(line[0]))).normalize();
+        dir.addScaledVector(shin, -dir.dot(shin));
+      }
+      if (dir.length() > 1e-6) {
+        t.tip = pLast.addScaledVector(dir, t.extend.factor).applyMatrix4(this._rest(last).clone().invert());
+      }
+    }
+    this.tails[key] = t;
+    return t;
   }
 
   /** 背骨の骨の並び（腰 → 首元）。手足の骨が変わったら作り直す */
@@ -201,7 +325,7 @@ export class PoseGuide {
         this._stick('blue', radius);
       }
     }
-    // 腕・足：付け根 → ひじ / ひざ → 手首 / 足首
+    // 腕・足：付け根 → ひじ / ひざ → 手首 / 足首 → 中指の先 / つま先
     for (const key in LIMB_COLOR) {
       const chain = c[key];
       if (!parts[key] || !chain) continue;
@@ -210,6 +334,17 @@ export class PoseGuide {
       this._stick(color, radius);
       this._pos(chain.lower, _a); this._pos(chain.end, _b);
       this._stick(color, radius, false);
+      const tail = this._tail(key);
+      let prev = chain.end;
+      for (const bone of tail.bones) {
+        this._pos(prev, _a); this._pos(bone, _b);
+        this._stick(color, radius, false);
+        prev = bone;
+      }
+      if (tail.tip) {
+        this._pos(prev, _a); _b.copy(tail.tip).applyMatrix4(prev.matrixWorld);
+        this._stick(color, radius, false);
+      }
     }
     for (const color in this.used) {
       for (let i = this.used[color]; i < this.pool[color].length; i++) this.pool[color][i].visible = false;
