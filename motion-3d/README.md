@@ -738,8 +738,10 @@ MotionCheck Video と同じ構図ガイドを、カメラの画面に重ねて�
 Blender 用は、Maya 用と取り違えないよう `motioncheck3d_poselines_blender.py` という名前で保存されます）。
 骨の探し方は MotionCheck 3D と同じです。
 
-> **どちらも、開発環境に Maya / Blender が無いため、それぞれの命令をまねた模擬環境で処理の流れだけを確かめています。**
-> 実機ではまだ動かしていません。骨の探し方は、Character Creator・HumanIK・Mixamo・Rigify・Biped の名前で確かめています。
+> 開発環境に Maya / Blender が無いため、どちらも、それぞれの命令をまねた模擬環境で処理の流れを確かめて作っています。
+> **Maya 用は、実機の Maya で問題なく使えることを利用者が確認しています（Character Creator の骨 + HumanIK のシーン）。**
+> **Blender 用は、実機ではまだ動かしていません。**
+> 骨の探し方は、Character Creator・HumanIK・Mixamo・Rigify・Biped の名前で確かめています。
 
 **Maya**（`maya/motioncheck3d_poselines.py`。Maya 2022 以降）
 
