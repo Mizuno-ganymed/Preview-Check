@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MotionCheck 3D - FBX モーションビューワー</title>
+<link rel="stylesheet" href="./src/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- 既定では左右のパネルを畳んでおく（下部バーの ◧ / ◨ で開閉） -->
+<div id="app" class="hide-left hide-right">
+
+  <!-- ======================= 左サイドバー ======================= -->
+  <aside id="left" class="panel">
+    <div class="panel-scroll">
+
+      <section class="sec">
+        <h2>ファイル</h2>
+        <div id="dropzone" class="dropzone">
+          <strong>FBX をドロップ</strong>
+          <span>モデル / モーション / テクスチャ画像</span>
+          <button id="btn-open" class="btn">ファイルを選択</button>
+          <input id="file-input" type="file" accept=".fbx,.FBX,image/*,.json,.hdr,.exr" multiple hidden>
+        </div>
+        <ul id="file-list" class="list"></ul>
+        <div class="hint">Maya から書き出すスクリプト：
+          <a href="maya/motioncheck3d_export.py" download="motioncheck3d_export.py" style="color: var(--accent)">ダウンロード</a>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2>アクター（表示中のモデル）</h2>
+        <ul id="actor-list" class="list"></ul>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="compare-mode"> 並列比較（自動で横に並べる）</label>
+        </div>
+        <div class="row">
+          <label>間隔</label>
+          <input type="range" id="compare-gap" min="0.2" max="3" step="0.05" value="1.1">
+          <output id="compare-gap-out">1.10</output>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2>アニメーション</h2>
+        <div class="row">
+          <label>対象</label>
+          <select id="target-actor" class="grow"></select>
+        </div>
+        <div class="row">
+          <label>クリップ</label>
+          <select id="clip-select" class="grow"></select>
+        </div>
+        <div class="row">
+          <label>適用</label>
+          <select id="apply-mode" class="grow">
+            <option value="all" selected>全トラック（同一スケルトン向け）</option>
+            <option value="rot-root">回転 + ルート位置（体格差あり向け）</option>
+            <option value="rot">回転のみ</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="loose-match" checked> ボーン名を緩く一致（接頭辞・記号を無視）</label>
+        </div>
+        <div class="row">
+          <button id="btn-apply" class="btn primary grow">このクリップを適用</button>
+          <button id="btn-clear-clip" class="btn">解除</button>
+        </div>
+        <div id="match-report" class="report"></div>
+      </section>
+
+      <section class="sec">
+        <h2>表示</h2>
+        <div class="grid2">
+          <label class="chk"><input type="checkbox" id="show-mesh" checked> メッシュ</label>
+          <label class="chk"><input type="checkbox" id="show-skeleton"> スケルトン</label>
+          <label class="chk" title="姿勢を見るための太いライン。下の一覧で、出す部位を選べます"><input type="checkbox" id="show-pose-guide" checked> 姿勢ライン</label>
+          <label class="chk"><input type="checkbox" id="show-wire"> ワイヤーフレーム</label>
+          <label class="chk"><input type="checkbox" id="show-grid" checked> グリッド</label>
+          <label class="chk"><input type="checkbox" id="show-axes"> 軸</label>
+          <label class="chk"><input type="checkbox" id="show-shadow" checked> 影</label>
+        </div>
+        <!-- 姿勢ラインのうち、出す部位（中身は main.js が POSE_PARTS から作る） -->
+        <div id="pose-parts" class="pose-parts" title="姿勢ラインのうち、表示する部位。腕は肩→ひじ→手首→中指の先、足はももの付け根→ひざ→足首→つま先"></div>
+        <div class="hint pose-scripts">同じ線を Maya / Blender のビューに出すスクリプト：
+          <a href="maya/motioncheck3d_poselines.py" download="motioncheck3d_poselines.py" style="color: var(--accent)" title="Maya のビューにドラッグ＆ドロップすると、部位ごとにオン / オフするウインドウが開きます">Maya 用</a> /
+          <a href="blender/motioncheck3d_poselines.py" download="motioncheck3d_poselines_blender.py" style="color: var(--accent)" title="アドオンとして入れるか、テキストエディタで実行します。サイドバー (N) の MotionCheck タブに出ます">Blender 用</a>
+        </div>
+        <div class="row">
+          <label>質感</label>
+          <select id="mat-mode" class="grow">
+            <option value="original">オリジナル</option>
+            <option value="matte">単色マット</option>
+            <option value="normal">ノーマル</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>背景</label>
+          <input type="color" id="bg-color" value="#232830">
+          <span class="swatches">
+            <button class="sw" data-bg="#1b1e24" style="background:#1b1e24"></button>
+            <button class="sw" data-bg="#3a4150" style="background:#3a4150"></button>
+            <button class="sw" data-bg="#7f7f7f" style="background:#7f7f7f"></button>
+            <button class="sw" data-bg="#e8e8e8" style="background:#e8e8e8"></button>
+          </span>
+        </div>
+        <div class="row">
+          <label>ライト</label>
+          <input type="range" id="light-intensity" min="0" max="5" step="0.05" value="2.2">
+          <output id="light-intensity-out">2.20</output>
+        </div>
+        <div class="row">
+          <label>環境光</label>
+          <input type="range" id="ambient-intensity" min="0" max="3" step="0.05" value="1">
+          <output id="ambient-intensity-out">1.00</output>
+        </div>
+        <div class="row">
+          <label>ライト角</label>
+          <input type="range" id="light-azimuth" min="-180" max="180" step="1" value="45">
+          <output id="light-azimuth-out">45</output>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2>キャプチャ</h2>
+        <div class="row">
+          <button id="btn-shot" class="btn grow">PNG でキャプチャ</button>
+        </div>
+        <div class="hint">カメラの操作はビュー左上のパネルにまとめてあります。</div>
+      </section>
+
+      <section class="sec">
+        <h2>情報</h2>
+        <div id="info" class="report">FBX が読み込まれていません。</div>
+      </section>
+
+    </div>
+  </aside>
+
+  <!-- ======================= ビューポート ======================= -->
+  <main id="center">
+    <canvas id="canvas"></canvas>
+    <!-- 構図ガイド。録画には入らない（録画するのは 3D のキャンバスと注釈だけ） -->
+    <canvas id="guide-canvas" class="guide-canvas" hidden></canvas>
+    <canvas id="anno-canvas" class="anno-canvas"></canvas>
+    <textarea id="anno-editor" class="anno-editor" hidden spellcheck="false"></textarea>
+    <div id="overlay-hint" class="overlay-hint">
+      <div>
+        <p class="big">FBX ファイルをドロップ</p>
+        <p>モデル FBX とモーション専用 FBX の両方に対応しています。</p>
+        <p class="dim">左クリック=ボーン選択　左ドラッグ=スクラブ　中ドラッグ=パン　右ドラッグ=回転　右クリック=メニュー</p>
+        <p class="dim">Space=再生/停止　←/→=1フレーム　Shift+←/→=10フレーム　F=選択にフィット　A=全体にフィット</p>
+        <p class="dim">Maya から書き出すスクリプト：
+          <a href="maya/motioncheck3d_export.py" download="motioncheck3d_export.py" style="color: var(--accent); pointer-events: auto">ダウンロード</a></p>
+      </div>
+    </div>
+    <div id="loading" class="loading" hidden><span></span>読み込み中…</div>
+
+    <!-- ペイントモード中だけ出る目印。録画はキャンバスだけなので動画には写らない -->
+    <div id="paint-banner" class="paint-banner" hidden>
+      <span class="paint-banner-label">ペイントモード</span>
+      <button id="paint-banner-off" class="btn" type="button" title="ペイントモードを終了 (P)">オフにする</button>
+    </div>
+
+    <!-- ビュー上のフローティングパネル。見出しをつまむと移動、クリックで開閉 -->
+    <div class="float-panel" id="panel-camera" style="left:8px; top:8px">
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">カメラ<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div class="row">
+          <label>カメラ</label>
+          <select id="camera-select" class="grow" title="使用するカメラ">
+            <option value="">フリーカメラ</option>
+          </select>
+        </div>
+        <div class="row" style="margin-bottom: 2px">
+          <label title="ビューを回す・動かす・前後させるマウス操作の割り当て">操作</label>
+          <select id="nav-scheme" class="grow" title="ビューを回す・動かす・前後させるマウス操作を、Maya や Blender と同じ割り当てに切り替える">
+            <option value="current">現在の操作</option>
+            <option value="maya">Maya</option>
+            <option value="blender">Blender</option>
+          </select>
+        </div>
+        <div id="nav-scheme-help" class="hint" style="margin: 0 0 6px"></div>
+        <label class="chk" title="FBX のカメラの位置と向きを、ビューに線で表示する。アイコンをクリックすると、つかんで動かせます（E で移動と回転を切り替え）"><input type="checkbox" id="show-cam-icons" checked> カメラアイコン</label>
+        <label class="chk" title="FBX のカメラで見ているとき、右ドラッグ（回転）・中ドラッグ（移動）・ホイール（前後）でカメラそのものを動かして、今のフレームにキーを入れる"><input type="checkbox" id="cam-nav-edit" checked> ビュー操作でカメラを動かす</label>
+        <div class="row" style="margin-bottom: 0">
+          <label class="chk grow" title="三分割などの構図ガイドを、カメラの画面に重ねて表示する (G)。録画には入りません"><input type="checkbox" id="show-comp-guides"> 構図ガイド (G)</label>
+          <button id="comp-guides-open" class="btn" type="button" title="どのガイドを出すか、色や太さを選ぶパネルを開く">種類…</button>
+        </div>
+        <div id="cam-info" class="hint" hidden></div>
+        <label class="chk" title="描く範囲の手前（ニア）と奥（ファー）を手で決める。外すと、モデルの大きさから自動で決める"><input type="checkbox" id="clip-manual"> ニア / ファーを手で決める</label>
+        <div class="row">
+          <label title="これより手前は描かない。大きくするほど、重なった面のちらつきが減る">ニア</label>
+          <input type="number" id="clip-near" class="grow" min="0.001" step="any" disabled style="min-width: 0">
+        </div>
+        <div class="row">
+          <label title="これより奥は描かない">ファー</label>
+          <input type="number" id="clip-far" class="grow" min="0.01" step="any" disabled style="min-width: 0">
+        </div>
+        <div class="btn-grid">
+          <button class="btn" data-view="persp">斜め</button>
+          <button class="btn" data-view="front">正面</button>
+          <button class="btn" data-view="back">背面</button>
+          <button class="btn" data-view="left">左</button>
+          <button class="btn" data-view="right">右</button>
+          <button class="btn" data-view="top">上</button>
+        </div>
+        <button id="btn-fit-sel" class="btn wide" title="選んでいるボーン（無ければ、選んでいるアクター）が画面に収まるように寄る。見ている向きは変えない">選択にフィット (F)</button>
+        <button id="btn-fit" class="btn wide" title="表示中のもの全部が画面に収まるようにカメラを置き直す">全体にフィット (A)</button>
+        <label class="chk"><input type="checkbox" id="cam-follow"> ルートモーション追従</label>
+        <label class="chk"><input type="checkbox" id="cam-bonelock"> 選択ボーンにカメラ追従</label>
+        <hr>
+        <label class="chk"><input type="checkbox" id="cam-anim"> カメラアニメ（キー再生）</label>
+        <div class="row">
+          <button id="cam-key-add" class="btn grow" title="現在フレームに今のカメラ位置をキーとして打つ">＋カメラキー</button>
+          <button id="cam-key-del" class="btn" title="このフレームのキーを削除">×</button>
+        </div>
+        <div id="cam-keys" class="hint">キーなし</div>
+      </div>
+    </div>
+
+    <div class="float-panel" id="panel-record" style="left:8px; top:326px">
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">録画<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div class="row">
+          <label>解像度</label>
+          <select id="rec-size" class="grow" title="保存する動画の解像度">
+            <option value="">ビューポート</option>
+            <option value="1280x720">1280 x 720</option>
+            <option value="1920x1080" selected>1920 x 1080</option>
+            <option value="2560x1440">2560 x 1440</option>
+            <option value="3840x2160">3840 x 2160</option>
+            <option value="1080x1080">1080 x 1080</option>
+            <option value="1080x1920">1080 x 1920</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>モード</label>
+          <select id="rec-mode" class="grow" title="書き出しの方式">
+            <option value="clip" selected>再生範囲（コマ送り）</option>
+            <option value="live">リアルタイム録画</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="chk grow"><input type="checkbox" id="rec-mic"> マイクを録音</label>
+          <span id="rec-level" class="rec-level"><i></i></span>
+        </div>
+        <button id="btn-record" class="btn wide">MP4 で保存</button>
+        <button id="btn-send-image" class="btn wide" title="いま見えている絵（上の解像度）を、MotionCheck Video に送り、同じフレームの位置に、参考画としてタイムラインに置きます。MotionCheck Video の「MotionCheck 3D で開く」から開いたときに使えます">現在の画像を送る</button>
+        <div id="rec-status" class="hint" hidden></div>
+      </div>
+    </div>
+
+    <div class="float-panel" id="panel-stage" style="left:226px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">床・背景<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div class="row">
+          <label>単位</label>
+          <select id="cell-unit" class="grow" title="マス目の表示単位">
+            <option value="cm" selected>cm</option>
+            <option value="m">m</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="chk grow"><input type="checkbox" id="show-origin-plane" checked> 無限平面 (Y=0)</label>
+          <input type="color" id="plane-color" value="#828282" title="平面の市松の色">
+        </div>
+        <div class="row sub">
+          <label>マス</label>
+          <input type="range" id="plane-cell" min="5" max="300" step="5" value="100">
+          <output id="plane-cell-out">100 cm</output>
+        </div>
+
+        <div class="row">
+          <label class="chk grow"><input type="checkbox" id="show-backdrop"> 背景ボックス</label>
+          <input type="color" id="backdrop-color" value="#828282" title="ボックスの市松の色">
+        </div>
+        <div class="row sub">
+          <label>大きさ</label>
+          <input type="range" id="backdrop-scale" min="0.4" max="6" step="0.1" value="1.5">
+          <output id="backdrop-scale-out">1.5</output>
+        </div>
+        <div class="row sub">
+          <label>マス</label>
+          <input type="range" id="backdrop-cell" min="5" max="300" step="5" value="100">
+          <output id="backdrop-cell-out">100 cm</output>
+        </div>
+
+        <hr>
+        <div class="row">
+          <button id="env-load" class="btn grow" title=".hdr / .exr を環境光として読み込む">HDRI 読み込み</button>
+          <button id="env-clear" class="btn" title="HDRI を外す">×</button>
+        </div>
+        <input id="env-file" type="file" accept=".hdr,.exr" hidden>
+        <div class="row sub">
+          <label>明るさ</label>
+          <input type="range" id="env-intensity" min="0" max="4" step="0.05" value="1">
+          <output id="env-intensity-out">1.00</output>
+        </div>
+        <div class="row sub">
+          <label>回転</label>
+          <input type="range" id="env-rotation" min="-180" max="180" step="1" value="0">
+          <output id="env-rotation-out">0</output>
+        </div>
+        <label class="chk"><input type="checkbox" id="env-bg"> HDRI を背景にも表示</label>
+        <div id="env-status" class="hint">HDRI 未読み込み</div>
+      </div>
+    </div>
+
+    <div class="float-panel" id="panel-notes" style="left:444px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">注釈・ペイント<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div class="panel-sec">テキスト</div>
+        <div class="row">
+          <button id="anno-add" class="btn grow">テキストを追加</button>
+          <button id="anno-del" class="btn" title="選択中のテキストを削除">×</button>
+        </div>
+        <div class="row">
+          <button id="anno-key-show" class="btn grow" title="現在フレームに表示キーを打つ">＋表示</button>
+          <button id="anno-key-hide" class="btn grow" title="現在フレームに非表示キーを打つ">＋非表示</button>
+        </div>
+        <div class="row">
+          <button id="anno-key-del" class="btn grow">このフレームのキーを削除</button>
+        </div>
+        <div class="row">
+          <button id="anno-save" class="btn grow" title="FBX 名で注釈を保存">保存</button>
+          <button id="anno-load" class="btn grow" title="保存した注釈を読み込む">読み込み</button>
+        </div>
+        <input id="anno-file" type="file" accept=".json,application/json" hidden>
+        <div id="anno-keys" class="hint">テキスト未選択</div>
+        <div class="panel-sec">ペイント</div>
+        <label class="chk"><input type="checkbox" id="paint-mode"> ペイントモード</label>
+        <div class="row">
+          <label>ツール</label>
+          <div class="seg grow">
+            <button id="paint-tool-pen" class="btn on" data-tool="pen" title="ペン">✏ ペン</button>
+            <button id="paint-tool-eraser" class="btn" data-tool="eraser" title="消しゴム">◻ 消しゴム</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>色</label>
+          <input type="color" id="paint-color" value="#ff3b30">
+          <span class="swatches">
+            <button class="sw" data-paint="#ff3b30" style="background:#ff3b30"></button>
+            <button class="sw" data-paint="#ffd23b" style="background:#ffd23b"></button>
+            <button class="sw" data-paint="#4ad46a" style="background:#4ad46a"></button>
+            <button class="sw" data-paint="#4a9eff" style="background:#4a9eff"></button>
+            <button class="sw" data-paint="#ffffff" style="background:#ffffff"></button>
+          </span>
+        </div>
+        <div class="row">
+          <label>太さ</label>
+          <input type="range" id="paint-size" min="1" max="60" step="1" value="6">
+          <output id="paint-size-out">6</output>
+        </div>
+        <div class="row">
+          <button id="paint-undo" class="btn grow" title="直前のストロークを取り消す (Ctrl+Z)">元に戻す</button>
+        </div>
+        <button id="paint-cam-key" class="btn wide" title="今の視点をこのフレームのカメラキーとして打つ">フリーカメラにキーを打つ</button>
+        <hr>
+        <div class="row">
+          <button id="paint-layer-add" class="btn grow">レイヤーを追加</button>
+          <button id="paint-layer-del" class="btn" title="選択中のレイヤーを削除">×</button>
+        </div>
+        <ul id="paint-layers" class="layer-list"></ul>
+        <div class="row">
+          <button id="paint-key-show" class="btn grow" title="現在フレームに表示キーを打つ">＋表示</button>
+          <button id="paint-key-hide" class="btn grow" title="現在フレームに非表示キーを打つ">＋非表示</button>
+        </div>
+        <div class="row">
+          <button id="paint-key-del" class="btn grow">このフレームのキーを削除</button>
+        </div>
+        <div id="paint-status" class="hint">レイヤーなし</div>
+      </div>
+    </div>
+
+    <div class="float-panel" id="panel-warp" style="left:662px; top:300px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">タイムワープ<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <label class="chk"><input type="checkbox" id="warp-enable"> モーションの速さを変える</label>
+        <canvas id="warp-canvas" class="warp-canvas" width="388" height="260"
+                title="点をドラッグで速さを変更 / ダブルクリックで点を追加"></canvas>
+        <div class="row">
+          <button id="warp-reset" class="btn grow" title="等倍の直線に戻す">直線に戻す</button>
+          <button id="warp-del" class="btn" title="選んだ点を削除">×</button>
+        </div>
+        <div id="warp-status" class="hint">オフ</div>
+      </div>
+    </div>
+
+    <div class="float-panel curve-panel" id="panel-curves" style="left:226px; top:300px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">カーブエディタ<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div class="row">
+          <label>対象</label>
+          <select id="curve-target" class="grow" title="カーブを見る対象。骨は、ボーン一覧で選んだものが出ます"></select>
+          <button id="curve-fit" class="btn" title="見えているカーブ全体を収める（カーブの上で A または F）">全体</button>
+          <button id="curve-max" class="btn" title="パネルをビューいっぱいに広げる / 元の大きさに戻す">最大化</button>
+          <button id="curve-popout" class="btn" title="カーブエディタを別のウインドウに出す（別のモニターに置けます）">別ウインドウ</button>
+        </div>
+        <div class="curve-main" id="curve-main">
+          <div class="curve-channels">
+            <div id="curve-channels"></div>
+            <div class="btn-grid">
+              <button id="curve-show-all" class="btn" title="すべてのチャンネルを表示">全て</button>
+              <button id="curve-show-pos" class="btn" title="移動だけ表示">移動</button>
+              <button id="curve-show-rot" class="btn" title="回転だけ表示">回転</button>
+            </div>
+          </div>
+          <canvas id="curve-canvas" class="curve-canvas"
+                  title="キーをクリック：選択（Shift で追加）　左ドラッグ：囲んで選択　選んだキーをドラッグ：値を上下に動かす　Delete：キーを削除　Ctrl+Z：元に戻す　ホイール：拡大縮小（Shift 横だけ / Ctrl 縦だけ）　中ボタンドラッグ・Alt+左ドラッグ：移動　Alt+右ドラッグ：拡大縮小　上の目盛りをドラッグ：フレーム移動　A：全体を収める　F：選択を収める"></canvas>
+        </div>
+        <div class="row curve-tools">
+          <label title="どちらのカーブを見て直すか。元のカーブ＝FBX に入っているキー。レイヤ＝元の動きに足す差分（キーは自分で打つ）">編集先
+            <select id="curve-mode">
+              <option value="base" selected>元のカーブ</option>
+              <option value="layer">レイヤ（差分）</option>
+            </select></label>
+          <label class="chk" title="レイヤの差分を動きに足す / 足さない（見比べ用）"><input type="checkbox" id="layer-enable" checked> レイヤを使う</label>
+          <label class="grow" title="レイヤの差分をどれだけ足すか（0 = 足さない、1 = そのまま）">ウェイト
+            <input type="range" id="layer-weight" min="0" max="1" step="0.01" value="1"><output id="layer-weight-out">1.00</output></label>
+        </div>
+        <div class="row curve-tools" id="layer-tools" hidden>
+          <button id="layer-key" class="btn" title="今のフレームに、見えているチャンネルのキーを打つ（カーブの上で S。ダブルクリックでその位置に打つ）">キーを打つ</button>
+          <span class="curve-tan-label">接線</span>
+          <button class="btn" data-tan="0" title="前後のキーからなめらかに。山・谷のキーは水平">自動</button>
+          <button class="btn" data-tan="1" title="前後のキーを結ぶ傾き">スプライン</button>
+          <button class="btn" data-tan="2" title="隣のキーへまっすぐ">リニア</button>
+          <button class="btn" data-tan="3" title="水平">フラット</button>
+          <button class="btn" data-tan="4" title="次のキーまで値を保つ">ステップ</button>
+        </div>
+        <div class="row curve-tools">
+          <label class="grow" title="キーを動かすとき、前後のキーも一緒になだらかに動かす幅（フレーム）。0 なら選んだキーだけ動く">なじませ幅
+            <input type="number" id="curve-falloff" min="0" max="999" step="1" value="0"> f</label>
+          <button id="curve-delete" class="btn" title="選んだキーを消す（カーブの上で Delete）" disabled>キーを削除</button>
+          <button id="curve-undo" class="btn" title="動きの編集を 1 つ元に戻す (Ctrl+Z)。ビュー上で動かした分も、新しい順に戻ります" disabled>元に戻す</button>
+          <button id="curve-reset" class="btn" title="この対象のカーブを、読み込んだときの状態に戻す" disabled>最初の状態に戻す</button>
+        </div>
+        <div class="row curve-tools">
+          <button id="curve-save" class="btn" title="直したキーとレイヤを JSON ファイルに保存する（FBX は書き換えません）">編集を保存</button>
+          <button id="curve-load" class="btn" title="保存した JSON を読み込んで、今のモデルに当て直す（FBX と一緒にドロップしても読めます）">編集を読み込み</button>
+          <input id="curve-file" type="file" accept=".json,application/json" hidden>
+          <a href="maya/motioncheck3d_import.py" download="motioncheck3d_import.py" class="curve-link" title="保存した JSON を Maya に読み込んで、アニメーションレイヤとして入れるスクリプト">Maya へ戻すスクリプト</a>
+          <span id="curve-file-status" class="hint grow"></span>
+        </div>
+        <div id="curve-status" class="hint">ボーンかカメラを選ぶとカーブが出ます</div>
+      </div>
+      <div id="curve-grip" class="curve-grip" title="ドラッグでパネルの大きさを変える"></div>
+    </div>
+
+    <div class="float-panel ik-panel" id="panel-ik" style="left:226px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">IK（腕・足）<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <div id="ik-limbs" class="ik-limbs"></div>
+        <div class="row">
+          <button id="ik-bake" class="btn primary" title="今の骨の動きから、手首・足首のコントローラと、ひじ・ひざの向きのコントローラを作ります。作った直後は元と同じ動きです">IK を設定してベイク</button>
+          <button id="ik-remove" class="btn" title="IK のコントローラを消して、元の骨の動きに戻す" disabled>IK を解除</button>
+        </div>
+        <label class="chk" title="オフにすると、IK を使わない元の骨の動きになります（見比べ用）"><input type="checkbox" id="ik-enable" checked> IK を使う</label>
+        <div id="ik-status" class="hint">モデルとモーションを読み込むと使えます</div>
+      </div>
+    </div>
+
+    <div class="float-panel guide-panel" id="panel-guides" style="left:226px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">構図ガイド<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <label class="chk" title="構図ガイドを表示／非表示 (G)"><input type="checkbox" id="guide-enabled"> 構図ガイドを表示 (G)</label>
+        <label class="chk" title="外すと、FBX のカメラで見ているときだけ表示します"><input type="checkbox" id="guide-free"> フリーカメラでも表示</label>
+        <div class="panel-sec">ガイド <a class="guide-help small-link" href="../guide-help.html" target="cjGuideHelp">すべての説明を開く</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="thirds" aria-label="三分割"><a class="guide-help" href="../guide-help.html#thirds" target="cjGuideHelp" title="三分割の説明を別ウインドウで開く">三分割</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="phi" aria-label="ファイグリッド（黄金比 1:0.618:1）"><a class="guide-help" href="../guide-help.html#phi" target="cjGuideHelp" title="ファイグリッド（黄金比 1:0.618:1）の説明を別ウインドウで開く">ファイグリッド（黄金比 1:0.618:1）</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="diagonals" aria-label="対角線"><a class="guide-help" href="../guide-help.html#diagonals" target="cjGuideHelp" title="対角線の説明を別ウインドウで開く">対角線</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="center" aria-label="中心十字"><a class="guide-help" href="../guide-help.html#center" target="cjGuideHelp" title="中心十字の説明を別ウインドウで開く">中心十字</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="triangles" aria-label="黄金三角形"><a class="guide-help" href="../guide-help.html#triangles" target="cjGuideHelp" title="黄金三角形の説明を別ウインドウで開く">黄金三角形</a></div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="dynamic" aria-label="ダイナミックシンメトリー"><a class="guide-help" href="../guide-help.html#dynamic" target="cjGuideHelp" title="ダイナミックシンメトリーの説明を別ウインドウで開く">ダイナミックシンメトリー</a></div>
+        <label class="chk guide-indent"><input type="checkbox" data-guide="dsGrid"> アイを通る縦線・横線も表示</label>
+        <div class="chk guide-row"><input type="checkbox" data-guide="spiral" aria-label="黄金螺旋"><a class="guide-help" href="../guide-help.html#spiral" target="cjGuideHelp" title="黄金螺旋の説明を別ウインドウで開く">黄金螺旋</a></div>
+        <div class="row guide-indent">
+          <label>向き</label>
+          <select id="guide-spiral-orient" class="grow">
+            <option value="0">渦の中心：右下</option>
+            <option value="1">渦の中心：左下</option>
+            <option value="2">渦の中心：右上</option>
+            <option value="3">渦の中心：左上</option>
+          </select>
+        </div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="grid" aria-label="均等グリッド"><a class="guide-help" href="../guide-help.html#grid" target="cjGuideHelp" title="均等グリッドの説明を別ウインドウで開く">均等グリッド</a></div>
+        <div class="row guide-indent">
+          <label>分割</label>
+          <input type="number" id="guide-grid-cols" min="2" max="24" value="4" class="grow" style="min-width: 0"> ×
+          <input type="number" id="guide-grid-rows" min="2" max="24" value="4" class="grow" style="min-width: 0">
+        </div>
+        <div class="chk guide-row"><input type="checkbox" data-guide="safe" aria-label="セーフエリア（90% / 80%）"><a class="guide-help" href="../guide-help.html#safe" target="cjGuideHelp" title="セーフエリア（90% / 80%）の説明を別ウインドウで開く">セーフエリア（90% / 80%）</a></div>
+        <div class="panel-sec"><a class="guide-help" href="../guide-help.html#mask" target="cjGuideHelp" title="アスペクト比マスクの説明を別ウインドウで開く">アスペクト比マスク</a></div>
+        <select id="guide-mask" style="width: 100%">
+          <option value="0">なし</option>
+          <option value="2.39">2.39:1 シネスコ</option>
+          <option value="1.85">1.85:1 ビスタ</option>
+          <option value="1.7778">16:9</option>
+          <option value="1.3333">4:3</option>
+          <option value="1">1:1 スクエア</option>
+          <option value="0.8">4:5 縦</option>
+          <option value="0.5625">9:16 縦（ショート動画）</option>
+        </select>
+        <div class="panel-sec">表示</div>
+        <div class="row"><label>色</label><input type="color" id="guide-color" value="#ffffff"></div>
+        <div class="row"><label>不透明度</label><input type="range" id="guide-opacity" min="0.1" max="1" step="0.05" value="0.7"></div>
+        <div class="row"><label>線の太さ</label><input type="range" id="guide-width" min="0.5" max="4" step="0.5" value="1"></div>
+        <div class="hint">ガイドは画面の上だけに表示され、録画した動画には入りません。枠は、録画パネルの解像度の比率に合います。</div>
+      </div>
+    </div>
+
+    <div class="float-panel" id="panel-dynamics" style="left:662px; top:8px" hidden>
+      <button class="float-panel-head" type="button" title="つまんで移動 / クリックで開閉">揺れもの<span class="caret">▾</span></button>
+      <div class="float-panel-body">
+        <label class="chk"><input type="checkbox" id="dyn-enable"> 髪・衣服を揺らす</label>
+        <div class="row">
+          <label>硬さ</label>
+          <input type="range" id="dyn-stiffness" min="0" max="4" step="0.05" value="1" title="アニメーションの形へ戻る速さ。上げると遅れが小さくなる">
+          <output id="dyn-stiffness-out">1.00</output>
+        </div>
+        <div class="row">
+          <label>抵抗</label>
+          <input type="range" id="dyn-drag" min="0" max="1" step="0.01" value="0.4" title="揺れの減衰。1 で跳ね返りが無くなる（遅れてついてくるだけになる）">
+          <output id="dyn-drag-out">0.40</output>
+        </div>
+        <div class="row">
+          <label>重力</label>
+          <input type="range" id="dyn-gravity" min="0" max="3" step="0.05" value="0.5" title="下向きに垂れる強さ">
+          <output id="dyn-gravity-out">0.50</output>
+        </div>
+        <div class="row">
+          <label>当り</label>
+          <input type="range" id="dyn-collider" min="0" max="2" step="0.05" value="1" title="体への当たりの太さ。0 で当たり無し">
+          <output id="dyn-collider-out">1.00</output>
+        </div>
+        <div class="row">
+          <label>対象</label>
+          <input type="text" id="dyn-pattern" class="grow" spellcheck="false" title="揺らすボーンの名前（正規表現・部分一致・大文字小文字を無視）">
+        </div>
+        <div id="dyn-status" class="hint">オフ</div>
+      </div>
+    </div>
+
+    <div id="hud" class="hud"></div>
+    <div id="gizmo-hint" class="gizmo-hint" hidden></div>
+  </main>
+
+  <!-- ======================= 右サイドバー ======================= -->
+  <aside id="right" class="panel">
+    <div class="panel-scroll">
+      <section class="sec">
+        <h2>ボーン階層</h2>
+        <div class="row">
+          <input type="search" id="bone-filter" class="grow" placeholder="ボーン名で絞り込み">
+        </div>
+        <div id="bone-tree" class="tree"></div>
+      </section>
+
+      <section class="sec">
+        <h2>選択ボーン</h2>
+        <div id="bone-info" class="report">未選択</div>
+        <div class="row">
+          <label class="chk" title="選んだボーンの位置に、オレンジ色の球を出す"><input type="checkbox" id="show-bone-marker" checked> マーカー表示</label>
+        </div>
+        <div class="row">
+          <label title="マーカー（オレンジ色の球）の大きさ。1 が標準">大きさ</label>
+          <input type="range" id="bone-marker-size" min="0.1" max="3" step="0.05" value="1">
+          <span id="bone-marker-size-val" class="hint" style="margin: 0; flex: 0 0 34px; text-align: right">1.00</span>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2>モーショントレイル</h2>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="show-trail" checked> 軌跡を表示</label>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="trail-ghost"> 一定間隔に点を打つ</label>
+        </div>
+        <div class="hint">選択中のボーンの軌跡を、クリップ全体にわたって 1 フレームずつ描画します。</div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- ======================= トランスポート ======================= -->
+  <footer id="transport">
+    <button id="btn-sidebar-l" class="btn icon" title="左パネルの表示切替">◧</button>
+    <button id="btn-first" class="btn icon" title="先頭 (Home)">|◀</button>
+    <button id="btn-prev" class="btn icon" title="1フレーム戻る (←)">◀</button>
+    <button id="btn-play" class="btn icon play" title="再生 / 一時停止 (Space)">▶</button>
+    <button id="btn-next" class="btn icon" title="1フレーム進む (→)">▶</button>
+    <button id="btn-last" class="btn icon" title="末尾 (End)">▶|</button>
+
+    <input type="range" id="seek" class="seek" min="0" max="100" step="1" value="0">
+
+    <span id="time-readout" class="readout">-- / --</span>
+
+    <label class="tp-label">範囲</label>
+    <input type="number" id="range-start" class="frame-num" min="0" step="1" value="0" title="開始フレーム">
+    <span class="tp-dash">–</span>
+    <input type="number" id="range-end" class="frame-num" min="0" step="1" value="0" title="終了フレーム">
+    <button id="range-in" class="btn small" title="現在フレームを開始にする">◤</button>
+    <button id="range-out" class="btn small" title="現在フレームを終了にする">◥</button>
+    <button id="range-reset" class="btn small" title="範囲をクリップ全体に戻す">全体</button>
+
+    <label class="tp-label">FPS</label>
+    <select id="fps-select">
+      <option>24</option>
+      <option selected>30</option>
+      <option>60</option>
+      <option value="custom">任意</option>
+    </select>
+    <input type="number" id="fps-custom" min="1" max="240" step="1" value="30" hidden>
+
+    <label class="tp-label">速度</label>
+    <select id="speed-select">
+      <option value="0.1">0.1x</option>
+      <option value="0.25">0.25x</option>
+      <option value="0.5">0.5x</option>
+      <option value="1" selected>1.0x</option>
+      <option value="1.5">1.5x</option>
+      <option value="2">2.0x</option>
+    </select>
+
+    <button id="btn-undo" class="btn icon" title="動きの編集を 1 つ元に戻す (Ctrl+Z)" disabled>↶</button>
+    <button id="btn-redo" class="btn icon" title="元に戻した編集をやり直す (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷</button>
+    <label class="chk"><input type="checkbox" id="loop" checked> ループ</label>
+    <button id="btn-sidebar-r" class="btn icon" title="右パネルの表示切替">◨</button>
+  </footer>
+
+</div>
+
+<!-- ビューポートの右クリックメニュー（項目は src/main.js の CONTEXT_MENU_ITEMS） -->
+<div id="context-menu" class="context-menu" hidden></div>
+
+<!-- 構図ガイドの線は MotionCheck Video と同じものを使う -->
+<script src="../guides.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
