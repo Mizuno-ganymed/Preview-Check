@@ -12,6 +12,7 @@ import { TimeWarp, drawWarp, hitKey, warpMapping } from './timewarp.js';
 import { CurveView, CurveSet, AnimLayer, KeySet, evalChannel } from './curves.js';
 import { ActorIK, LIMBS } from './ik.js';
 import { PoseGuide, makeDepthClearer, POSE_PARTS } from './poseGuide.js';
+import { BonePicker, findMainBones } from './bonePicker.js';
 import { initCompGuides } from './compGuides.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
@@ -64,6 +65,8 @@ const ui = {
   btnShot: $('btn-shot'),
   info: $('info'),
 
+  bonePicker: $('bone-picker'),
+  bonePickerName: $('bone-picker-name'),
   boneFilter: $('bone-filter'),
   boneTree: $('bone-tree'),
   boneInfo: $('bone-info'),
@@ -1081,6 +1084,26 @@ function buildBoneTree() {
     boneButtons.set(bone, btn);
   }
   filterBoneTree();
+}
+
+/* ---- ボーンピッカー（体の図から、主な骨を選ぶ） ---- */
+const bonePicker = new BonePicker(ui.bonePicker, ui.bonePickerName, (bone) => selectBone(bone));
+let bonePickerSig = null;
+
+/** 選択中のモデルに合わせて、図を作り直す（モデルや手足の骨が変わったときだけ） */
+function refreshBonePicker() {
+  const a = activeActor();
+  const usable = !!a && !a.noSkeleton && a.bones.length > 0;
+  const chains = usable ? ikFor(a).chains : {};
+  const sig = !usable ? '' : [
+    a.id, a.bones.length,
+    ...LIMBS.map((l) => { const c = chains[l.key]; return c ? `${c.upper.uuid}${c.lower.uuid}` : '-'; }),
+  ].join('|');
+  if (sig !== bonePickerSig) {
+    bonePickerSig = sig;
+    bonePicker.setBones(usable ? findMainBones(a, chains) : null);
+  }
+  if (bonePicker.selected !== state.selectedBone) bonePicker.setSelected(state.selectedBone);
 }
 
 /** ボーンを選択する。別アクターのボーンなら対象アクターも切り替える */
@@ -5165,6 +5188,7 @@ function tick(now) {
   updateBoneLock();
   if (!ui.curvePanel.hidden) refreshCurves();
   if (!ui.ikPanel.hidden) refreshIkPanel();
+  refreshBonePicker();
   updateIkGizmo();
   updatePoseGuides();
   compGuides.sync();
