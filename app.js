@@ -3530,8 +3530,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zb'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-10 15:30:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zc'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-15 10:45:00'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -3662,6 +3662,7 @@
     memTick();
     renderPlayheads();
     syncPlayBtn();
+    mc3dLinkTick();
     if (tfTool.on) {
       const tg = tfToolTarget();
       const sig = tg ? `${tg.clip.id}|${tg.t.toFixed(4)}|${tfVersion}|${overlay.width}x${overlay.height}` : '';
@@ -7911,6 +7912,7 @@
    *   ・渡し方：開いたタブから「準備できた」の知らせ（postMessage）を受けて、File をそのまま送る（コピーはしない。同じサイトの中だけ）
    *   ・いっしょに、クリップのフレームレートと、いま映っているフレーム（0 から）を渡す。MotionCheck 3D は、それに合わせて開く
    *   ・MotionCheck 3D の「現在の画像を送る」で届いた絵（mc3d-image）は、同じフレームの位置に、参考画として置く（下の mc3dPlaceImage）
+   *   ・フレームの連動（mc3d-frame・mc3d-link）：止まっているとき（コマ送り・スクラブ・停止した位置）のフレームを、たがいに合わせる（下の「フレームを連動する」）
    */
   const MC3D_DIRS_KEY = 'mc3d.dirs';
   const MC3D_DIRS_MAX = 8;
@@ -7988,9 +7990,21 @@
     if (!d || e.origin !== location.origin) return;
     if (!mc3dSend || d.key !== mc3dSend.key || e.source !== mc3dWin) return;
     if (d.type === 'mc3d-ready') {
-      // 開いたタブを読み込み直したときも、同じ知らせが来るので、もう一度渡す
-      const { key, files, from, fps, frame } = mc3dSend;
-      e.source.postMessage({ type: 'mc3d-open', key, files, from, fps, frame }, location.origin);
+      // 開いたタブを読み込み直したときも、同じ知らせが来るので、もう一度渡す（そのときは、いまのフレームに合わせる）
+      const { key, files, from, fps } = mc3dSend;
+      const now = mc3dLinkFrame();
+      const frame = now != null ? now : mc3dSend.frame;
+      mc3dLink.ready = false; mc3dLink.pending = null;
+      e.source.postMessage({ type: 'mc3d-open', key, files, from, fps, frame, link: mc3dLink.on }, location.origin);
+    } else if (d.type === 'mc3d-synced') {
+      // MotionCheck 3D が FBX を読み終えて、d.frame のフレームで待っている。ここから連動を始める（読み込みの間に動かしていたら、次の描き直しで送る）
+      mc3dLink.ready = true; mc3dLink.pending = null;
+      mc3dLink.last = isFinite(d.frame) ? Math.round(d.frame) : null;
+    } else if (d.type === 'mc3d-frame') {
+      // 届いたフレームは、次の描き直しのときに合わせる（続けて届いたら、最後の 1 つだけ）
+      if (mc3dLink.on && mc3dLink.ready && isFinite(d.frame)) mc3dLink.pending = d.frame;
+    } else if (d.type === 'mc3d-link') {
+      setMc3dLink(!!d.on, true);
     } else if (d.type === 'mc3d-image') {
       mc3dPlaceImage(d).then(
         (text) => e.source.postMessage({ type: 'mc3d-image-done', key: d.key, id: d.id, ok: true, text }, location.origin),
@@ -8086,6 +8100,7 @@
     const fps = !c.still && srcFps(c) ? srcFps(c) : null;
     const frame = c.ready && !c.still ? srcFrameAt(c, vTime(c.video)) : 0;
     mc3dSend = { key: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), files: fbxs, from: file.name, clipId: c.id, fps, frame };
+    mc3dLink.ready = false; mc3dLink.pending = null; mc3dLink.last = null; // 連動は、MotionCheck 3D が読み終えてから
     if (mc3dLaunch()) { toast(`MotionCheck 3D で FBX ${fbxs.length} 件を開きます${fps ? `（${fps}fps・${frame + 1} フレーム目）` : ''}`); return; }
     // フォルダを選んだあとは、ブラウザが新しいタブを止めることがある。ボタンを押してもらって開く
     if (await askDialog(`FBX が ${fbxs.length} 件見つかりました。\n\n${fbxs.map((f) => '・' + f.name).join('\n')}`, 'MotionCheck 3D を開く')) {
@@ -8093,8 +8108,88 @@
     }
   }
   $('#mc3dBtn').addEventListener('click', openInMotion3D);
+  /*
+   * フレームを連動する（MotionCheck 3D と）
+   *   「MotionCheck 3D で開く」で開いたクリップのフレーム（元の動画の、0 から数えた番号）と、MotionCheck 3D のフレームを、同じ番号に合わせる。
+   *   ・合わせるのは、止まっているときだけ（コマ送り・スクラブ・再生を止めた位置）。再生中は、送らないし、届いても動かさない
+   *     （再生中に 1 コマごとに合わせると、動画の位置合わせと 3D の描き直しが重なって、どちらも引っかかるため）。止めると、止めた位置を送る
+   *   ・ソース表示：そのクリップを選んでいるとき。コンポジション表示：いまの位置に、そのクリップが映っているとき（トリム・速さの変更・静止・逆再生は、区間から元のフレームを求める）
+   *   ・届いたフレームへ動かした結果は、送り返さない（フレームレートがちがうときなどに、たがいに引っぱり合わないように）
+   *   ・録画・レンダリングの間は、休む。MotionCheck 3D が FBX を読み終える（mc3d-synced が届く）までも、送らない
+   *   ・オン / オフは、どちらの画面でも切り替えられる（mc3d-link で相手にも伝える）。このブラウザに覚えておく
+   */
+  const MC3D_LINK_KEY = 'checkEditor.mc3dLink';
+  const mc3dLink = { on: (() => { try { return localStorage.getItem(MC3D_LINK_KEY) !== '0'; } catch { return true; } })(), last: null, pending: null, ready: false }; // ready：MotionCheck 3D が読み終えて、待っている
+  const mc3dAlive = () => { try { return !!(mc3dSend && mc3dWin && !mc3dWin.closed); } catch { return false; } };
+  function mc3dPost(msg) {
+    try { mc3dWin.postMessage({ ...msg, key: mc3dSend.key }, location.origin); return true; } catch { return false; }
+  }
+  function mc3dLinkClip() {
+    const c = mc3dSend ? clipById.get(mc3dSend.clipId) : null;
+    return c && !c.still && !c.gap && c.ready && allClips().includes(c) ? c : null;
+  }
+  // 連動しているクリップの、いま映っているフレーム（0 から）。そのクリップが映っていないときは null
+  function mc3dLinkFrame() {
+    const c = mc3dLinkClip();
+    if (!c) return null;
+    if (state.mode === 'source') return selectedClip() === c ? srcFrameAt(c, vTime(c.video)) : null;
+    const tr = trackById(c.track);
+    if (!tr || !tr.pieces) return null;
+    const i = trackPieceAt(tr, state.progT);
+    const p = i >= 0 ? tr.pieces[i] : null;
+    return p && p.clip === c ? srcFrameAt(c, srcTimeInPiece(p, state.progT)) : null;
+  }
+  // 届いたフレームへ動かす（そのフレームを使っていない・クリップがタイムラインに無いときは、動かさない）
+  function mc3dApplyFrame(frame) {
+    const c = mc3dLinkClip();
+    if (!c) return;
+    const b = srcBounds(c);
+    const f = clamp(Math.round(frame), 0, b.length - 2);
+    if (mc3dLinkFrame() === f) return;
+    if (state.mode === 'source') { if (selectedClip() === c) seekSource(b[f]); return; }
+    const tr = trackById(c.track);
+    if (!tr) return;
+    buildPieces();
+    const srcT = b[f] + 0.0006;
+    const p = tr.pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT < q.srcEnd - EPS);
+    if (!p) return;
+    // 完成動画のフレームの境目のうち、そのフレームが映る所（境目に丸めて 1 つ前のフレームになったら、次の境目）
+    const fps = settings.fps, end = p.outStart + p.outDur - 0.5 / fps;
+    let T = clamp(snapOut(outTimeInPiece(p, b[f])), p.outStart, Math.max(p.outStart, snapOut(end)));
+    if (!p.rev && srcFrameAt(c, srcTimeInPiece(p, T)) < f && T + 1 / fps < end + EPS) T += 1 / fps;
+    seekProgram(T);
+  }
+  // 画面の描き直しのたびに呼ぶ（loop）
+  function mc3dLinkTick() {
+    if (!mc3dSend || !mc3dLink.ready) return;
+    if (!mc3dLink.on || state.exporting || isPlayingNow()) { mc3dLink.pending = null; return; }
+    if (mc3dLink.pending != null) {
+      const f = mc3dLink.pending;
+      mc3dLink.pending = null;
+      mc3dApplyFrame(f);
+      mc3dLink.last = mc3dLinkFrame();
+      return;
+    }
+    const f = mc3dLinkFrame();
+    if (f == null || f === mc3dLink.last || !mc3dAlive()) return;
+    mc3dLink.last = f;
+    mc3dPost({ type: 'mc3d-frame', frame: f });
+  }
+  // remote：MotionCheck 3D の側で切り替えた（こちらからは送り返さない）
+  function setMc3dLink(on, remote) {
+    mc3dLink.on = !!on;
+    mc3dLink.pending = null;
+    // オンにした側のフレームに、相手が合わせる
+    mc3dLink.last = remote ? mc3dLinkFrame() : null;
+    $('#mc3dLink').checked = mc3dLink.on;
+    try { localStorage.setItem(MC3D_LINK_KEY, mc3dLink.on ? '1' : '0'); } catch { /* 覚えられない環境 */ }
+    if (!remote && mc3dAlive()) mc3dPost({ type: 'mc3d-link', on: mc3dLink.on });
+    toast('MotionCheck 3D とのフレームの連動：' + (mc3dLink.on ? 'オン' : 'オフ') + (remote ? '（MotionCheck 3D で切り替え）' : ''));
+  }
+  $('#mc3dLink').checked = mc3dLink.on;
+  $('#mc3dLink').addEventListener('change', (e) => { setMc3dLink(e.target.checked, false); e.target.blur(); });
   // claude.ai のページ（アーティファクト）には MotionCheck 3D が入っていないので、出さない
-  if (hosted) $('#mc3dBtn').hidden = true;
+  if (hosted) { $('#mc3dBtn').hidden = true; $('#mc3dLinkRow').hidden = true; }
   // ====================================================================
   // プロジェクトの保存・読み込み
   // ====================================================================
@@ -9847,7 +9942,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
