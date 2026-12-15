@@ -5162,6 +5162,8 @@ function tick(now) {
     updateTransportUI();
   }
 
+  if (videoLinkTick) videoLinkTick();   // MotionCheck Video とのフレームの連動（下の「MotionCheck Video との連携」）
+
   updateBoneLock();
   if (!ui.curvePanel.hidden) refreshCurves();
   if (!ui.ikPanel.hidden) refreshIkPanel();
@@ -5252,7 +5254,15 @@ requestAnimationFrame(tick);
  *     送ってくるので、読み込んで、同じフレームレート・同じフレームにする。
  *   ・「現在の画像を送る」：いま見えている絵（録画と同じ重ね方・録画パネルの解像度）を元のタブへ送る。
  *     元のタブが、同じフレームの位置に、参考画としてタイムラインに置く。
+ *   ・フレームの連動（下の段の「Video 連動」）：止まっているとき（コマ送り・スクラブ・再生を止めた位置）の
+ *     フレームを、元のタブのクリップのフレーム（0 から）と、同じ番号に合わせる。
+ *       こちら → 元のタブ：{ type: 'mc3d-frame', key, frame }   元のタブ → こちら：同じ形
+ *       オン / オフ：{ type: 'mc3d-link', key, on }（どちらの画面で切り替えても、相手に伝える）
+ *       読み終えた：{ type: 'mc3d-synced', key, frame }（こちら → 元のタブ。元のタブは、これが届いてからフレームを送る）
+ *     再生中・録画中は、送らないし、届いても動かさない（止めると、止めた位置を送る）。
+ *     届いたフレームへ動かした結果は、送り返さない（範囲の端で止まったときなどに、たがいに引っぱり合わないように）。
  * ------------------------------------------------------------------ */
+let videoLinkTick = null;   // tick() から毎回呼ぶ（Video から開かれたときだけ入る）
 function setFps(fps) {
   const n = Math.min(240, Math.max(1, Math.round(fps)));
   const has = [...ui.fpsSelect.options].some((o) => o.value === String(n));
@@ -5266,11 +5276,46 @@ function setFps(fps) {
   const linked = q.get('from') === 'video' && !!key && !!window.opener;
   const waiting = new Map(); // 送った絵の番号 → 返事を受け取る関数
   let got = false, sendSeq = 0;
+  // フレームの連動。last：最後に送った・合わせたフレーム、pending：届いて、まだ合わせていないフレーム
+  const link = { on: true, ready: false, last: null, pending: null };
+  const linkChk = document.getElementById('video-link');
+  const openerAlive = () => { try { return !!window.opener && !window.opener.closed; } catch { return false; } };
+  // remote：MotionCheck Video の側で切り替えた（こちらからは送り返さない）
+  function setLink(on, remote) {
+    link.on = !!on;
+    link.pending = null;
+    // オンにした側のフレームに、相手が合わせる
+    link.last = remote ? currentFrame() : null;
+    linkChk.checked = link.on;
+    if (!remote && openerAlive()) {
+      try { window.opener.postMessage({ type: 'mc3d-link', key, on: link.on }, location.origin); } catch { /* 元のタブが閉じている */ }
+    }
+  }
   if (linked) {
+    linkChk.addEventListener('change', () => { setLink(linkChk.checked, false); linkChk.blur(); });
+    videoLinkTick = () => {
+      if (!link.ready) return;
+      if (!link.on || state.playing || recording || state.duration <= 0) { link.pending = null; return; }
+      if (state.scrubbing) link.pending = null;   // 自分でシークバーを動かしている間は、自分の位置を優先する
+      if (link.pending != null) {
+        const f = Math.round(link.pending);
+        link.pending = null;
+        if (f !== currentFrame()) seekToFrame(f);
+        link.last = currentFrame();
+        return;
+      }
+      const f = currentFrame();
+      if (f === link.last || !openerAlive()) return;
+      link.last = f;
+      try { window.opener.postMessage({ type: 'mc3d-frame', key, frame: f }, location.origin); } catch { /* 元のタブが閉じている */ }
+    };
     window.addEventListener('message', async (e) => {
       const d = e.data;
       if (e.origin !== location.origin || e.source !== window.opener || !d || d.key !== key) return;
       if (d.type === 'mc3d-image-done') { waiting.get(d.id)?.(d); waiting.delete(d.id); return; }
+      // 届いたフレームは、次の描き直しのときに合わせる（続けて届いたら、最後の 1 つだけ）
+      if (d.type === 'mc3d-frame') { if (link.on && link.ready && Number.isFinite(d.frame)) link.pending = d.frame; return; }
+      if (d.type === 'mc3d-link') { setLink(!!d.on, true); return; }
       if (got || d.type !== 'mc3d-open' || !Array.isArray(d.files)) return;
       got = true;
       const files = d.files.filter((f) => f instanceof File);
@@ -5279,6 +5324,16 @@ function setFps(fps) {
       let synced = '';
       if (Number.isFinite(d.fps) && d.fps > 0) { setFps(d.fps); synced += ` / ${state.fps}fps`; }
       if (Number.isFinite(d.frame) && state.duration > 0) { seekToFrame(d.frame); synced += ` / フレーム ${currentFrame()}（Video の ${Math.round(d.frame) + 1} フレーム目）`; }
+      // フレームの連動を始める（オン / オフは、Video の側で覚えているほうに合わせる）
+      link.on = d.link !== false;
+      link.last = currentFrame();
+      link.pending = null;
+      link.ready = true;
+      linkChk.checked = link.on;
+      document.getElementById('video-link-row').hidden = false;
+      // 読み終えて、このフレームで待っていることを知らせる（元のタブは、ここからフレームを送り始める）
+      try { window.opener.postMessage({ type: 'mc3d-synced', key, frame: link.last }, location.origin); } catch { /* 元のタブが閉じている */ }
+      synced += ` / フレームの連動 ${link.on ? 'オン' : 'オフ'}（下の段の「Video 連動」）`;
       const before = ui.matchReport.innerHTML;
       setReport(ui.matchReport, `<span class="ok">MotionCheck Video から:</span> ${esc(String(d.from || ''))} と同じ名前の FBX ${files.length} 件${esc(synced)}\n${files.map((f) => esc(f.name)).join('\n')}${before ? `\n\n${before}` : ''}`);
     });
