@@ -636,6 +636,8 @@
 
     <button id="btn-undo" class="btn icon" title="動きの編集を 1 つ元に戻す (Ctrl+Z)" disabled>↶</button>
     <button id="btn-redo" class="btn icon" title="元に戻した編集をやり直す (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷</button>
+    <!-- MotionCheck Video の「MotionCheck 3D で開く」から開いたときだけ出る（main.js「MotionCheck Video との連携」） -->
+    <label class="chk" id="video-link-row" hidden title="オンにすると、MotionCheck Video のクリップと、フレームがたがいに同じ番号に合います。合わせるのは、止まっているとき（コマ送り・スクラブ・再生を止めた位置）だけで、再生中は合わせません。MotionCheck Video の「MotionCheck 3D とフレームを連動する」でも切り替えられます"><input type="checkbox" id="video-link" checked> Video 連動</label>
     <label class="chk"><input type="checkbox" id="loop" checked> ループ</label>
     <button id="btn-sidebar-r" class="btn icon" title="右パネルの表示切替">◨</button>
   </footer>
