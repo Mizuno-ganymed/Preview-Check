@@ -13,6 +13,7 @@ import { CurveView, CurveSet, AnimLayer, KeySet, evalChannel } from './curves.js
 import { ActorIK, LIMBS } from './ik.js';
 import { PoseGuide, makeDepthClearer, POSE_PARTS } from './poseGuide.js';
 import { BonePicker, findMainBones } from './bonePicker.js';
+import { openFrameEncoder } from './rangeEncoder.js';
 import { initCompGuides } from './compGuides.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { makeViewCamera, findFbxCameras, makeCameraIcon, disposeCameraIcon, syncLens, updateCameraIconFov } from './cameras.js';
@@ -182,6 +183,7 @@ const ui = {
   recLevel: $('rec-level'),
   btnRecord: $('btn-record'),
   btnSendImage: $('btn-send-image'),
+  btnSendRange: $('btn-send-range'),
   recStatus: $('rec-status'),
   planeColor: $('plane-color'),
   planeCell: $('plane-cell'),
@@ -4343,8 +4345,13 @@ function saveRecording(chunks, mime, note) {
 }
 
 /* --- クリップ全体を確実に書き出す -------------------------------- */
-async function recordWholeClip() {
-  if (state.duration <= 0) { setRecStatus('再生できるクリップがありません'); return; }
+/**
+ * 再生範囲を、コマ送りしながら録画する。
+ * wantBlob が true のときは、保存しないで { blob, mime, w, h, start, end, late, cancelled, failed } を返す
+ * （録画できなかったときは null）。
+ */
+async function recordWholeClip(wantBlob = false) {
+  if (state.duration <= 0) { setRecStatus('再生できるクリップがありません'); return null; }
 
   const { w, h } = outputSize();
   const { start, end } = playRange();
@@ -4419,14 +4426,104 @@ async function recordWholeClip() {
   }
 
   if (failed) console.error(failed);
-  if (!built) { setRecStatus(failed ? failed.message : '録画できませんでした'); return; }
-  if (failed && !built.chunks.length) { setRecStatus(`録画できませんでした: ${failed.message}`); return; }
+  if (!built) { setRecStatus(failed ? failed.message : '録画できませんでした'); return null; }
+  if (failed && !built.chunks.length) { setRecStatus(`録画できませんでした: ${failed.message}`); return null; }
+  if (wantBlob) {
+    if (!built.chunks.length) { setRecStatus('録画できませんでした'); return null; }
+    return { blob: new Blob(built.chunks, { type: built.mime }), mime: built.mime, w, h, start, end, late, cancelled, failed };
+  }
 
   let note = failed ? `エラーで中断して保存（${failed.message}）`
     : cancelled ? '中断して保存' : '保存しました';
   note += ` ${w}x${h}`;
   if (late) note += ` / 描画が間に合わないコマが ${late} 枚（動画の速さがずれている可能性があります）`;
   saveRecording(built.chunks, built.mime, note);
+  return null;
+}
+
+/* --- 再生範囲を、1 コマずつレンダリングする（MotionCheck Video へ送る用） --- */
+/**
+ * 再生範囲（イン点〜アウト点）を、録画パネルの解像度で、1 コマずつ描いて MP4 にする。
+ * 実時間で取り込む録画とちがって、枚数（end - start + 1）と速さ（fps）が必ず合う。
+ * WebCodecs が使えないブラウザでは、録画（recordWholeClip）で代わりに作る（exact: false）。
+ * 終わったら、再生位置を元に戻す。
+ * @returns {Promise<null | { blob, mime, w, h, start, end, frames, exact, late, codec }>}
+ *          作れなかった・中止したときは null（理由は録画パネルの下に出す）
+ */
+async function renderRange() {
+  if (state.duration <= 0) { setRecStatus('再生できるクリップがありません'); return null; }
+  const { w, h } = outputSize();
+  const { start, end } = playRange();
+  const total = end - start + 1;
+  const back = state.time;
+  const restore = () => {
+    state.time = back;
+    applyTime();
+    updateTransportUI();
+  };
+
+  setPlaying(false);
+  hideContextMenu();
+  setRecStatus('レンダリングの準備中…');
+  const bitrate = Math.min(Math.round(w * h * state.fps * 0.12), 60000000);
+  let enc = null;
+  try {
+    enc = await openFrameEncoder(w, h, state.fps, bitrate);
+  } catch (err) {
+    console.error(err);
+  }
+  if (recording) { if (enc) enc.close(); setRecStatus('録画中は送れません'); return null; }
+
+  if (!enc) {
+    // WebCodecs が使えない：録画で作る（実時間なので、描画が遅いと速さがずれることがある）
+    const r = await recordWholeClip(true);
+    restore();
+    if (!r) return null;
+    if (r.cancelled || r.failed) { setRecStatus(r.failed ? `レンダリングできませんでした: ${r.failed.message}` : '中止しました'); return null; }
+    return { ...r, frames: total, exact: false, codec: '' };
+  }
+
+  recording = { mode: 'clip', cancel: false };
+  beginRecordUI('停止');
+  let blob = null;
+  let failed = null;
+  let cancelled = false;
+  try {
+    viewer.beginCapture(w, h);
+    annotations.syncSize();
+    viewer.render();                    // 出力の大きさに切り替えた直後の 1 枚は、捨てる
+    annotations.drawComposite(start);
+    for (let f = start; f <= end; f++) {
+      if (recording.cancel) break;
+      state.time = Math.min(f / state.fps, playDuration());
+      applyTime();
+      updateBoneLock();
+      updateTransportUI();
+      viewer.render();
+      annotations.drawComposite(f);
+      await enc.add(ui.annoCanvas, f - start);
+      setRecStatus(`レンダリング中 ${f - start + 1} / ${total}`);
+      // ときどきイベントループへ戻る（進み具合の表示と、「停止」を受け付けるため）
+      if ((f - start) % 4 === 3) await sleep(0);
+    }
+    cancelled = recording.cancel;
+    if (!cancelled) {
+      setRecStatus('レンダリングの仕上げ中…');
+      blob = await enc.finish();
+    }
+  } catch (err) {
+    failed = err;
+  } finally {
+    enc.close();
+    viewer.endCapture();
+    annotations.syncSize();
+    recording = null;
+    endRecordUI();
+  }
+  restore();
+  if (failed) { console.error(failed); setRecStatus(`レンダリングできませんでした: ${failed.message}`); return null; }
+  if (cancelled || !blob) { setRecStatus('中止しました'); return null; }
+  return { blob, mime: 'video/mp4', w, h, start, end, frames: total, exact: true, late: 0, codec: enc.label };
 }
 
 /* --- 操作をそのまま録る ------------------------------------------- */
@@ -5278,6 +5375,10 @@ requestAnimationFrame(tick);
  *     送ってくるので、読み込んで、同じフレームレート・同じフレームにする。
  *   ・「現在の画像を送る」：いま見えている絵（録画と同じ重ね方・録画パネルの解像度）を元のタブへ送る。
  *     元のタブが、同じフレームの位置に、参考画としてタイムラインに置く。
+ *   ・「範囲の動画を送る」：再生範囲（イン点〜アウト点）を 1 コマずつレンダリングした動画（renderRange）を元のタブへ送る。
+ *     元のタブが、はじめのフレームと同じ位置に、クリップとしてタイムラインに置く。
+ *       こちら → 元のタブ：{ type: 'mc3d-video', key, id, file, frame（はじめのフレーム。0 から）, frames（枚数）, fps, exact }
+ *       元のタブ → こちら：{ type: 'mc3d-video-done', key, id, ok, text }
  *   ・フレームの連動（下の段の「Video 連動」）：止まっているとき（コマ送り・スクラブ・再生を止めた位置）の
  *     フレームを、元のタブのクリップのフレーム（0 から）と、同じ番号に合わせる。
  *       こちら → 元のタブ：{ type: 'mc3d-frame', key, frame }   元のタブ → こちら：同じ形
@@ -5300,6 +5401,7 @@ function setFps(fps) {
   const linked = q.get('from') === 'video' && !!key && !!window.opener;
   const waiting = new Map(); // 送った絵の番号 → 返事を受け取る関数
   let got = false, sendSeq = 0;
+  let fromName = '';          // MotionCheck Video で開いたクリップの名前（送る動画の名前に使う）
   // フレームの連動。last：最後に送った・合わせたフレーム、pending：届いて、まだ合わせていないフレーム
   const link = { on: true, ready: false, last: null, pending: null };
   const linkChk = document.getElementById('video-link');
@@ -5336,12 +5438,13 @@ function setFps(fps) {
     window.addEventListener('message', async (e) => {
       const d = e.data;
       if (e.origin !== location.origin || e.source !== window.opener || !d || d.key !== key) return;
-      if (d.type === 'mc3d-image-done') { waiting.get(d.id)?.(d); waiting.delete(d.id); return; }
+      if (d.type === 'mc3d-image-done' || d.type === 'mc3d-video-done') { waiting.get(d.id)?.(d); waiting.delete(d.id); return; }
       // 届いたフレームは、次の描き直しのときに合わせる（続けて届いたら、最後の 1 つだけ）
       if (d.type === 'mc3d-frame') { if (link.on && link.ready && Number.isFinite(d.frame)) link.pending = d.frame; return; }
       if (d.type === 'mc3d-link') { setLink(!!d.on, true); return; }
       if (got || d.type !== 'mc3d-open' || !Array.isArray(d.files)) return;
       got = true;
+      fromName = typeof d.from === 'string' ? d.from : '';
       const files = d.files.filter((f) => f instanceof File);
       await handleFiles(files);
       // クリップのフレームレートと、Video でいま映っているフレーム（0 から）に合わせる
@@ -5365,7 +5468,7 @@ function setFps(fps) {
   }
 
   ui.btnSendImage.addEventListener('click', async () => {
-    if (!linked || window.opener.closed) {
+    if (!linked || !openerAlive()) {
       setRecStatus('MotionCheck Video の「MotionCheck 3D で開く」から開いたときに使えます（元のタブを閉じたときは、もう一度そこから開いてください）');
       return;
     }
@@ -5408,6 +5511,55 @@ function setFps(fps) {
     ui.btnSendImage.disabled = false;
     setRecStatus(!r ? 'MotionCheck Video から返事がありません（元のタブを閉じた・読み込み直したときは、もう一度「MotionCheck 3D で開く」から開いてください）'
       : r.ok ? `送りました ${w}x${h}：MotionCheck Video の${r.text}` : `置けませんでした：${r.text}`);
+  });
+
+  // 再生範囲（イン点〜アウト点）をレンダリングして、動画として送る
+  ui.btnSendRange.addEventListener('click', async () => {
+    if (!linked || !openerAlive()) {
+      setRecStatus('MotionCheck Video の「MotionCheck 3D で開く」から開いたときに使えます（元のタブを閉じたときは、もう一度そこから開いてください）');
+      return;
+    }
+    if (recording) { setRecStatus('録画中は送れません'); return; }
+    ui.btnSendRange.disabled = true;
+    ui.btnSendImage.disabled = true;
+    let made = null;
+    try {
+      made = await renderRange();
+    } catch (err) {
+      console.error(err);
+      setRecStatus(`レンダリングできませんでした: ${err.message}`);
+    }
+    if (!made) { ui.btnSendRange.disabled = false; ui.btnSendImage.disabled = false; return; }
+    const id = ++sendSeq;
+    const pad = (n) => String(n).padStart(4, '0');
+    const ext = made.mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+    // 名前は、MotionCheck Video のクリップの名前（拡張子と、後ろの _preview を外したもの）から付ける
+    const stem = fromName.replace(/\.[^.\\/]+$/, '').replace(/_preview$/i, '') || baseFileName();
+    const name = `${stem}_3d_f${pad(made.start)}-${pad(made.end)}.${ext}`;
+    const size = `${(made.blob.size / 1048576).toFixed(1)} MB`;
+    setRecStatus(`MotionCheck Video に送っています…（${made.frames} フレーム / ${size}）`);
+    const reply = new Promise((res) => {
+      waiting.set(id, res);
+      setTimeout(() => { if (waiting.delete(id)) res(null); }, 60000);
+    });
+    try {
+      if (!openerAlive()) throw new Error('元のタブが閉じています');
+      window.opener.postMessage({
+        type: 'mc3d-video', key, id, file: new File([made.blob], name, { type: made.mime }),
+        frame: made.start, frames: made.frames, fps: state.fps, exact: made.exact,
+      }, location.origin);
+    } catch (err) {
+      console.error(err);
+      waiting.get(id)?.(null);
+      waiting.delete(id);
+    }
+    const r = await reply;
+    ui.btnSendRange.disabled = false;
+    ui.btnSendImage.disabled = false;
+    const what = `フレーム ${made.start}〜${made.end}（${made.frames} フレーム）${made.w}x${made.h} / ${size}`;
+    const warn = made.exact ? '' : `（このブラウザでは 1 コマずつのレンダリングができないため、録画で作りました${made.late ? `。描画が間に合わないコマが ${made.late} 枚` : ''}）`;
+    setRecStatus(!r ? 'MotionCheck Video から返事がありません（元のタブを閉じた・読み込み直したときは、もう一度「MotionCheck 3D で開く」から開いてください。MotionCheck Video が古い版のときは、読み込み直してください）'
+      : r.ok ? `送りました ${what}：MotionCheck Video の${r.text}${warn}` : `置けませんでした：${r.text}`);
   });
 }
 

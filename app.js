@@ -3530,7 +3530,7 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zc'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD = '1210zd'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
   const BUILD_DATE = '2026-12-15 10:45:00'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
@@ -7912,6 +7912,8 @@
    *   ・渡し方：開いたタブから「準備できた」の知らせ（postMessage）を受けて、File をそのまま送る（コピーはしない。同じサイトの中だけ）
    *   ・いっしょに、クリップのフレームレートと、いま映っているフレーム（0 から）を渡す。MotionCheck 3D は、それに合わせて開く
    *   ・MotionCheck 3D の「現在の画像を送る」で届いた絵（mc3d-image）は、同じフレームの位置に、参考画として置く（下の mc3dPlaceImage）
+   *   ・MotionCheck 3D の「範囲の動画を送る」で届いた動画（mc3d-video。イン点〜アウト点をレンダリングしたもの）は、
+   *     はじめのフレームと同じ位置に、クリップとして置く（下の mc3dPlaceVideo）
    *   ・フレームの連動（mc3d-frame・mc3d-link）：止まっているとき（コマ送り・スクラブ・停止した位置）のフレームを、たがいに合わせる（下の「フレームを連動する」）
    */
   const MC3D_DIRS_KEY = 'mc3d.dirs';
@@ -8010,8 +8012,117 @@
         (text) => e.source.postMessage({ type: 'mc3d-image-done', key: d.key, id: d.id, ok: true, text }, location.origin),
         (err) => { console.error(err); e.source.postMessage({ type: 'mc3d-image-done', key: d.key, id: d.id, ok: false, text: String((err && err.message) || err) }, location.origin); },
       );
+    } else if (d.type === 'mc3d-video') {
+      mc3dPlaceVideo(d).then(
+        (text) => e.source.postMessage({ type: 'mc3d-video-done', key: d.key, id: d.id, ok: true, text }, location.origin),
+        (err) => { console.error(err); e.source.postMessage({ type: 'mc3d-video-done', key: d.key, id: d.id, ok: false, text: String((err && err.message) || err) }, location.origin); },
+      );
     }
   });
+  // MotionCheck 3D のフレーム（0 から）と同じ、元のクリップのフレームが映る、タイムラインの時刻。分からなければ null
+  //   （クリップがタイムラインに無い・そのフレームを使っていないとき）
+  function mc3dFrameTime(c, frame) {
+    if (!c || !allClips().includes(c) || !isFinite(frame)) return null;
+    buildPieces();
+    const b = srcBounds(c);
+    const f = clamp(Math.round(frame), 0, b.length - 2);
+    const srcT = b[f] + 0.0006;
+    const p = trackOf(c).pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT < q.srcEnd - EPS);
+    return p ? outTimeInPiece(p, b[f]) : null;
+  }
+  // MotionCheck 3D から届いた動画（イン点〜アウト点をレンダリングしたもの）を、クリップとして置く
+  //   位置：3D のはじめのフレーム（d.frame。0 から）と同じ、元のクリップのフレームが映る所（分からないときは、いまの位置）
+  //   段：元のクリップの段とは別の、上の段（C。クリップが C にあるときは B）
+  //   そこに、参考画か、前に MotionCheck 3D から届いた動画があるとき：同じ位置から始まっていれば、置き換える。
+  //     途中なら、そこで前のものを切って置く（前に届いた動画は、速さ・静止・逆再生を変えていないときだけ。変えてあれば、そのあとに置く）
+  //   ほかのクリップの途中なら、そのクリップのあとに置く
+  //   置いた直後が空白なら、その空白を、置いた長さだけ縮める（後ろのクリップの時刻を変えないため）
+  async function mc3dPlaceVideo(d) {
+    if (!(d.file instanceof Blob)) throw new Error('動画を受け取れませんでした');
+    if (liveRec()) throw new Error('MotionCheck Video が録画中のため、置けません（録画を終えてから送ってください）');
+    stop();
+    const file = d.file instanceof File ? d.file : new File([d.file], 'motioncheck3d.mp4', { type: d.file.type || 'video/mp4' });
+    const src = clipById.get(mc3dSend.clipId);
+    const onTimeline = !!src && allClips().includes(src);
+    let T = mc3dFrameTime(src, d.frame);
+    const matched = T != null;
+    if (!matched) T = refStartTime();
+    T = snapOut(T);
+    const trackId = onTimeline && src.track === 'C' ? 'B' : 'C';
+    const tr = trackById(trackId);
+    const blank = await blankFile();
+    buildPieces();
+    commit();
+    const list = tr.clips;
+    let acc = 0, at = null, note = '';
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const len = clipOutDuration(c);
+      if (T < acc + len - EPS) {
+        // 前に届いた動画（速さ・静止・逆再生を変えていないもの）の途中なら、そこに当たる、元のフレームの区切り
+        const plain = c.mc3d && c.ready && !c.keys.length && c.startSpeed === 1 && !c.holdStart && !c.holdEnd && !c.reverse;
+        const cutAt = plain ? srcBounds(c)[nearestBound(c, c.in + (T - acc))] : null;
+        if (T <= acc + EPS) {
+          at = i;
+          // 同じ位置から始まる参考画・前に届いた動画は、同じ長さの空白に置き換える（その空白は、下で、置いた長さだけ縮む）
+          if (!c.gap && (c.still || c.mc3d)) { list.splice(i, 1, makeStillClip(blank, len, tr, true)); note = '（前に置いたものと置き換えました）'; }
+        } else if (c.still || c.gap) {
+          // 参考画・空白の途中：そこで切って、残りを空白にする
+          setStillDuration(c, T - acc);
+          list.splice(i + 1, 0, makeStillClip(blank, acc + len - T, tr, true));
+          at = i + 1;
+        } else if (cutAt != null && cutAt > c.in + EPS && cutAt < c.out - EPS) {
+          // 前に届いた動画の途中：そこでアウト点を打って、残りを空白にする
+          c.out = cutAt;
+          T = snapOut(acc + clipOutDuration(c));
+          if (acc + len - T > 1e-3) list.splice(i + 1, 0, makeStillClip(blank, acc + len - T, tr, true));
+          at = i + 1;
+          note = '（前に置いた動画は、ここまでにしました）';
+        } else {
+          at = i + 1;
+          note = `（${c.name} の途中だったため、そのあと ${fmt(acc + len)} に置きました）`;
+          T = acc + len;
+        }
+        break;
+      }
+      acc += len;
+    }
+    if (at === null) {
+      if (T - acc > 1e-3) list.push(makeStillClip(blank, T - acc, tr, true));
+      at = list.length;
+    }
+    const c = createClip(file, null);
+    c.track = trackId;
+    c.mc3d = true; // MotionCheck 3D から届いた動画（もう一度届いたときに、置き換える目印）
+    c.memo = `MotionCheck 3D（${mc3dSend.from}）のフレーム ${Math.round(d.frame) || 0} から ${Math.round(d.frames) || '?'} フレーム`;
+    list.splice(at, 0, c);
+    tr.visible = true;
+    const loaded = hookClip(c);
+    refreshAll();
+    await Promise.race([loaded, new Promise((r) => setTimeout(r, 30000))]);
+    const i = list.indexOf(c);
+    if (!c.ready) {
+      // 読み込めなかった：置いたものを外す（置き換えた分などは、「元に戻す」で戻せる）
+      if (i >= 0) list.splice(i, 1);
+      refreshAll();
+      throw new Error('届いた動画を読み込めませんでした（このブラウザで再生できない形式かもしれません）');
+    }
+    if (i >= 0) {
+      const next = list[i + 1];
+      if (next && next.gap) {
+        const rest = clipOutDuration(next) - clipOutDuration(c);
+        if (rest > 1e-3) setStillDuration(next, rest); else list.splice(i + 1, 1);
+      }
+    }
+    for (const x of tr.clips) updateClipGain(x);
+    refreshAll();
+    if (state.mode !== 'program') setMode('program');
+    seekProgram(T);
+    const n = clipOutFrames(c);
+    const text = `タイムライン ${trackId} の ${Math.round(T * settings.fps) + 1} フレーム目に、動画（${n} フレーム）を置きました${note}${matched ? '' : '（同じフレームの位置が分からなかったので、いまの位置）'}`;
+    toast(`MotionCheck 3D の動画（${n} フレーム）を、タイムライン ${trackId} の ${Math.round(T * settings.fps) + 1} フレーム目に置きました${note}`, null, 4000);
+    return text;
+  }
   // MotionCheck 3D から届いた絵を、参考画として置く
   //   位置：3D のフレーム（0 から）と同じ、元のクリップのフレームが映る所（クリップがタイムラインに無い・使っていないフレームのときは、いまの位置）
   //   段：元のクリップの段とは別の、上の段（C。クリップが C にあるときは B）
@@ -8024,18 +8135,17 @@
     const c = clipById.get(mc3dSend.clipId);
     const onTimeline = !!c && allClips().includes(c);
     buildPieces();
-    let T = null;
-    if (onTimeline && isFinite(d.frame)) {
-      const b = srcBounds(c);
-      const f = clamp(Math.round(d.frame), 0, b.length - 2);
-      const srcT = b[f] + 0.0006;
-      const p = trackOf(c).pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT < q.srcEnd - EPS);
-      if (p) T = outTimeInPiece(p, b[f]);
-    }
+    let T = mc3dFrameTime(c, d.frame);
     const matched = T != null;
     if (!matched) T = refStartTime();
     T = snapOut(T);
-    const trackId = onTimeline && c.track === 'C' ? 'B' : 'C';
+    let trackId = onTimeline && c.track === 'C' ? 'B' : 'C';
+    // その位置に、MotionCheck 3D から届いた動画があるときは、空いている別の段に置く（絵を差し込んで、動画を後ろへ押し出さないため）
+    const hasMc3dVideo = (id) => { const tr = trackById(id); const i = trackPieceAt(tr, T + 0.0006); return i >= 0 && !!tr.pieces[i].clip.mc3d; };
+    if (hasMc3dVideo(trackId)) {
+      const other = ['C', 'B'].find((id) => id !== trackId && !(onTimeline && id === c.track) && !hasMc3dVideo(id));
+      if (other) trackId = other;
+    }
     let D = refDefaultDuration(T, trackId).d;
     if (onTimeline) { const end = clipStartOut(c) + clipOutDuration(c); if (end - T > 0.5 / settings.fps) D = end - T; }
     // その段の、次のクリップ（空白ではないもの）の手前まで
@@ -8339,6 +8449,7 @@
         d.duration = c.duration;
         if (c.still) d.still = true;
         if (c.memo) d.memo = c.memo;
+        if (c.mc3d) d.mc3d = true;
       }
       return d;
     };
@@ -8635,6 +8746,8 @@
           const seq = m.kind === 'seq' ? seqFor(m, r.files) : null;
           c = createClip(seq ? seq.files[0] : r.file, seq);
           c.track = tr.id;
+          if (cd.memo) c.memo = cd.memo;
+          if (cd.mc3d) c.mc3d = true;
           waits.push(hookClip(c, cd));
         }
         tr.clips.push(c);
