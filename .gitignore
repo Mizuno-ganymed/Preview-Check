@@ -1,3 +1,6 @@
 ﻿# wrangler dev がローカルに作るキャッシュ・状態（.assetsignore にもあるが、git でも追わない）
 .wrangler/
 node_modules/
+# Python が自動で作るキャッシュ（Maya / Blender 用スクリプトを動かすとできる）
+__pycache__/
+*.pyc
