@@ -1089,7 +1089,23 @@ function buildBoneTree() {
 }
 
 /* ---- ボーンピッカー（体の図から、主な骨を選ぶ） ---- */
-const bonePicker = new BonePicker(ui.bonePicker, ui.bonePickerName, (bone) => selectBone(bone));
+const bonePicker = new BonePicker(ui.bonePicker, ui.bonePickerName, (bone) => pickMainBone(bone));
+
+/**
+ * 主な骨を選ぶ（ボーンピッカーの図と、カーブエディタの「対象」の「主な骨」から呼ぶ）。
+ * カーブエディタの「対象」も「選択中の骨」に戻すので、IK のコントローラやカメラを見ていても、選んだ骨のカーブになる。
+ */
+function pickMainBone(bone) {
+  // つかんでいた IK のコントローラ・カメラは放す（ビューで骨をクリックしたときと同じ）
+  selectIkControl(null);
+  selectCamera(null);
+  selectBone(bone);
+  if (ui.curveTarget.value !== '') ui.curveTarget.value = '';
+  curveKey = null;
+}
+
+/** ボーンピッカーに出ている主な骨（見つかったものだけ。図の部位の名前つき。腰から上・左腕・右腕の順） */
+const mainBoneParts = () => bonePicker.listed;
 let bonePickerSig = null;
 
 /** 選択中のモデルに合わせて、図を作り直す（モデルや手足の骨が変わったときだけ） */
@@ -2500,24 +2516,30 @@ function curveHovered() {
   return curveView.hover && !ui.curvePanel.hidden;
 }
 
-/** 「対象」に並べるもの。先頭は、ボーン一覧で選んだ骨 */
+/** 「対象」に並べるもの。先頭は、ボーン一覧・ボーンピッカーで選んだ骨 */
 function curveTargets() {
   const bone = state.selectedBone;
+  const parts = mainBoneParts();
+  const part = bone ? parts.find((p) => p.bone === bone) : null;
   const list = [{
     id: '',
-    label: bone ? `選択中の骨: ${bone.name}` : '選択中の骨（未選択）',
+    label: bone ? `選択中の骨: ${bone.name}${part ? `（${part.label}）` : ''}` : '選択中の骨（未選択）',
     node: bone,
     actor: bone ? activeActor() : null,
   }];
+  // ボーンピッカーと同じ、主な骨。ここで選ぶと、その骨を選択する（ピッカーの図も同じ骨になる）
+  for (const p of parts) {
+    list.push({ id: `bone-${p.bone.uuid}`, label: `${p.label}: ${p.bone.name}`, node: p.bone, actor: activeActor(), group: '主な骨（ボーンピッカー）' });
+  }
   // IK のコントローラ（手首・足首と、ひじ・ひざの向き）
   for (const a of state.actors) {
     if (!a.ik || !a.ik.ready) continue;
     const who = state.actors.length > 1 ? `${a.name} ` : '';
-    for (const c of a.ik.controls()) list.push({ id: `ik-${a.id}-${c.key}`, label: `${who}${c.label}`, node: c.node, actor: a });
+    for (const c of a.ik.controls()) list.push({ id: `ik-${a.id}-${c.key}`, label: `${who}${c.label}`, node: c.node, actor: a, group: 'IK のコントローラ' });
   }
   const seen = new Set();
   for (const c of fbxCameras) {
-    list.push({ id: c.id, label: `カメラ: ${c.name}`, node: c.node, actor: c.actor });
+    list.push({ id: c.id, label: `カメラ: ${c.name}`, node: c.node, actor: c.actor, group: 'カメラ' });
     // カメラを動かしているのが親（ロケーターなど）のこともあるので、親も選べるようにする
     // カメラだけの FBX では、いちばん上のノードがそのロケーターになっている。
     const clip = c.actor.action ? c.actor.action.getClip() : null;
@@ -2527,7 +2549,7 @@ function curveTargets() {
         && (!isRoot || (clip && clip.tracks.some((t) => t.name.startsWith(`${p.name}.`))));
       if (usable) {
         seen.add(p.uuid);
-        list.push({ id: `node-${p.uuid}`, label: `カメラの親: ${p.name}`, node: p, actor: c.actor });
+        list.push({ id: `node-${p.uuid}`, label: `カメラの親: ${p.name}`, node: p, actor: c.actor, group: 'カメラ' });
       }
       if (isRoot) break;
     }
@@ -2574,11 +2596,18 @@ function refreshCurves() {
     curveTargetSig = sig;
     const prev = ui.curveTarget.value;
     ui.curveTarget.innerHTML = '';
+    let box = null;             // いま足している見出し（optgroup）
     for (const t of targets) {
+      if (!t.group) box = null;
+      else if (!box || box.label !== t.group) {
+        box = document.createElement('optgroup');
+        box.label = t.group;
+        ui.curveTarget.appendChild(box);
+      }
       const opt = document.createElement('option');
       opt.value = t.id;
       opt.textContent = t.label;
-      ui.curveTarget.appendChild(opt);
+      (box || ui.curveTarget).appendChild(opt);
     }
     ui.curveTarget.value = targets.some((t) => t.id === prev) ? prev : '';
   }
@@ -2955,7 +2984,17 @@ ui.curvePopout.addEventListener('click', () => (curvePopup ? dockCurvePanel() : 
 // このページを閉じる・読み込み直すときは、別ウインドウも閉じる（中身の無い窓が残らないように）
 window.addEventListener('pagehide', () => { if (curvePopup) curvePopup.close(); });
 
-ui.curveTarget.addEventListener('change', () => { curveKey = null; });
+ui.curveTarget.addEventListener('change', () => {
+  // 「主な骨」を選んだら、その骨を選択する（ボーンピッカー・ボーン階層・マーカーも同じ骨になる）。
+  // 対象は「選択中の骨」に戻る
+  const v = ui.curveTarget.value;
+  if (v.startsWith('bone-')) {
+    const p = mainBoneParts().find((q) => `bone-${q.bone.uuid}` === v);
+    if (p) pickMainBone(p.bone);
+    else ui.curveTarget.value = '';
+  }
+  curveKey = null;
+});
 ui.curveFit.addEventListener('click', () => curveView.fit());
 ui.curveMode.addEventListener('change', () => { curveKey = null; });
 ui.layerKey.addEventListener('click', () => curveView.insertKeys(sourceTime(state.time) * state.fps));
@@ -5285,9 +5324,9 @@ function tick(now) {
   if (videoLinkTick) videoLinkTick();   // MotionCheck Video とのフレームの連動（下の「MotionCheck Video との連携」）
 
   updateBoneLock();
+  refreshBonePicker();          // カーブエディタの「対象」に主な骨を並べるので、先に
   if (!ui.curvePanel.hidden) refreshCurves();
   if (!ui.ikPanel.hidden) refreshIkPanel();
-  refreshBonePicker();
   updateIkGizmo();
   updatePoseGuides();
   compGuides.sync();
@@ -5568,4 +5607,5 @@ window.__mcIkAxis = () => ikGizmo.axis;
 window.__mcCams = () => fbxCameras;
 window.__mcGizmo = () => (gizTarget ? { kind: gizTarget.kind, name: gizTarget.node.name, mode: ikGizmo.mode } : null);
 window.__mcIkPicked = () => (ikPick ? ikPick.key : null);
+window.__mcCurveNode = () => (curveView.set && curveView.set.node ? curveView.set.node.name : null);
 window.__mc = { state, viewer, THREE, annotations, warp, sourceTime, playDuration, rebuildAllDynamics, setDynamicsEnabled, paint, setPaintMode, renderPaintLayers, handleFiles, refreshAll, pickScenePoint, nearestBoneToPoint, setBoneLock, updateBoneLock, collectCameras, renderCameraSelect, applyClipToActor };

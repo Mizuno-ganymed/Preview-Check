@@ -8,6 +8,9 @@
  * このファイルは three.js を使わない（骨の parent / children / name / isBone だけを見る）。
  */
 
+// 一覧に並べる順（部位の名前の頭の文字で見る）
+const LIST_ORDER = ['腰', '背骨', '首', '頭', '肩（左', '上腕（左', '下腕（左', '肩（右', '上腕（右', '下腕（右'];
+
 const HELPER = /twist|roll|share/i;       // ねじり用の補助骨。鎖をたどるときは飛ばす
 
 const depthOf = (node) => {
@@ -203,6 +206,15 @@ export class BonePicker {
   /** 図の骨のどれかが見つかっているか */
   get any() {
     return this.parts.some((p) => p.bone);
+  }
+
+  /** 見つかった部位を、腰から上・左腕・右腕の順に並べたもの（カーブエディタの「対象」に並べる用） */
+  get listed() {
+    const rank = (p) => LIST_ORDER.findIndex((w) => p.label.startsWith(w));
+    const seen = new Set();
+    return this.parts
+      .filter((p) => p.bone && !seen.has(p.bone) && seen.add(p.bone))
+      .sort((a, b) => rank(a) - rank(b));
   }
 
   /** bones を、y0（上）〜 y1（下）の間に、下から順に積む。骨が無ければ、押せない 1 つを置く */
