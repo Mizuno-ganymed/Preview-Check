@@ -29,7 +29,7 @@ const browserGlobals = {
   alert: 'readonly',
   getComputedStyle: 'readonly',
   location: 'readonly',
-  URLSearchParams: 'readonly',
+  URLSearchParams: 'readonly', VideoEncoder: 'readonly', VideoFrame: 'readonly',
   localStorage: 'readonly',
   Node: 'readonly',
   MediaRecorder: 'readonly',

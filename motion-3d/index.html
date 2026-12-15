@@ -258,6 +258,7 @@
         </div>
         <button id="btn-record" class="btn wide">MP4 で保存</button>
         <button id="btn-send-image" class="btn wide" title="いま見えている絵（上の解像度）を、MotionCheck Video に送り、同じフレームの位置に、参考画としてタイムラインに置きます。MotionCheck Video の「MotionCheck 3D で開く」から開いたときに使えます">現在の画像を送る</button>
+        <button id="btn-send-range" class="btn wide" title="下の段の「範囲」（イン点〜アウト点）を、上の解像度で 1 コマずつレンダリングして、MotionCheck Video に動画として送ります。はじめのフレームと同じ位置に、クリップとしてタイムラインに置かれます。MotionCheck Video の「MotionCheck 3D で開く」から開いたときに使えます">範囲の動画を送る</button>
         <div id="rec-status" class="hint" hidden></div>
       </div>
     </div>
@@ -404,7 +405,7 @@
       <div class="float-panel-body">
         <div class="row">
           <label>対象</label>
-          <select id="curve-target" class="grow" title="カーブを見る対象。骨は、ボーン一覧で選んだものが出ます"></select>
+          <select id="curve-target" class="grow" title="カーブを見る対象。骨は、ボーン階層・ボーンピッカー・ビューで選んだものが出ます。「主な骨」から選ぶと、その骨を選びます（ボーンピッカーと同じ骨）"></select>
           <button id="curve-fit" class="btn" title="見えているカーブ全体を収める（カーブの上で A または F）">全体</button>
           <button id="curve-max" class="btn" title="パネルをビューいっぱいに広げる / 元の大きさに戻す">最大化</button>
           <button id="curve-popout" class="btn" title="カーブエディタを別のウインドウに出す（別のモニターに置けます）">別ウインドウ</button>
@@ -560,6 +561,13 @@
   <!-- ======================= 右サイドバー ======================= -->
   <aside id="right" class="panel">
     <div class="panel-scroll">
+      <section class="sec">
+        <h2>ボーンピッカー</h2>
+        <div id="bone-picker" class="bone-picker"></div>
+        <div id="bone-picker-name" class="bone-picker-name empty"></div>
+        <div class="hint">主な骨（腰・背骨・首・頭・肩・上腕・下腕）を、図から選べます。図は正面から見た向きです（画面の左が、モデルの右）。</div>
+      </section>
+
       <section class="sec">
         <h2>ボーン階層</h2>
         <div class="row">
