@@ -171,6 +171,36 @@ output { flex: 0 0 42px; text-align: right; color: var(--muted); font-variant-nu
 .tree-item.animated::after { content: " ●"; color: var(--accent); font-size: 9px; }
 .tree-item.hidden { display: none; }
 
+/* ---------------- ボーンピッカー ---------------- */
+.bone-picker {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 4px 4px;
+}
+.bone-picker-svg { display: block; width: 100%; max-width: 236px; height: auto; margin: 0 auto; user-select: none; }
+.bp-part :is(rect, ellipse, path) { fill: #313746; stroke: #7f8aa3; stroke-width: 1.5; stroke-linejoin: round; }
+.bp-left :is(rect, ellipse, path) { stroke: #35c46a; }      /* 左右の色は、姿勢ラインと同じ */
+.bp-right :is(rect, ellipse, path) { stroke: #f2b61f; }
+.bp-part:not(.bp-off) { cursor: pointer; }
+.bp-part:not(.bp-off):hover :is(rect, ellipse, path) { fill: #46506a; }
+.bp-part:focus { outline: none; }
+.bp-part:focus-visible :is(rect, ellipse, path) { stroke: #fff; stroke-width: 2.5; }
+.bp-part.bp-sel :is(rect, ellipse, path) { fill: var(--accent); stroke: #fff; }
+.bp-part.bp-off { opacity: .32; }
+.bp-part.bp-off :is(rect, ellipse, path) { stroke-dasharray: 3 3; }
+.bp-label { fill: var(--text); font-size: 10px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.bp-sel .bp-label { fill: #fff; font-weight: 600; }
+.bp-side { fill: var(--muted); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.bone-picker-name {
+  margin-top: 4px;
+  min-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bone-picker-name.empty { color: var(--muted); }
+
 /* ---------------- ビューポート ---------------- */
 #center {
   grid-area: center;
