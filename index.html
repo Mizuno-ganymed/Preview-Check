@@ -72,14 +72,14 @@
 </div>
 
 <main class="layout">
-  <!-- 左: 素材（ソース）の一覧。読み込んだ動画・PNG 連番の置き場。コンポジションのタイムラインへドラッグして並べる -->
+  <!-- 左: 素材（ソース）の一覧。読み込んだ動画・PNG 連番・静止画の置き場。コンポジションのタイムラインへドラッグして並べる -->
   <aside class="panel clips-panel">
     <div class="panel-title">
       <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
       <span class="add-btns">
-        <label class="btn small add" title="動画ファイル、または PNG 連番（複数選択）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
+        <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
           ＋ 動画を追加
-          <input type="file" id="fileInput" accept="video/*,image/png,.png" multiple hidden>
+          <input type="file" id="fileInput" accept="video/*,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp" multiple hidden>
         </label>
         <label class="btn small add" title="PNG 連番の入ったフォルダを選んで追加（アルファチャンネル付きも可）">
           ＋ 連番フォルダ
@@ -106,7 +106,7 @@
     <!-- ソース／コンポジションの段：スマホ用の画面と、再生画面を広げたときだけ出す。パソコン用の画面では、切り替えはタイムラインの見出し、ボタンは上のバーにある -->
     <div class="mode-bar">
       <!-- スマホ・タブレット用：動画の読み込みは左端、ソース／コンポジションは右端 -->
-      <label class="btn add mobile-add" for="fileInput" title="動画ファイル、または PNG 連番（複数選択）を追加">＋ 動画を追加</label>
+      <label class="btn add mobile-add" for="fileInput" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加">＋ 動画を追加</label>
       <!-- スマホ・タブレット用：録画・レンダリングのボタンは、コンポジション表示のとき、ここに出す（app.js の placeExportBtns が、上のバーから移す） -->
       <span class="mobile-export" id="mobileExport"></span>
       <div class="seg-toggle" role="tablist">
@@ -891,6 +891,7 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
   </div>
   <form method="dialog" class="dlg-actions">
     <button class="btn primary" value="ok">読み込む</button>
+    <button class="btn" value="still" id="seqAsStill" title="連番にまとめずに、1 枚ずつ、静止画として読み込みます（番号の付いた、別々の絵のとき）">連番にしない（1 枚ずつ静止画）</button>
     <button class="btn" value="cancel">キャンセル</button>
   </form>
 </dialog>
