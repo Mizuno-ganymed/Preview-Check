@@ -715,7 +715,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 /* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
 .live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording .aclip, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
-.live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn,
+.live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn, .live-recording #gapBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
 body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; }
 body.mobile .tl-zoom { display: none; } /* スマホ用の画面では、タイムラインの拡大は出さない（指で横にスクロールできないため） */
@@ -1125,6 +1125,7 @@ body.mobile .timelines { padding: 10px 12px 12px; border-top: 0; border-bottom: 
 body.mobile .tl-mode button, body.mobile #rulerUnit button { min-height: 32px; padding: 4px .62em; font-size: clamp(11px, 3.6vw, 14px); white-space: nowrap; }
 body.mobile .btn.small.tl-prefs { height: 34px; min-width: 34px; padding: 0 6px; font-size: 18px; }
 body.mobile .btn.small.tl-split { height: 34px; min-width: 34px; padding: 0 6px; font-size: 17px; }
+body.mobile #gapBtn { font-size: 13px; }
 body.mobile .tl-split-lbl { display: none; }
 body.mobile .tl-head { gap: 6px; }
 body.mobile .tl-head-var { gap: 4px 6px; }
