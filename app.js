@@ -6226,7 +6226,7 @@
       lane._track = tr;
       progTrack.append(lane);
       if (!tr.pieces.length) {
-        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : document.body.classList.contains('mobile') ? `トラック ${id}：空` : `トラック ${id}：空（左の素材を、ここへドラッグ）`));
+        lane.append(el('div', { class: 'lane-empty' }, tr.clips.length ? '読み込み中…' : document.body.classList.contains('mobile') ? (autoPlaceOn() ? `トラック ${id}：空（左の「${id}」を押してから、上の「＋ 動画を追加」）` : `トラック ${id}：空（左の「${id}」を押してから、ソースの「＋ ${id} に置く」）`) : `トラック ${id}：空（左の素材を、ここへドラッグ）`));
         continue;
       }
       renderLaneClips(tr, lane, curTf);
