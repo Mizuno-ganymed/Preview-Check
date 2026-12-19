@@ -3939,8 +3939,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zg'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-19 19:37:35'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zh'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-19 21:09:52'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -8744,8 +8744,36 @@
     const p = trackOf(c).pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT < q.srcEnd - EPS);
     return p ? outTimeInPiece(p, b[f]) : null;
   }
+  // 元のクリップがタイムラインに無いとき（左の「ソース」に素材があるだけ・消したあと）の、置く時刻。
+  //   タイムラインの頭を、クリップの頭（フレーム 0）とみなす（＝ クリップを、頭から 1 倍の速さで並べたときと同じ位置）。
+  //   クリップのフレームの区切りが分かればそれを使い、分からなければ、3D の fps（無ければ、編集の fps）で数える
+  function mc3dHeadTime(c, frame, fps) {
+    if (!isFinite(frame)) return null;
+    const f = Math.max(0, Math.round(frame));
+    if (c && c.ready && !c.still) {
+      const b = srcBounds(c);
+      if (f <= b.length - 2) return b[f];
+    }
+    return f / (+fps > 0 ? +fps : settings.fps);
+  }
+  // 3D のフレームを置く時刻を決める。{ T, how }
+  //   how：'match' = 元のクリップの同じフレームの位置 / 'head' = タイムラインの頭から数えた位置（クリップがタイムラインに無い）
+  //        'now' = いまの位置（クリップはあるが、そのフレームを使っていない・フレームが分からない）
+  function mc3dWhere(c, d) {
+    let T = mc3dFrameTime(c, d.frame);
+    if (T != null) return { T: snapOut(T), how: 'match' };
+    if (!(c && allClips().includes(c))) {
+      T = mc3dHeadTime(c, d.frame, d.fps);
+      if (T != null) return { T: snapOut(T), how: 'head' };
+    }
+    return { T: snapOut(refStartTime()), how: 'now' };
+  }
+  const mc3dWhereNote = (how) => (how === 'match' ? '' : how === 'head'
+    ? '（元のクリップがタイムラインに無いので、タイムラインの頭から数えた位置）'
+    : '（同じフレームの位置が分からなかったので、いまの位置）');
   // MotionCheck 3D から届いた動画（イン点〜アウト点をレンダリングしたもの）を、クリップとして置く
-  //   位置：3D のはじめのフレーム（d.frame。0 から）と同じ、元のクリップのフレームが映る所（分からないときは、いまの位置）
+  //   位置：3D のはじめのフレーム（d.frame。0 から）と同じ、元のクリップのフレームが映る所
+  //     （クリップがタイムラインに無いときは、タイムラインの頭から数えた位置。そのフレームを使っていないときは、いまの位置）
   //   段：元のクリップの段とは別の、上の段（C。クリップが C にあるときは B）
   //   そこに、参考画か、前に MotionCheck 3D から届いた動画があるとき：同じ位置から始まっていれば、置き換える。
   //     途中なら、そこで前のものを切って置く（前に届いた動画は、速さ・静止・逆再生を変えていないときだけ。変えてあれば、そのあとに置く）
@@ -8758,10 +8786,8 @@
     const file = d.file instanceof File ? d.file : new File([d.file], 'motioncheck3d.mp4', { type: d.file.type || 'video/mp4' });
     const src = clipById.get(mc3dSend.clipId);
     const onTimeline = !!src && allClips().includes(src);
-    let T = mc3dFrameTime(src, d.frame);
-    const matched = T != null;
-    if (!matched) T = refStartTime();
-    T = snapOut(T);
+    const where = mc3dWhere(src, d);
+    let T = where.T;
     const trackId = onTimeline && src.track === 'C' ? 'B' : 'C';
     const tr = trackById(trackId);
     const blank = await blankFile();
@@ -8833,12 +8859,13 @@
     if (state.mode !== 'program') setMode('program');
     seekProgram(T);
     const n = clipOutFrames(c);
-    const text = `タイムライン ${trackId} の ${Math.round(T * settings.fps) + 1} フレーム目に、動画（${n} フレーム）を置きました${note}${matched ? '' : '（同じフレームの位置が分からなかったので、いまの位置）'}`;
+    const text = `タイムライン ${trackId} の ${Math.round(T * settings.fps) + 1} フレーム目に、動画（${n} フレーム）を置きました${note}${mc3dWhereNote(where.how)}`;
     toast(`MotionCheck 3D の動画（${n} フレーム）を、タイムライン ${trackId} の ${Math.round(T * settings.fps) + 1} フレーム目に置きました${note}`, null, 4000);
     return text;
   }
   // MotionCheck 3D から届いた絵を、参考画として置く
-  //   位置：3D のフレーム（0 から）と同じ、元のクリップのフレームが映る所（クリップがタイムラインに無い・使っていないフレームのときは、いまの位置）
+  //   位置：3D のフレーム（0 から）と同じ、元のクリップのフレームが映る所
+  //     （クリップがタイムラインに無いときは、タイムラインの頭から数えた位置。そのフレームを使っていないときは、いまの位置）
   //   段：元のクリップの段とは別の、上の段（C。クリップが C にあるときは B）
   //   長さ：元のクリップの終わりまで（その段の次のクリップにぶつかるときは、その手前まで）。前に送った絵の途中なら、そこで切り替える
   async function mc3dPlaceImage(d) {
@@ -8849,10 +8876,8 @@
     const c = clipById.get(mc3dSend.clipId);
     const onTimeline = !!c && allClips().includes(c);
     buildPieces();
-    let T = mc3dFrameTime(c, d.frame);
-    const matched = T != null;
-    if (!matched) T = refStartTime();
-    T = snapOut(T);
+    const where = mc3dWhere(c, d);
+    const T = where.T;
     let trackId = onTimeline && c.track === 'C' ? 'B' : 'C';
     // その位置に、MotionCheck 3D から届いた動画があるときは、空いている別の段に置く（絵を差し込んで、動画を後ろへ押し出さないため）
     const hasMc3dVideo = (id) => { const tr = trackById(id); const i = trackPieceAt(tr, T + 0.0006); return i >= 0 && !!tr.pieces[i].clip.mc3d; };
@@ -8869,7 +8894,7 @@
       acc += clipOutDuration(x);
     }
     const r = await placeReference(file, trackId, T, D, false, `MotionCheck 3D（${mc3dSend.from}）`, { overStill: true, quiet: true });
-    const text = `タイムライン ${trackId} の ${Math.round(r.T * settings.fps) + 1} フレーム目に、参考画として置きました${r.note}${matched ? '' : '（同じフレームの位置が分からなかったので、いまの位置）'}`;
+    const text = `タイムライン ${trackId} の ${Math.round(r.T * settings.fps) + 1} フレーム目に、参考画として置きました${r.note}${mc3dWhereNote(where.how)}`;
     toast('MotionCheck 3D の絵を、' + text, null, 4000);
     return text;
   }
