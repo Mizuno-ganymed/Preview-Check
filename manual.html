@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210ze の画面で説明しています</span>
+    <span class="ver">版 1210zf の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -242,7 +242,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </figure>
   <dl class="legend">
     <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">開く</span>・<span class="ui">保存</span>（<a href="#project">プロジェクト</a>）、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。その右に、仕切り線をはさんで <span class="n">3</span> のボタンが続きます。書き出しの進み具合と結果は、このバーのすぐ下（画面の左上）に出ます。ウインドウの幅がせまいとき（およそ 1620 より下）は、1 段に収まるように、ボタンの名前が短くなります（<span class="ui">＋ 新規</span>、<span class="ui">？</span>、<span class="ui">倍率表示</span>、<span class="ui">サムネイル</span>）。</dd>
-    <dt><span class="n">2</span></dt><dd><b>クリップ一覧</b>動画の追加、タイムライン A・B・C の切り替え、クリップの並べ替えをします。</dd>
+    <dt><span class="n">2</span></dt><dd><b>ソース</b>読み込んだ素材の置き場です。動画の追加と、素材の一覧があります。素材を、下のコンポジションタイムラインへドラッグして、タイムラインを組み立てます（→ <a href="#place">タイムラインに置く</a>）。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
     <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、<span class="ui">参考画追加</span>、再生・フレーム送り、繰り返し再生、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>／<span class="ui">保存</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
@@ -259,7 +259,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>いちばんよく使う流れです。くわしい操作は、それぞれの章で説明します。</p>
   <ol class="steps">
     <li><p><b>動画を読み込む</b><br><span class="ui">＋ 動画を追加</span> を押すか、動画ファイルを画面にドロップします（いくつでも）。→ <a href="#load">4 章</a></p></li>
-    <li><p><b>順番を決める</b><br>左のクリップ一覧で、クリップをドラッグして並べ替えます。</p></li>
+    <li><p><b>タイムラインに置く</b><br>読み込んだ動画は、左の <span class="ui">ソース</span> に入ります。使う順に、下のコンポジションタイムラインへドラッグします（ダブルクリックでも置けます）。→ <a href="#place">4 章</a></p></li>
     <li><p><b>頭とお尻を切る</b><br><span class="ui">ソース</span> 表示で再生しながら、使い始めで <kbd>i</kbd>、使い終わりで <kbd>o</kbd> を押します。→ <a href="#edit">6 章</a></p></li>
     <li><p><b>完成形を確かめる</b><br><kbd>m</kbd> で <span class="ui">コンポジション</span> 表示に切り替え、<kbd>Space</kbd> で再生、<kbd>←</kbd> <kbd>→</kbd> で 1 フレームずつ確かめます。→ <a href="#play">5 章</a></p></li>
     <li><p><b>書き出す</b><br>指示を書き込みながら説明するなら <span class="ui rec">● チェック動画の録画</span>、編集結果をそのまま動画にするなら <span class="ui">▶ 通常レンダリング</span> を押します。→ <a href="#export">10 章</a></p></li>
@@ -274,11 +274,11 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">4</span>動画を読み込む</h2>
   <h3>動画を追加する</h3>
   <ul>
-    <li>クリップ一覧の <span class="ui">＋ 動画を追加</span> を押して、動画ファイルを選びます（複数選べます）。</li>
+    <li>左の <span class="ui">ソース</span> の <span class="ui">＋ 動画を追加</span> を押して、動画ファイルを選びます（複数選べます）。</li>
     <li>または、動画ファイルを画面にドラッグ＆ドロップします。</li>
     <li>読み込めるのは、MP4・MOV・WebM・MKV など、そのブラウザで再生できる動画です。</li>
   </ul>
-  <p>追加したクリップは、いま選んでいるタイムライン（最初は A）の最後に入ります。B や C に入れたいときは、先にクリップ一覧の上の <span class="ui">A / B / C</span> のタブで選んでから追加します。</p>
+  <p>追加した動画は、左の <span class="ui">ソース</span>（素材の一覧）に入ります。<b>読み込んだだけでは、タイムラインには並びません。</b>下の「タイムラインに置く」のとおり、素材をコンポジションタイムラインへドラッグして、並べます。</p>
 
   <h3>PNG 連番を追加する</h3>
   <p>PNG の連番（透明＝アルファ付きも可）を、動画と同じ 1 本のクリップとして使えます。</p>
@@ -290,31 +290,41 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>使えるのは PNG だけです。TGA・TIFF などは、PNG に書き出してから読み込んでください。</li>
   </ul>
 
-  <h3>クリップ一覧の使いかた</h3>
+  <h3>ソース（素材の一覧）の使いかた</h3>
   <div class="split">
     <figure>
-      <img src="manual-img/cliplist.webp" width="257" height="269" alt="クリップ一覧。1 番目のクリップにマウスを乗せて、操作ボタンが出ているところ">
-      <figcaption>クリップにマウスを乗せると、ボタンが出ます</figcaption>
+      <img src="manual-img/cliplist.webp" width="257" height="270" alt="左のパネル「ソース」。素材が 2 本並び、1 番目の素材にマウスを乗せて、＋・♪・✕ のボタンが出ているところ">
+      <figcaption>素材にマウスを乗せると、ボタンが出ます</figcaption>
     </figure>
     <div class="split-text">
-      <p>クリップを押すと、そのクリップが選ばれます。各クリップには、長さ（フレーム数と時間）、元の動画のフレームレート、音声の状態（音声on / 音声off / 音声none＝音声の入っていない動画）が出ます。</p>
-      <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、<span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui long">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
-      <p>クリップにマウスを乗せると出るボタンの意味は、次のとおりです。</p>
+      <p>素材を押すと、その素材が選ばれて、ソース表示（元の動画）に映ります。各素材には、長さ（フレーム数と時間）、元の動画のフレームレート、音声の状態（音声on / 音声off / 音声none＝音声の入っていない動画）、タイムラインで使っている数（<b>使用 2</b> など）が出ます。</p>
+      <p>素材にマウスを乗せると出るボタンの意味は、次のとおりです。</p>
       <div class="tbl"><table>
-        <tr><td>↑ ↓</td><td>順番を 1 つ前へ／後ろへ</td></tr>
-        <tr><td>⧉</td><td>複製</td></tr>
-        <tr><td>✕</td><td>削除</td></tr>
-        <tr><td>⇋ ⇅</td><td>左右反転／上下反転</td></tr>
-        <tr><td>逆</td><td>逆再生のオン／オフ（下の「逆再生」を参照）</td></tr>
-        <tr><td>♪</td><td>このクリップの音声 on / off</td></tr>
+        <tr><td>＋</td><td>編集中のタイムライン（A / B / C）の最後に置く</td></tr>
+        <tr><td>♪</td><td>この素材から置くクリップの、はじめの音声 on / off</td></tr>
+        <tr><td>✕</td><td>素材の一覧から外す（タイムラインに置いたクリップは、そのまま残ります）</td></tr>
       </table></div>
       <ul>
-        <li>順番は、クリップをドラッグしても変えられます。</li>
-        <li>クリップを右クリック（または長押し）すると、同じ操作のメニューが出ます。</li>
+        <li>素材を右クリック（指では長押し）すると、同じ操作のメニューが出ます。</li>
         <li>まちがえたら、<kbd>Ctrl</kbd>+<kbd>z</kbd> で元に戻せます。</li>
       </ul>
     </div>
   </div>
+
+  <h3 id="place">タイムラインに置く</h3>
+  <figure>
+    <img src="manual-img/srcdrag.webp" width="1440" height="900" alt="左のソースの 2 本目の素材を、コンポジションタイムラインの A の段の、1 本目と 2 本目の間へドラッグしているところ。入る位置に青い線が出て、その上に「タイムライン A：「c002_振り子.mp4」の前へ置く」と出ている">
+    <figcaption>素材を、コンポジションタイムラインへドラッグしているところ（青い線の位置に入ります）</figcaption>
+  </figure>
+  <ul>
+    <li><b>ドラッグで置く</b>：素材を、下のコンポジションタイムラインの、置きたい段（A / B / C）へドラッグします。動かし始めると、コンポジション表示に切り替わります。青い線の位置（クリップとクリップの間、または最後）に入ります。タイムラインの外で離すと、何も置きません。</li>
+    <li><b>ダブルクリック・＋ で置く</b>：素材をダブルクリックするか、<span class="ui">＋</span> を押すと、編集中のタイムライン（左の名前が黄色のもの）の最後に置きます。</li>
+    <li><b>同じ素材を、何度でも置けます。</b>置いたクリップと素材は別々なので、置いたあとでクリップを切ったり縮めたりしても、素材は変わりません。</li>
+    <li><b>使う範囲を決めてから置く</b>：素材を選ぶと、ソース表示に映ります。使い始めで <kbd>i</kbd>、使い終わりで <kbd>o</kbd> を押しておくと、その範囲だけが置かれます（一覧に「in-out」の印が出ます）。<span class="ui">プロパティ</span> の <span class="ui">タイムラインに置く</span> でも置けます。</li>
+    <li><b>素材を一覧から外す</b>：<span class="ui">✕</span> で外しても、タイムラインに置いたクリップは、そのまま残ります。</li>
+  </ul>
+  <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。on のクリップは、クリップ名の右に ♪ の印が出ます。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui long">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
+  <p class="note"><b>これまでのように、読み込むのと同時にタイムラインにも並べたいとき</b>：<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> の <span class="ui long">読み込んだ素材を、タイムラインにも並べる</span> をオンにします（ブラウザが覚えています）。スマホ用の画面は、指ではドラッグで置けないので、はじめからオンです。</p>
 
   <h3>新しく始める</h3>
   <p>上のバーの <span class="ui">＋ 新規プロジェクト</span> を押すと、いまのクリップと編集内容を閉じて、新しく始めます。出力サイズや構図ガイドなどの設定は、そのまま残ります。まちがえて押したときは、<kbd>Ctrl</kbd>+<kbd>z</kbd> で戻せます（ページを閉じると戻せません）。あとで続きをするときは、先に <span class="ui">保存</span> でプロジェクトを保存しておきます。</p>
@@ -380,7 +390,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>Home</kbd> <kbd>End</kbd>（先頭へ・末尾へのボタン）</td><td>先頭／末尾へ。</td></tr>
     <tr><td><kbd>l</kbd>（輪になった矢印のボタン）</td><td>繰り返し再生のオン／オフ。オンの間は、最後まで再生すると、先頭に戻って再生を続けます（コンポジション表示は全体、ソース表示は選んでいるクリップの元の動画）。オン／オフは、次に開いた時も覚えています。</td></tr>
     <tr><td><kbd>r</kbd>（稲妻のボタン）</td><td><a href="#cacheplay">キャッシュ再生</a>のオン／オフ。オンの間は、再生の前にタイムラインを一度キャッシュに取り込み、それを再生します（パソコン）。</td></tr>
-    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選びます。</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選びます（左のソースの素材を選んでいるときは、前／次の素材）。</td></tr>
   </table></div>
   <p>フレーム送りは、ソース表示では元の動画の 1 フレーム、コンポジション表示では完成動画の 1 フレームずつ動きます。速く連打しても、間のフレームを飛ばしません。</p>
 
@@ -474,7 +484,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <p><span class="ui">静止（フリーズフレーム）</span> の欄で、クリップの頭（イン点）やお尻（アウト点）の絵を、入れたフレーム数だけ止めたままにします。カットの終わりの絵を少し長く見せたいときなどに使います。</p>
 
       <h3>逆再生</h3>
-      <p>クリップ一覧でクリップにマウスを乗せると出る（コンポジションタイムラインでは、クリップを右クリックすると出る）<span class="ui">逆</span> のボタンか、<span class="ui">プロパティ</span> の <span class="ui">逆再生</span> で、そのクリップを、終わりのフレームから頭のフレームへ向かって再生します（クリップごとに切り替えます）。</p>
+      <p>コンポジションタイムラインでクリップを右クリックすると出る <span class="ui">逆</span> のボタンか、<span class="ui">プロパティ</span> の <span class="ui">逆再生</span> で、そのクリップを、終わりのフレームから頭のフレームへ向かって再生します（クリップごとに切り替えます）。</p>
       <ul>
         <li>逆再生にしたクリップには「逆」の印が付き、クリップ尺の倍率表示は「逆再生 尺1倍」のようになります。</li>
         <li>伸縮率・静止・切る（<kbd>b</kbd>）は、逆再生のクリップにもそのまま使えます。静止は、頭がアウト点の絵、お尻がイン点の絵になります。</li>
@@ -498,7 +508,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <figcaption>1 本目の終わりに「静止 12 フレーム」（斜線）、2 本目は「2倍」（青＝引き伸ばし）にしたところ</figcaption>
   </figure>
   <ul>
-    <li><b>クリップを動かす（順番・トラック）</b>：クリップを、上下の段へドラッグすると、タイムライン A / B / C の間で移せます（A から B、C から B など）。クリップのどこをつかんでもかまいません。クリップの絵の部分は、上下に動かし始めたときだけクリップが動き、左右に動かし始めたときは、これまでどおり再生位置が動きます。クリップ名の帯（「1. ファイル名」の部分）は、どの向きにドラッグしてもクリップが動きます（左右に動かして、順番だけを変えるときに使います）。黄色の線の位置に入ります（移す先の段には、黄色の枠が出ます）。スマホ・タブレットでは、クリップを長押し（0.5 秒）してから、そのまま指を動かします。</li>
+    <li><b>クリップを動かす（順番・トラック）</b>：クリップを、上下の段へドラッグすると、タイムライン A / B / C の間で移せます（A から B、C から B など）。クリップのどこをつかんでもかまいません。クリップの絵の部分は、上下に動かし始めたときだけクリップが動き、左右に動かし始めたときは、これまでどおり再生位置が動きます。クリップ名の帯（「1. ファイル名」の部分）は、どの向きにドラッグしてもクリップが動きます（左右に動かして、順番だけを変えるときに使います）。青い線の位置に入ります（移す先の段には、黄色の枠が出ます）。スマホ・タブレットでは、クリップを長押し（0.5 秒）してから、そのまま指を動かします。</li>
     <li><b>イン点・アウト点を変える</b>：クリップの左端をドラッグするとイン点、右端をドラッグするとアウト点が、1 フレームずつ動きます（動かしている間、その端の絵が動画ビューに出ます）。元の動画の端より外へは伸びません。逆再生のクリップでは、左端がアウト点、右端がイン点です。</li>
     <li><b>長さを変える（伸縮率）</b>：<kbd>Ctrl</kbd>（Mac は <kbd>⌘</kbd> でも可）を押しながら、クリップの端を左右にドラッグします（伸ばすとスロー、縮めると早送り）。</li>
     <li><b>静止の長さを変える</b>：静止（斜線）の部分の端をドラッグします。</li>
@@ -506,7 +516,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
     <li><b>拡大・縮小（寄る・引く）</b>：<span class="ui">フレーム / 秒</span> の隣にある <span class="ui">－</span> <span class="ui">＋</span> で、タイムラインを横に拡大・縮小します。まん中のボタンは、いまの倍率（<span class="ui">×2</span> など）で、押すと全体の表示に戻ります。キーの <kbd>-</kbd>（引く）と <kbd>+</kbd>（寄る）、タイムラインの上で <kbd>Ctrl</kbd> を押しながらホイール（マウスの位置を中心に）でも変えられます。拡大している間は、タイムラインの下に横のスクロールバーが出ます。再生位置（白い線）が見えている範囲の外へ出ると、追いかけます。再生位置をドラッグして端まで行くと、その向きへ送ります。倍率は表示だけのもので、プロジェクトには保存しません。</li>
-    <li>クリップを <b>右クリック</b> すると、クリップ一覧と同じ操作ボタンと、<span class="ui">✂</span>（切る）が、クリップの上に出ます。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
+    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⧉</span>（複製）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
   </ul>
 
   <h3 id="split">クリップを切る（2 つに分ける）</h3>
@@ -517,10 +527,10 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ol>
   <ul>
     <li><b>切れ目の位置</b>：いま映っているフレームの頭です。前のクリップは 1 つ前のフレームまで、後ろのクリップは、いま映っているフレームからになります。</li>
-    <li><b>特定のクリップを切る</b>：コンポジションタイムラインで、そのクリップを右クリックして、出てきた <span class="ui">✂</span> を押します（ほかのタイムラインのクリップでもかまいません）。クリップ一覧でクリップを右クリック（スマホ・タブレットでは長押し）して出るメニューの <span class="ui">現在位置で切る</span> でも同じです。</li>
+    <li><b>特定のクリップを切る</b>：コンポジションタイムラインで、そのクリップを右クリックして、出てきた <span class="ui">✂</span> を押します（ほかのタイムラインのクリップでもかまいません）。</li>
     <li><b>切っても、見た目は変わりません</b>：タイムラインの長さも、各フレームに映る絵も、そのままです。頭の静止は前のクリップに、お尻の静止は後ろのクリップに残ります。スライドの動きも、切れ目をまたいで続きます。</li>
     <li><b>元に戻す</b>：<kbd>Ctrl</kbd>+<kbd>z</kbd> で、1 つのクリップに戻ります。</li>
-    <li><b>ソース表示でも切れます</b>：<kbd>b</kbd> か、クリップ一覧のメニューを使います。選んでいるクリップが、いま映っているフレームの頭で切れます。</li>
+    <li><b>ソース表示でも切れます</b>：タイムラインのクリップを選んでソース表示にしているときは、<kbd>b</kbd> で、そのクリップが、いま映っているフレームの頭で切れます（左のソースの素材は、切れません）。</li>
   </ul>
   <div class="note">
     <p><b>切れないところ</b>：クリップの先頭、静止（斜線の部分）の途中とその前後、静止画（参考画）と空白は切れません。押すと、理由が出ます。</p>
@@ -538,11 +548,11 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>コンポジションタイムラインは A・B・C の 3 本あります。それぞれに別々のクリップを並べると、同じ時刻の絵を重ねて表示・書き出しします。背景の上に線画を重ねる、修正前と修正後を半透明で見比べる、といった使い方ができます。</p>
   <figure>
     <img src="manual-img/overlay.webp" width="1440" height="900" alt="タイムライン A に背景、B に線画のボールを置き、白を透明にして重ねた画面">
-    <figcaption>A に背景、B に線画を置き、線画の白を透明にして重ねたところ。<span class="n">1</span> 編集するタイムラインを選ぶタブ　<span class="n">2</span> タイムラインごとの設定　<span class="n">3</span> 色抜き（キーイング）</figcaption>
+    <figcaption>A に背景、B に線画を置き、線画の白を透明にして重ねたところ。<span class="n">1</span> タイムラインの左の欄（編集するタイムラインを選ぶ・タイムラインごとの設定）　<span class="n">2</span> 色抜き（キーイング）</figcaption>
   </figure>
 
   <h3>編集するタイムラインを選ぶ</h3>
-  <p>クリップ一覧の上の <span class="ui">A / B / C</span> のタブ（<span class="n">1</span>）、またはコンポジションタイムラインの左の名前（A / B / C）を押します。クリップ一覧・<span class="ui">＋ 動画を追加</span>・ソース表示・プロパティは、選んだタイムラインのものになります。</p>
+  <p>コンポジションタイムラインの左の名前（A / B / C。<span class="n">1</span>）を押します。素材の <span class="ui">＋</span>・ダブルクリックで置く先と、<kbd>b</kbd>（切る）などの操作は、選んだタイムラインが相手になります。素材をドラッグで置いたときと、ほかのタイムラインのクリップを触ったときも、そのタイムラインに切り替わります。</p>
 
   <h3>タイムラインごとの設定</h3>
   <div class="split">
@@ -563,7 +573,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </div>
 
   <h3>指定した色を透明にする（キーイング）</h3>
-  <p>白い紙に描いた線画を背景に重ねる、グリーンバックを抜く、といったときに使います。クリップを選び、<span class="ui">プロパティ</span> の <span class="ui">キーイング</span>（<span class="n">3</span>）で設定します。</p>
+  <p>白い紙に描いた線画を背景に重ねる、グリーンバックを抜く、といったときに使います。クリップを選び、<span class="ui">プロパティ</span> の <span class="ui">キーイング</span>（<span class="n">2</span>）で設定します。</p>
   <ul>
     <li><span class="ui">指定した色を透明にする</span> にチェックを入れます。</li>
     <li><b>抜く色</b>：<span class="ui">白・黒・緑・青</span> のボタンで選ぶか、<span class="ui">画面から拾う</span> を押してから動画ビューを押して、その場所の色を選びます。</li>
@@ -794,7 +804,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>書き出しの設定は、<span class="ui">⚙ 環境設定</span> の <span class="ui">コンポジション設定</span> タブにまとまっています。コンポジションタイムラインの見出しの、<span class="ui">フレーム / 秒</span> の隣にある歯車（<span class="ui">⚙</span>）を押しても、このタブが開きます。ここの設定は、ブラウザが覚えています（次に開いたときも同じです）。</p>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_record.webp" width="520" height="1190" alt="環境設定のコンポジション設定のタブ。コンポジション設定（出力）、チェック動画の録画、通常レンダリングの 3 つの欄がある">
+      <img src="manual-img/prefs_record.webp" width="520" height="1208" alt="環境設定のコンポジション設定のタブ。コンポジション設定（出力）、チェック動画の録画、通常レンダリングの 3 つの欄がある">
       <figcaption>⚙ 環境設定 → コンポジション設定（Chrome / Edge の場合）</figcaption>
     </figure>
     <div class="split-text">
@@ -888,13 +898,13 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">13</span>環境設定</h2>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_general.webp" width="520" height="822" alt="環境設定の一般のタブ。画面の種類、画像保存の形式と保存先フォルダのパス、キャッシュ、キーボードショートカットの欄がある">
+      <img src="manual-img/prefs_general.webp" width="520" height="982" alt="環境設定の一般のタブ。画面の種類、画像保存の形式と保存先フォルダのパス、キャッシュ、キーボードショートカットの欄がある">
       <figcaption>⚙ 環境設定 → 一般</figcaption>
     </figure>
     <div class="split-text">
       <p>上のバーの <span class="ui">⚙ 環境設定</span> で開きます。4 つのタブがあります。<span class="ui">閉じる</span> を押すか、ウインドウの外（暗くなっている所）を押すと閉じます（<kbd>Esc</kbd> でも閉じます）。</p>
       <div class="tbl"><table class="wrap">
-        <tr><td>一般</td><td><b>画面の種類</b>（自動・パソコン用・スマホ用）、<b>画像保存</b>の形式（PNG・JPG）と、「フォルダのパスをコピー」でコピーする<b>保存先フォルダのパス</b>（→ <a href="#imgsave">絵を保存する</a>）、<b>キャッシュ</b>の解放、<b>キーボードショートカット</b>の一覧。</td></tr>
+        <tr><td>一般</td><td><b>画面の種類</b>（自動・パソコン用・スマホ用）、<b>素材の読み込み</b>（読み込んだ素材を、タイムラインにも並べる → <a href="#place">タイムラインに置く</a>）、<b>画像保存</b>の形式（PNG・JPG）と、「フォルダのパスをコピー」でコピーする<b>保存先フォルダのパス</b>（→ <a href="#imgsave">絵を保存する</a>）、<b>キャッシュ</b>の解放、<b>キーボードショートカット</b>の一覧。</td></tr>
         <tr><td>重ねて表示</td><td>倍率表示・フレーム番号・サムネイル表示を出す位置。→ <a href="#view">9 章</a></td></tr>
         <tr><td>コンポジション設定</td><td>録画・レンダリングの設定と保存先。→ <a href="#recprefs">11 章</a></td></tr>
         <tr><td>このツールについて</td><td>版・お問い合わせ先・<b>環境の情報をコピー</b>・使用許諾・使っているライブラリ。</td></tr>
@@ -910,19 +920,19 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">14</span>スマホ・タブレット</h2>
   <div class="split">
     <figure>
-      <img src="manual-img/mobile.webp" width="390" height="844" alt="スマホ用の画面（コンポジション表示）。上から、上のバー、動画を追加・録画・レンダリング・ソース／コンポジション の段、動画ビュー、再生ボタン、In・記憶・記憶を表示・Out の段、クリップ／タイムラインのタブ、クリップ一覧が縦に並ぶ">
+      <img src="manual-img/mobile.webp" width="390" height="844" alt="スマホ用の画面（コンポジション表示）。上から、上のバー、動画を追加・録画・レンダリング・ソース／コンポジション の段、動画ビュー、再生ボタン、In・記憶・記憶を表示・Out の段、ソース／タイムラインのタブ、素材の一覧が縦に並ぶ">
       <figcaption>スマホ用の画面（コンポジション表示。下は「クリップ」のタブ）</figcaption>
     </figure>
     <div class="split-text">
       <p>スマホ・タブレットで開くと、確認に使う操作に絞った画面になります。</p>
       <h4>画面の並び</h4>
       <ul>
-        <li><b>上のバー</b>：<span class="ui">＋ 新規</span>（新規プロジェクト）、歯車（<span class="ui">⚙</span> 環境設定）、<span class="ui">？</span>（この説明書）が並びます。プロジェクトの <span class="ui">開く</span>・<span class="ui">保存</span> は、<span class="ui">クリップ</span> タブの下のほうにあります（<a href="#project">プロジェクトを保存する・開く</a>。動画は、開くときに選び直します）。</li>
+        <li><b>上のバー</b>：<span class="ui">＋ 新規</span>（新規プロジェクト）、歯車（<span class="ui">⚙</span> 環境設定）、<span class="ui">？</span>（この説明書）が並びます。プロジェクトの <span class="ui">開く</span>・<span class="ui">保存</span> は、<span class="ui">ソース</span> タブの下のほうにあります（<a href="#project">プロジェクトを保存する・開く</a>。動画は、開くときに選び直します）。</li>
         <li><b>その下の段</b>：左に <span class="ui">＋ 動画を追加</span>、右に <span class="ui">ソース / コンポ</span>（コンポ＝コンポジション）。その間に <span class="ui">● 録画</span> と <span class="ui">▶ レンダリング</span> が並びます（ソース表示でもコンポジション表示でも出ます）。切り替えても、この段の高さとスイッチの位置は変わりません。</li>
         <li><b>再生ボタンの上</b>：「14 / 120 フレーム（24fps）」のようなフレーム番号が出ます（時間は出しません）。Android では、その下の行に<a href="#droplamp">コマ落ちの表示</a>が出ます（iPhone・iPad では出ません）。</li>
         <li><b>再生ボタンの下の段</b>：左から <span class="ui">In</span>・<span class="ui">記憶</span>・<span class="ui">記憶を表示</span>・<span class="ui">保存</span>（絵の PNG 保存のメニュー）・<span class="ui">Out</span>。</li>
-        <li><b>その下のタブ</b>：<span class="ui">クリップ</span> と <span class="ui">タイムライン</span> のタブで、下に出すものを切り替えます（出るのは、選んでいるほうだけ。最初はクリップ）。<span class="ui">クリップ</span> のタブには、クリップの本数も出ます。選んだタブは、ブラウザが覚えています。</li>
-        <li><b>クリップのタブ</b>：タイムライン A / B / C の切り替えと、クリップ一覧（横に並びます）。</li>
+        <li><b>その下のタブ</b>：<span class="ui">ソース</span> と <span class="ui">タイムライン</span> のタブで、下に出すものを切り替えます（出るのは、選んでいるほうだけ。最初はソース）。<span class="ui">ソース</span> のタブには、素材の本数も出ます。選んだタブは、ブラウザが覚えています。</li>
+        <li><b>ソースのタブ</b>：素材の一覧（横に並びます）。スマホ用の画面では、<b>読み込んだ動画は、タイムラインにも並びます</b>（指では、ドラッグで置けないため）。素材を押すと、下に <span class="ui">＋ A に置く</span>（編集中のタイムラインの最後に置く）と <span class="ui">✕ 外す</span> が出ます。</li>
         <li><b>タイムラインのタブ</b>：いま見ているほうのタイムラインを出します。ソース表示のときはソースのタイムライン、コンポジション表示のときはコンポジションタイムラインです。タイムラインの見出しにも <span class="ui">ソース / コンポジション</span> のスイッチがあり、ここでも切り替えられます。</li>
       </ul>
       <h4>使えること</h4>
@@ -932,7 +942,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><span class="ui">In</span>・<span class="ui">Out</span>（いまのフレームをイン点・アウト点に）</li>
         <li><span class="ui">記憶</span>・<span class="ui">記憶を表示</span></li>
         <li>タイムライン A / B / C の切り替え、表示・非表示（目のボタン）と不透明度（数字で入れます）</li>
-        <li>クリップの並べ替え（← →）と削除。クリップを長押しすると、音声・反転・複製・現在位置で切る・削除のメニューが出ます</li>
+        <li>クリップの並べ替え（← →）と削除（タイムラインのタブでクリップを押すと、タイムラインの下に <span class="ui">←</span> <span class="ui">→</span> <span class="ui">✕ 削除</span> が出ます）。ソースのタブで素材を長押しすると、タイムラインに置く・音声・一覧から外す のメニューが出ます</li>
         <li>コンポジションタイムラインのクリップを長押し（0.5 秒）して、そのまま指を動かすと、順番と、タイムライン A / B / C を変えられます（長押しせずになぞると、再生位置が動きます）</li>
         <li><span class="ui">録画</span>・<span class="ui">レンダリング</span>（<span class="ui">ソース / コンポ</span> と同じ段に、いつも出ます。ソース表示のときに押しても、コンポジション（つないだ全体）を録画・レンダリングします。録画は、自動でコンポジション表示に切り替わります。録画中の進み具合と <span class="ui">中止</span> は、上のバーに出ます）</li>
       </ul>
@@ -943,7 +953,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <p>画面のいちばん下の <span class="ui">詳細設定を開く</span> で、プロパティ・構図ガイド・実験機能のタブを開けます。</p>
       <h4>画面の種類を選ぶ</h4>
       <p><span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> の <b>画面の種類</b> で、自動・パソコン用・スマホ用を選べます。</p>
-      <p class="note">iPhone・iPad は、音の出る動画を 2 本同時に再生できません。重ねて再生するときは、音が鳴るのは 1 本のタイムラインだけになります（聞きたいタイムラインを A / B / C のタブで選びます）。</p>
+      <p class="note">iPhone・iPad は、音の出る動画を 2 本同時に再生できません。重ねて再生するときは、音が鳴るのは 1 本のタイムラインだけになります（聞きたいタイムラインを、タイムラインの左の名前 A / B / C で選びます）。</p>
     </div>
   </div>
 </section>
@@ -960,7 +970,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>l</kbd></td><td>繰り返し再生のオン／オフ</td></tr>
     <tr><td><kbd>r</kbd></td><td>キャッシュ再生のオン／オフ（パソコン）</td></tr>
     <tr><td><kbd>m</kbd></td><td>ソース／コンポジションの切り替え</td></tr>
-    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選ぶ</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選ぶ（素材を選んでいるときは、前／次の素材）</td></tr>
     <tr><td><kbd>-</kbd> <kbd>+</kbd></td><td>コンポジションタイムラインを引く／寄る（<kbd>+</kbd> は、日本語キーボードの <kbd>;</kbd> のキーでも）</td></tr>
   </table></div>
   <h3>編集</h3>
@@ -1018,7 +1028,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dd><span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押してみてください。編集内容は変わりません。スマホ・タブレットで、たくさんの動画や大きな動画を開いているときに起きやすい症状です。</dd>
 
     <dt>音が出ない</dt>
-    <dd>読み込んだクリップの音声は、はじめは off です。クリップ一覧の <span class="ui">♪</span> ボタンで、音を出すクリップを on にします（表示が「音声on」に変わります）。まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span> を押します。それでも出ないときは、タイムラインの左の <span class="ui">♪</span>（そのタイムラインの音声）と、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">完成動画の音声off</span> を見ます。「音声none」は、音声の入っていない動画です。</dd>
+    <dd>読み込んだクリップの音声は、はじめは off です。タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで、音を出すクリップを on にします（クリップ名の右に ♪ の印が出ます）。まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span> を押します。それでも出ないときは、タイムラインの左の <span class="ui">♪</span>（そのタイムラインの音声）と、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">完成動画の音声off</span> を見ます。「音声none」は、音声の入っていない動画です。</dd>
     <dt>早回しにしたクリップで、絵が飛ぶ（「早回しに処理が追いつかないため、絵を飛ばしています」と出る）</dt>
     <dd>大きく縮めた（早回しにした）クリップは、1 秒に作る絵の数が増えるので、動画の処理が追いつかないことがあります。そのときは、止まって待たずに、間に合わない絵を飛ばして、時間どおりに進めます。大きい動画（4K など）・60fps の動画ほど起きやすくなります。<a href="#cacheplay">キャッシュ再生</a>をオンにすると、絵を飛ばさずに再生できます。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。</dd>
 
@@ -1067,7 +1077,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210ze）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zf）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

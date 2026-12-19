@@ -140,6 +140,22 @@ a.btn { color: var(--text); text-decoration: none; }
   margin: 20px 12px; padding: 28px 10px; border: 2px dashed var(--line); border-radius: 10px;
   text-align: center; color: var(--muted);
 }
+.empty-hint .eh-sub { display: block; margin-top: 12px; font-size: 11px; line-height: 1.6; opacity: .85; }
+body.mobile .pc-only { display: none; }
+/* ---------- 素材（ソース）の一覧：左のパネル ---------- */
+.src-item { cursor: grab; }
+.src-item .idx { cursor: inherit; }
+.src-item .badge-used { display: inline-block; font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 4px; border: 1px solid #3d5a46; color: #7fd49b; }
+.src-item .acts button.src-add { color: #9fd0ff; font-weight: 700; }
+.src-tag { flex: none; margin-left: 8px; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); font-weight: 400; }
+/* ドラッグ中：マウスについてくる札 */
+.src-ghost { position: fixed; left: 0; top: 0; z-index: 3000; pointer-events: none; display: flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 8px 4px 4px; border-radius: 6px;
+  background: #232d42; border: 1px solid var(--accent); color: var(--text, #e6e8ee); font-size: 12px; box-shadow: 0 6px 18px #000a; opacity: .95; }
+.src-ghost i { flex: none; width: 48px; height: 27px; border-radius: 3px; background: #000 center/cover no-repeat; }
+.src-ghost span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.src-dragging, body.src-dragging * { cursor: grabbing !important; }
+body.src-dragging .timelines .lane { outline: 1px dashed #4a5266; outline-offset: -1px; }
+.mobile-tl-acts { display: none; }
 
 /* ---------- center ---------- */
 .mode-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; flex-wrap: wrap; }
@@ -554,10 +570,6 @@ body:not(.mobile) .timelines .tlane { box-shadow: inset 0 1px 3px #000c, 0 1px 0
 .voice-bar > i { display: block; height: 100%; width: 0; background: var(--accent); }
 .lane.off .pclip { opacity: .4; }
 .lane-empty { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 10px; font-size: 11px; color: #5c6373; pointer-events: none; }
-.track-tabs { display: flex; gap: 4px; padding: 0 10px 6px; }
-.track-tabs button { flex: 1; height: 26px; border-radius: 6px; border: 1px solid var(--line); background: #1d2028; color: var(--muted); font-weight: 700; cursor: pointer; }
-.track-tabs button.active { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
-.track-tabs .tab-count { font-weight: 400; font-size: 11px; margin-left: 5px; opacity: .85; }
 .stage.mask-tool { cursor: crosshair; }
 .stage.key-pick { cursor: crosshair; box-shadow: 0 0 0 2px #ffcf4a; }
 .tab-body input[type=color] { width: 44px; height: 26px; padding: 0 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); cursor: pointer; }
@@ -586,6 +598,9 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
   position: absolute; left: 4px; top: 0; right: 4px; font-size: 10px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   text-shadow: 0 1px 2px #000; pointer-events: none;
 }
+/* 音声が on のクリップの印（♪）。名前の右端に出す */
+.pc-head .pc-audio { position: absolute; right: 3px; top: 0; font-size: 10px; line-height: 14px; color: var(--lit-g-edge); text-shadow: 0 1px 2px #000; pointer-events: none; }
+.pc-head:has(.pc-audio) .label { right: 14px; }
 .pc-body { position: absolute; left: 0; right: 0; top: 15px; bottom: 0; border-radius: 0 0 4px 4px; overflow: hidden; }
 /* クリップを右クリックすると出るボタン（1210y から。それまでは、マウスを乗せると出た）：クリップリストと同じ大きさで、クリップの中央に出す
    （クリップが狭いときははみ出して表示。タイムラインの端では内側へずらす：placeTlActs） */
@@ -677,7 +692,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 #ffResult .done { color: #5fd18a; overflow-wrap: anywhere; }
 
 /* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
-.live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording .track-tabs, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
+.live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
@@ -799,7 +814,7 @@ body.live-recording #recBtn { display: none; }
 .export-result[hidden] { display: none; }
 /* パソコン用の画面：進み具合（と「中止」）、終わったあとの知らせは、上のバーの下（左上）に、小さなパネルで出す。
    上のバーの中に並べると、重ねて表示・道具のボタンを置いたぶん入りきらず、録画を始めたときにバーが 2 段になって、動画ビューが動いてしまうため。
-   進み具合のパネルは、左のクリップ一覧の幅に収める（録画中に、動画ビューに重ならない） */
+   進み具合のパネルは、左のソース（素材の一覧）の幅に収める（録画中に、動画ビューに重ならない） */
 body:not(.mobile) .topbar { position: relative; }
 body:not(.mobile) .export-status, body:not(.mobile) .export-done {
   position: absolute; left: 14px; top: calc(100% + 6px); z-index: 60; box-sizing: border-box;
@@ -950,7 +965,7 @@ body.mobile .layout {
   grid-template-rows: none;
   grid-template-areas: "center" "mtabs" "clips" "tl" "more" "inspector";
 }
-/* クリップ一覧とタイムラインは、タブで切り替える（出すのは、選んでいるほうだけ。app.js の setMobileTab）。
+/* 素材の一覧（ソース）とタイムラインは、タブで切り替える（出すのは、選んでいるほうだけ。app.js の setMobileTab）。
    見た目は、右のパネル・環境設定のタブと同じ（下線）。指で押せる高さにする */
 body.mobile .mobile-tabs { grid-area: mtabs; display: flex; gap: 2px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 body.mobile .mobile-tabs button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
@@ -1071,8 +1086,6 @@ body.mobile.fit-view .mem-btns { margin-top: 0; }
 body.mobile .clips-panel { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
 body.mobile .clips-panel .panel-title { display: none; } /* 見出し（クリップ・本数）は、タブに出す */
 body.mobile #seqDirInput, body.mobile label:has(#seqDirInput) { display: none; }
-body.mobile .track-tabs { padding: 10px 12px 8px; gap: 8px; }
-body.mobile .track-tabs button { height: 40px; font-size: 15px; }
 body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; scroll-snap-type: x proximity; }
 body.mobile .clip-item { flex: 0 0 236px; min-height: 0; margin: 0; scroll-snap-align: start; grid-template-columns: 16px 64px minmax(0, 1fr); }
 body.mobile .clip-item .acts { display: none !important; }
@@ -1083,6 +1096,7 @@ body.mobile .mobile-clip-acts { display: flex; align-items: center; gap: 8px; pa
 body.mobile .mobile-clip-acts:empty { display: none; }
 body.mobile .mobile-clip-acts .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 body.mobile .mobile-clip-acts .btn { min-width: 44px; padding: 4px 10px; }
+body.mobile .mobile-tl-acts { padding: 8px 12px 4px; }
 
 /* タイムライン：説明の文字を隠し、キーと伸縮の部品を出さない */
 /* スマホでも、見出しのスイッチ（ソース／コンポジション）で切り替える。見ていないほうのタイムラインは出さない */

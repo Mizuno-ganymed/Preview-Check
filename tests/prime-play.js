@@ -72,7 +72,8 @@ async function openApp(browser, { iphone = false, query = '' } = {}, clipDir, co
   await page.goto('file://' + path.join(ROOT, 'index.html') + query);
   const files = fs.readdirSync(clipDir).filter((f) => /\.(mp4|mov|webm)$/i.test(f)).sort().slice(0, count).map((f) => path.join(clipDir, f));
   // 読み込んだクリップの音声は、はじめは off。ここでは「音の出る動画」の再生を確かめるので、音声on で読み込む設定にしておく
-  await page.evaluate(() => { window.ClipJoiner.settings.clipMuted = false; });
+  //   読み込んだ動画は、左の「ソース」に入るだけになった（1210zf）。ここでは、タイムラインのクリップの再生を確かめるので、「タイムラインにも並べる」で読み込む
+  await page.evaluate(() => { window.ClipJoiner.settings.clipMuted = false; window.ClipJoiner.settings.autoPlace = true; });
   await page.setInputFiles('#fileInput', files);
   await page.waitForFunction((n) => window.ClipJoiner.clips.length === n && window.ClipJoiner.clips.every((c) => c.ready && c.frameTimes), files.length, { timeout: 30000 });
   await waitIdle(page);

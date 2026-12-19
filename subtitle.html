@@ -2225,7 +2225,7 @@ function showResult(file, saved) {
     const back = document.createElement('button');
     back.className = saved ? 'btn main full' : 'btn full';
     back.textContent = '＋ MotionCheck Video にクリップとして追加して閉じる';
-    back.title = '字幕入りの動画を、MotionCheck Video のクリップ一覧（いま編集中のトラック）の最後に追加します';
+    back.title = '字幕入りの動画を、MotionCheck Video のソース（素材の一覧）と、いま編集中のトラックの最後に追加します';
     back.addEventListener('click', () => {
       try { host.ClipJoiner.addSubtitledVideo(file); }
       catch (e) { console.error(e); toast('追加できませんでした：' + ((e && e.message) || e)); }
