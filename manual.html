@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zi の画面で説明しています</span>
+    <span class="ver">版 1210zj の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -225,7 +225,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="tbl"><table class="wrap">
     <tr><th>言葉</th><th>意味</th></tr>
     <tr><td>フレーム</td><td>動画の 1 枚 1 枚の絵。このツールは、時間（秒）ではなくフレーム数で数えます。番号は 1 から数えます。</td></tr>
-    <tr><td>クリップ</td><td>読み込んだ動画 1 本（または PNG 連番 1 組）のこと。</td></tr>
+    <tr><td>クリップ</td><td>読み込んだ動画 1 本（または PNG 連番 1 組・静止画 1 枚）のこと。</td></tr>
     <tr><td>ソース表示</td><td>選んだクリップの、元の動画をそのまま見る表示。</td></tr>
     <tr><td>コンポジション表示</td><td>クリップをつないで重ねた、完成形を見る表示。書き出されるのはこの絵です。</td></tr>
     <tr><td>イン点・アウト点</td><td>クリップの使い始めと使い終わりの位置。その外側（頭とお尻）は使いません。</td></tr>
@@ -274,7 +274,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">4</span>動画を読み込む</h2>
   <h3>動画を追加する</h3>
   <ul>
-    <li>左の <span class="ui">ソース</span> の <span class="ui">＋ 動画を追加</span> を押して、動画ファイルを選びます（複数選べます）。</li>
+    <li>左の <span class="ui">ソース</span> の <span class="ui">＋ 動画を追加</span> を押して、動画ファイルを選びます（複数選べます。静止画も、同じボタンから読み込めます）。</li>
     <li>または、動画ファイルを画面にドラッグ＆ドロップします。</li>
     <li>読み込めるのは、MP4・MOV・WebM・MKV など、そのブラウザで再生できる動画です。</li>
   </ul>
@@ -287,8 +287,27 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>ファイル名の末尾の番号でまとめます（例：<code>cut01_0001.png</code>〜<code>cut01_0240.png</code> が 1 本のクリップになります）。</li>
     <li>読み込むときに、フレームの速さ（8 / 12 / 15 / 24 / 25 / 30 / 60 fps など）を選びます。</li>
     <li>透明の部分は、タイムラインを重ねたときに下の絵が透けて見えます。</li>
-    <li>使えるのは PNG だけです。TGA・TIFF などは、PNG に書き出してから読み込んでください。</li>
+    <li>連番にできるのは PNG だけです。TGA・TIFF などは、PNG に書き出してから読み込んでください。</li>
+    <li>番号の付いた PNG が 2 枚以上あると、連番として読み込む画面が出ます。連番ではなく、別々の絵のときは、<span class="ui long">連番にしない（1 枚ずつ静止画）</span> を押します。</li>
   </ul>
+
+  <h3 id="still">静止画を追加する</h3>
+  <p>1 枚の絵（PNG・JPEG・WebP）を、静止画として読み込めます（版 1210zj から）。タイトルの絵・設定画・参考の絵などを、動画と同じように並べられます。</p>
+  <figure>
+    <img src="manual-img/still.webp" width="1440" height="900" alt="静止画を読み込んで、タイムラインの先頭に置いたところ。左のソースに「静止画」の印の付いた素材、下のタイムラインに斜線の入った静止画のクリップ、右のプロパティに「静止画の長さ」の欄">
+    <figcaption>タイトルの絵（PNG）を読み込んで、動画の前に置いたところ。右の <b>静止画の長さ</b> で、フレーム数を変えられます</figcaption>
+  </figure>
+  <ul>
+    <li><span class="ui">＋ 動画を追加</span> で絵を選ぶか、画面にドラッグ＆ドロップします。動画と一緒に選んでもかまいません。</li>
+    <li>PNG が 1 枚だけのとき・JPEG・WebP は、聞かずに静止画になります。左の <span class="ui">ソース</span> に、<span class="ui">静止画</span> の印が付いて入ります。</li>
+    <li>タイムラインに置くと、<b>静止画のクリップ</b> になります。長さは、はじめは 2 秒です。置く前に長さを決めたいときは、ソースの静止画を選んで、<span class="ui">プロパティ</span> の <b>静止画の長さ</b> にフレーム数を入れます。</li>
+    <li>置いたあとの長さは、タイムラインのクリップの右端をドラッグするか、クリップを選んで <b>静止画の長さ</b> で変えます。</li>
+    <li>透明のある PNG は、タイムラインを重ねたときに、下の絵が透けて見えます。反転・スライド・キーイングも使えます。静止画は、途中で切れません（長さを変えて、もう 1 つ置きます）。</li>
+    <li>絵は、プロジェクトのファイルの中に入れて保存します（選び直さなくても、開けます）。一度に読み込めるのは、20 枚までです。</li>
+  </ul>
+  <div class="note">
+    <p>いま見ているフレームの位置に、ほかのタイムラインへ絵を重ねたいときは、<span class="ui">参考画追加</span> が向いています（置く位置と長さを、いまのカットに合わせます）。→ <a href="#lab">実験機能</a></p>
+  </div>
 
   <h3>ソース（素材の一覧）の使いかた</h3>
   <div class="split">
@@ -1106,7 +1125,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zi）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zj）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
