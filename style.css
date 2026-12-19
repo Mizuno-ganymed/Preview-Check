@@ -394,6 +394,10 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); bo
 .tl-mode { flex: none; }
 /* 目盛りの単位（フレーム／秒）は、隣のスイッチ（ソース／コンポジション）と同じ大きさ。その隣に、コンポジション設定を開く歯車 */
 .tl-head #rulerUnit button { padding: 4px 14px; font-size: inherit; }
+.tl-zoom { flex: none; align-self: center; }
+.tl-zoom button { min-width: 30px; height: 28px; padding: 0 8px; font-size: 13px; line-height: 1; white-space: nowrap; }
+.tl-zoom #tlZoomFit { min-width: 52px; font-variant-numeric: tabular-nums; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.tl-zoom button:disabled { color: #5c6373; cursor: default; }
 .btn.small.tl-prefs { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 8px; font-size: 16px; line-height: 1; }
 .btn.small.tl-split { flex: none; align-self: center; box-sizing: border-box; height: 30px; padding: 0 10px; font-size: 13px; line-height: 1; white-space: nowrap; }
 .tl-head-rest { flex: 1; min-width: 0; display: grid; }
@@ -486,7 +490,10 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 
 /* コンポジションタイムライン：トラック A / B / C のレーン（上に重なるトラックを上に表示） */
 .prog-wrap { display: flex; gap: 6px; }
-.prog-tl { position: relative; flex: 1; min-width: 0; height: 139px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+/* 拡大したとき（.prog-tl が横に長くなる）は、.prog-scroll が横にスクロールする。
+   下の余白（--tl-sb）は、スクロールバーの場所：バーが出ても、タイムラインの高さが変わらないように、出ていないときは余白で取っておく（app.js の syncTlScrollPad） */
+.prog-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #5a6378 #20242c; margin-bottom: var(--tl-sb, 0px); overscroll-behavior-x: contain; }
+.prog-tl { position: relative; width: 100%; height: 139px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .lane-heads { flex: 0 0 220px; min-width: 0; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
 .lane-head { height: 36px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 0 5px; background: #171a21; display: flex; flex-direction: column; justify-content: center; }
 .lane-head.active { border-left-color: var(--lit-y-edge); background: #1c2230; }
@@ -674,7 +681,10 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
-body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
+body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; }
+body.mobile .tl-zoom { display: none; } /* スマホ用の画面では、タイムラインの拡大は出さない（指で横にスクロールできないため） */
+body.mobile .prog-tl { width: 100% !important; }
+body.mobile .prog-scroll { margin-bottom: 0; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
 .live-recording .site-link { pointer-events: none; } /* 録画中は、ほかのタブを開かない */
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }

@@ -3530,8 +3530,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zd'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-15 10:45:00'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210ze'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-19 17:35:59'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5493,6 +5493,124 @@
   // ====================================================================
   const progTl = $('#progTl');
   const progTrack = $('#progTrack');
+  /*
+   * タイムラインの拡大・縮小（コンポジションタイムライン。寄る・引く）
+   *   #progTl の幅を、倍率のぶん広げる（1 倍 = 全体が見える）。はみ出したぶんは、外側の #progScroll が横にスクロールする。
+   *   タイムラインの中の位置は、どれも #progTl の幅に対する割合（%）で置いてあり、マウスの位置 → 時刻も #progTl の矩形から求めるので、
+   *   幅を変えるだけで、クリップ・目盛り・再生位置・ドラッグが、そのまま拡大した大きさで動く。
+   *   ・操作：見出しの － ＋（まん中は倍率。押すと全体）、Ctrl + ホイール（マウスの位置を中心に）、キーの - と +
+   *   ・－ ＋・キーは、再生位置（白い線）が見えていればそこを中心に、見えていなければ、見えている範囲のまん中を中心に
+   *   ・いちばん寄ったとき：1 フレームが 24px
+   *   ・再生位置が動いて、見えている範囲から出たら、追いかける（再生中は、ページをめくるように。コマ送りは、端に寄せる）
+   *   ・再生位置をドラッグしていて、見えている範囲の端まで来たら、その向きへ少しずつ送る
+   *   ・倍率は、表示だけのもの（プロジェクトには保存しない）。スマホ用の画面では使わない
+   */
+  const progScroll = $('#progScroll');
+  const tlZoom = { z: 1, lastT: null, scrubX: null, soon: 0 };
+  const TL_ZOOM_STEP = 1.5, TL_ZOOM_FRAME_PX = 24;
+  const tlZoomOff = () => document.body.classList.contains('mobile');
+  function tlZoomMax() {
+    const F = Math.max(1, Math.round(totalDur * settings.fps));
+    return Math.max(1, (F * TL_ZOOM_FRAME_PX) / (progScroll.clientWidth || 800));
+  }
+  // スクロールバーが出ても、タイムラインの高さが変わらないように、バーが出ていない間は、バーの高さのぶん、下に余白を取っておく
+  //   バーの高さは、このブラウザで測る（Mac やスマホのように、重ねて出るバーは 0。そのときは、余白も取らない）
+  let tlBarH = null;
+  function syncTlScrollPad() {
+    if (tlBarH == null) {
+      const probe = el('div', { class: 'prog-scroll', style: 'position:absolute;left:-9999px;top:0;width:100px;height:60px;overflow-x:scroll;margin:0;flex:none' });
+      document.body.append(probe);
+      tlBarH = Math.max(0, probe.offsetHeight - probe.clientHeight);
+      probe.remove();
+    }
+    const sb = Math.max(0, progScroll.offsetHeight - progScroll.clientHeight);
+    progScroll.style.setProperty('--tl-sb', Math.max(0, tlBarH - sb) + 'px');
+  }
+  // 拡大して、左へスクロールしているとき：クリップの名前・空のトラックの説明が、見えている範囲に残るように、左からの位置をずらす
+  function tlStick() {
+    const z = tlZoom.z > 1 && !tlZoomOff();
+    const L = z ? progScroll.scrollLeft : 0, V = progScroll.clientWidth;
+    for (const e of progTrack.querySelectorAll('.lane-empty')) { e.style.left = z ? L + 'px' : ''; e.style.right = z ? 'auto' : ''; e.style.width = z ? V + 'px' : ''; }
+    for (const lab of progTrack.querySelectorAll('.pc-head > .label, .tclip > .label')) {
+      const inHead = lab.parentElement.classList.contains('pc-head');
+      const host = inHead ? lab.closest('.pclip') : lab.parentElement;
+      const base = inHead ? 4 : 6;
+      const hidden = z ? Math.max(0, L - host.offsetLeft) : 0;
+      lab.style.left = hidden ? Math.min(base + hidden, Math.max(base, host.offsetWidth - 48)) + 'px' : '';
+    }
+  }
+  let tlStickSoon = 0;
+  progScroll.addEventListener('scroll', () => { if (!tlStickSoon) tlStickSoon = requestAnimationFrame(() => { tlStickSoon = 0; tlStick(); }); }, { passive: true });
+  function syncTlZoomUI() {
+    const z = tlZoom.z, max = tlZoomMax();
+    $('#tlZoomOut').disabled = z <= 1 || !totalDur;
+    $('#tlZoomIn').disabled = z >= max - 1e-6 || !totalDur;
+    const fit = $('#tlZoomFit');
+    fit.textContent = z <= 1 ? '全体' : '×' + (z >= 10 ? Math.round(z) : Math.round(z * 10) / 10);
+    fit.disabled = z <= 1;
+    fit.title = z <= 1 ? 'タイムラインの全体を表示します（いまは、全体が見えています）' : `タイムラインの全体を表示します（いまは ${fit.textContent.slice(1)} 倍に拡大しています）`;
+    syncTlScrollPad();
+  }
+  // anchorX：拡大・縮小の中心にする、画面の上の横の位置（clientX）。省くと、再生位置（見えていなければ、見えている範囲のまん中）
+  function setTlZoom(z, anchorX) {
+    buildPieces();
+    z = tlZoomOff() || !totalDur ? 1 : clamp(z, 1, tlZoomMax());
+    if (z < 1.02) z = 1;
+    const sr = progScroll.getBoundingClientRect(), r = progTl.getBoundingClientRect();
+    if (anchorX == null) {
+      const px = r.left + (totalDur > 0 ? clamp(state.progT / totalDur, 0, 1) : 0) * r.width;
+      anchorX = px >= sr.left - 1 && px <= sr.right + 1 ? px : sr.left + sr.width / 2;
+    }
+    const frac = r.width > 0 ? clamp((anchorX - r.left) / r.width, 0, 1) : 0;
+    tlZoom.z = z;
+    progTl.style.width = z === 1 ? '' : (z * 100) + '%';
+    progScroll.scrollLeft = frac * progTl.getBoundingClientRect().width - (anchorX - sr.left);
+    syncTlZoomUI();
+    // 目盛りの間隔は幅で決まるので、描き直す（ホイールで続けて変えたときは、1 回にまとめる）
+    if (!tlZoom.soon) tlZoom.soon = requestAnimationFrame(() => { tlZoom.soon = 0; renderProgramTimeline(); });
+  }
+  // 見えている範囲の左右の端（clientX）。拡大していないときは、タイムラインの端と同じ
+  function tlViewRect() {
+    const sr = progScroll.getBoundingClientRect(), r = progTl.getBoundingClientRect();
+    return { left: Math.max(sr.left, r.left), right: Math.min(sr.left + progScroll.clientWidth, r.right) };
+  }
+  // 再生位置を追いかける（renderPlayheads から、描き直しのたびに呼ぶ）。progT：白い線の時刻
+  function tlFollow(progT) {
+    if (tlZoom.z <= 1 || !totalDur || state.mode !== 'program') { tlZoom.lastT = null; return; }
+    const W = progTl.offsetWidth, V = progScroll.clientWidth, L = progScroll.scrollLeft;
+    if (tlZoom.scrubX != null) {
+      // 再生位置をドラッグしている：端の近くにいる間、その向きへ送って、マウスの下の時刻へ合わせ直す
+      const v = tlViewRect(), EDGE = 28;
+      const o = tlZoom.scrubX > v.right - EDGE ? tlZoom.scrubX - (v.right - EDGE) : tlZoom.scrubX < v.left + EDGE ? tlZoom.scrubX - (v.left + EDGE) : 0;
+      if (o) {
+        const before = progScroll.scrollLeft;
+        progScroll.scrollLeft = before + Math.sign(o) * clamp(Math.abs(o) * 0.35, 2, 36);
+        if (progScroll.scrollLeft !== before) progSeekAt(clamp(tlZoom.scrubX, v.left, v.right));
+      }
+      tlZoom.lastT = state.progT;
+      return;
+    }
+    // 動いていない間は、手でスクロールした位置のまま（拡大した直後も：Ctrl + ホイールで、再生位置から離れた所へ寄ったときに、引き戻さない）
+    if (tlZoom.lastT == null) { tlZoom.lastT = progT; return; }
+    if (Math.abs(progT - tlZoom.lastT) < 1e-7) return;
+    tlZoom.lastT = progT;
+    const x = (progT / totalDur) * W, m = Math.min(48, V * 0.1);
+    if (state.playing) { if (x > L + V - m || x < L) progScroll.scrollLeft = x - m; }
+    else if (x < L + m) progScroll.scrollLeft = x - m;
+    else if (x > L + V - m) progScroll.scrollLeft = x - V + m;
+  }
+  $('#tlZoomOut').addEventListener('click', (e) => { setTlZoom(tlZoom.z / TL_ZOOM_STEP); e.currentTarget.blur(); });
+  $('#tlZoomIn').addEventListener('click', (e) => { setTlZoom(tlZoom.z * TL_ZOOM_STEP); e.currentTarget.blur(); });
+  $('#tlZoomFit').addEventListener('click', (e) => { setTlZoom(1); e.currentTarget.blur(); });
+  // Ctrl + ホイール（トラックパッドのピンチも、ブラウザからは Ctrl + ホイールとして届く）：マウスの位置を中心に拡大・縮小
+  progScroll.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    if (tlZoomOff() || document.querySelector('dialog[open]')) return;
+    let d = e.deltaY;
+    if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 800;
+    if (d) setTlZoom(tlZoom.z * Math.exp(-clamp(d, -300, 300) * 0.0022), e.clientX);
+  }, { passive: false });
 
   // 表示の順番：上に重なるトラックを上に（重ね順の逆）
   const laneOrder = () => stackOrder.slice().reverse();
@@ -5529,6 +5647,9 @@
     const curTf = tfToolTarget();
     // テキストの段：いちばん上（文字があるとき・テキストの道具を使っているときだけ出す）
     progTl.classList.toggle('with-text', textLaneOn());
+    // クリップがなくなったら、拡大をやめる。長さが変わったら、ボタン（いちばん寄れる所）を合わせ直す
+    if (tlZoom.z > 1 && (!totalDur || tlZoomOff())) { tlZoom.z = 1; progTl.style.width = ''; }
+    syncTlZoomUI();
     if (textLaneOn()) progTrack.append(renderTextLane());
     for (const id of laneOrder()) {
       const tr = trackById(id);
@@ -5542,6 +5663,7 @@
       renderLaneClips(tr, lane, curTf);
     }
     syncTlActs();
+    tlStick();
   }
   /*
    * タイムラインのクリップの操作ボタン（.pc-acts）：クリップを右クリックすると出る（1210y から。それまでは、マウスを乗せると出た）
@@ -5797,7 +5919,7 @@
   function placeTlActs(block, acts) {
     acts.style.left = '50%';
     acts.style.display = 'flex'; // 幅を測るため（表示されるときと同じ）
-    const b = block.getBoundingClientRect(), t = progTl.getBoundingClientRect();
+    const b = block.getBoundingClientRect(), t = tlViewRect(); // 拡大しているときは、見えている範囲の端
     const w = acts.offsetWidth;
     acts.style.display = '';
     const center = clamp(b.left + b.width / 2, t.left + w / 2, t.right - w / 2);
@@ -5952,8 +6074,11 @@
         }
       }
       if (timer && Math.hypot(dx, dy) > 8) { clearTimeout(timer); timer = 0; }
-      progSeekAt(ev.clientX);
+      // 拡大しているとき：見えている範囲の外までは飛ばさない（端まで来たら、tlFollow が少しずつ送る）
+      if (tlZoom.z > 1) { const v = tlViewRect(); tlZoom.scrubX = ev.clientX; progSeekAt(clamp(ev.clientX, v.left, v.right)); }
+      else progSeekAt(ev.clientX);
     }, (ev) => {
+      tlZoom.scrubX = null;
       if (timer) clearTimeout(timer);
       if (mover) mover.end(!!ev && ev.type === 'pointercancel');
     });
@@ -6181,6 +6306,7 @@
       else pp.style.display = 'none';
     }
     pp.style.left = pct(progT, totalDur);
+    tlFollow(progT);
 
     let tcFrames = '';
     if (state.mode === 'source') {
@@ -9961,7 +10087,9 @@
     if (!$('#lcOverlay').hidden || !$('#subOverlay').hidden) return; // レイアウトカメラ・字幕エディタを開いている間も
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
-    const k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
+    let k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
+    // タイムラインの拡大・縮小のキー（- + ;）も、日本語入力がオンのときは物理キーで判定する
+    if (k === 'Process') k = { Minus: '-', NumpadSubtract: '-', Semicolon: ';', NumpadAdd: '+' }[e.code] || k;
     // 鉛筆がオンのときの Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y は、書き込みの元に戻す / やり直し
     if ((e.ctrlKey || e.metaKey) && anno.on && /^[zZyY]$/.test(k)) { e.preventDefault(); (k === 'y' || k === 'Y' || e.shiftKey) ? redoAnno() : undoAnno(); return; }
     if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
@@ -9998,6 +10126,10 @@
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdKey(); break;
       case 'b': e.preventDefault(); if (!e.repeat) cmdSplit(); break;
+      // タイムラインの拡大・縮小（コンポジション表示のとき）。+ は、日本語キーボードの ; のキー、英語キーボードの = のキーでも
+      case '-': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z / TL_ZOOM_STEP); } break;
+      case '+': case ';': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z * TL_ZOOM_STEP); } break;
+      case '=': if (e.code === 'Equal' && state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z * TL_ZOOM_STEP); } break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
@@ -10034,7 +10166,7 @@
   // マウスホイール：プレビュー画面とタイムラインの上で回すとフレーム送り
   //   下に回す = 次のフレーム、上に回す = 前のフレーム（Shift で1秒）
   //   マウスのホイールは1目盛り = 1フレーム。トラックパッドは移動量をためて1フレームずつ。
-  //   Ctrl + ホイール（ブラウザの拡大縮小）はそのまま。
+  //   Ctrl + ホイールは、ここでは何もしない（コンポジションのタイムラインの上では、タイムラインの拡大・縮小。ほかは、ブラウザの拡大縮小）
   const WHEEL_STEP = 50;
   let wheelAcc = 0;
   function onWheelStep(e) {
@@ -10055,7 +10187,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

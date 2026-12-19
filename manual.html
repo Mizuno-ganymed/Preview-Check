@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zd の画面で説明しています</span>
+    <span class="ver">版 1210ze の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -363,7 +363,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>タイムラインは画面の下に 1 つあり、表示に合わせて中身が入れ替わります。</p>
   <ul>
     <li><b>ソース表示のとき</b>：ソースのタイムライン（選んだクリップの元の動画と、IN / OUT のつまみ）が出ます。</li>
-    <li><b>コンポジション表示のとき</b>：コンポジションタイムライン（A・B・C）が出ます。スイッチの隣に、目盛りの <span class="ui">フレーム / 秒</span> の切り替えと、コンポジション設定を開く歯車（<span class="ui">⚙</span>）が出ます。</li>
+    <li><b>コンポジション表示のとき</b>：コンポジションタイムライン（A・B・C）が出ます。スイッチの隣に、目盛りの <span class="ui">フレーム / 秒</span> の切り替え、タイムラインの拡大・縮小（<span class="ui">－</span> <span class="ui">＋</span>）、コンポジション設定を開く歯車（<span class="ui">⚙</span>）が出ます。</li>
   </ul>
   <p>パソコン用の画面では、切り替えても、タイムラインの高さと動画ビューの大きさは変わりません。ソースのタイムラインは、コンポジションタイムラインのいちばん上（C の段）の位置に出て、その下は空いています。</p>
   <p>コンポジションタイムラインのクリップやトラックの設定をさわるときは、先にコンポジション表示にしてください。</p>
@@ -374,6 +374,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>Space</kbd>（▶ ボタン）</td><td>再生／停止。止めた位置は、そのとき映っているフレームです。</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd>（フレーム送りのボタン）</td><td>1 フレーム戻る／進む。押し続けると繰り返します。<kbd>Shift</kbd> を押しながらで 1 秒。</td></tr>
     <tr><td>マウスホイール</td><td>動画ビューやタイムラインの上で、下へ回すと 1 フレーム進み、上へ回すと戻ります。</td></tr>
+    <tr><td><kbd>-</kbd> <kbd>+</kbd>（<span class="ui">－</span> <span class="ui">＋</span> ボタン）</td><td>コンポジションタイムラインを引く／寄る（縮小／拡大）。タイムラインの上で <kbd>Ctrl</kbd> ＋ ホイールでも。</td></tr>
     <tr><td>動画ビューを左右にドラッグ</td><td>5 フレーム単位で大きく動かします（スクラブ）。</td></tr>
     <tr><td>タイムラインをクリック・ドラッグ</td><td>その位置へ移動します。</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd>（先頭へ・末尾へのボタン）</td><td>先頭／末尾へ。</td></tr>
@@ -504,6 +505,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>ドラッグの途中で、カーソルがウインドウ（画面）の端に着いたとき</b>：マウスのボタンを押したまま、端に置いておくと、その向きへ動かし続けます（置いている時間が長いほど、速くなります）。中へ戻すと止まります。端をドラッグする 3 つの操作（イン点・アウト点、長さ、静止）で使えます。</li>
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
+    <li><b>拡大・縮小（寄る・引く）</b>：<span class="ui">フレーム / 秒</span> の隣にある <span class="ui">－</span> <span class="ui">＋</span> で、タイムラインを横に拡大・縮小します。まん中のボタンは、いまの倍率（<span class="ui">×2</span> など）で、押すと全体の表示に戻ります。キーの <kbd>-</kbd>（引く）と <kbd>+</kbd>（寄る）、タイムラインの上で <kbd>Ctrl</kbd> を押しながらホイール（マウスの位置を中心に）でも変えられます。拡大している間は、タイムラインの下に横のスクロールバーが出ます。再生位置（白い線）が見えている範囲の外へ出ると、追いかけます。再生位置をドラッグして端まで行くと、その向きへ送ります。倍率は表示だけのもので、プロジェクトには保存しません。</li>
     <li>クリップを <b>右クリック</b> すると、クリップ一覧と同じ操作ボタンと、<span class="ui">✂</span>（切る）が、クリップの上に出ます。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
   </ul>
 
@@ -959,6 +961,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>r</kbd></td><td>キャッシュ再生のオン／オフ（パソコン）</td></tr>
     <tr><td><kbd>m</kbd></td><td>ソース／コンポジションの切り替え</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選ぶ</td></tr>
+    <tr><td><kbd>-</kbd> <kbd>+</kbd></td><td>コンポジションタイムラインを引く／寄る（<kbd>+</kbd> は、日本語キーボードの <kbd>;</kbd> のキーでも）</td></tr>
   </table></div>
   <h3>編集</h3>
   <div class="tbl"><table class="keys">
@@ -1064,7 +1067,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zd）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210ze）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
