@@ -72,10 +72,10 @@
 </div>
 
 <main class="layout">
-  <!-- 左: クリップ一覧 -->
+  <!-- 左: 素材（ソース）の一覧。読み込んだ動画・PNG 連番の置き場。コンポジションのタイムラインへドラッグして並べる -->
   <aside class="panel clips-panel">
     <div class="panel-title">
-      <span>クリップ <span id="clipCount" class="muted"></span></span>
+      <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
       <span class="add-btns">
         <label class="btn small add" title="動画ファイル、または PNG 連番（複数選択）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
           ＋ 動画を追加
@@ -87,11 +87,11 @@
         </label>
       </span>
     </div>
-    <div class="track-tabs" id="trackTabs" role="tablist" aria-label="トラック"></div>
-    <ol id="clipList" class="clip-list"></ol>
-    <div class="mobile-clip-acts" id="mobileClipActs"></div>
+    <ol id="srcList" class="clip-list src-list" aria-label="素材の一覧"></ol>
+    <div class="mobile-clip-acts" id="mobileSrcActs"></div>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
+      <span class="eh-sub pc-only">読み込んだ素材は、ここに並びます。<br>コンポジションのタイムラインへドラッグして、並べます</span>
     </div>
     <!-- スマホ・タブレット用：プロジェクトを開く・保存（上のバーに入りきらないので、ここに置く。パソコン用の画面では、上のバーのボタン） -->
     <div class="mobile-proj" id="mobileProj">
@@ -448,15 +448,15 @@
 
   <!-- 下: タイムライン。ソース／コンポジションを、見出しのスイッチで切り替える（動画ビューとタイムラインが一緒に切り替わる。スマホ用の画面と、再生画面を広げたときは、動画ビューの上の段にも同じスイッチがある）。
        パソコン用の画面では、切り替えても高さが変わらない（ソースのタイムラインは、コンポジションタイムラインの C の段の位置に出し、その下は空ける。style.css） -->
-  <!-- スマホ・タブレット用：クリップ一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
+  <!-- スマホ・タブレット用：素材（ソース）の一覧とタイムラインを、タブで切り替える（出すのは、選んでいるほうだけ。パソコン用の画面では出さない） -->
   <!-- 画像保存のメニュー（再生ボタンの並びの「画像保存」を押すと、ボタンの上に開く） -->
   <div class="save-menu" id="imgSaveMenu" role="menu" aria-label="画像保存" hidden>
     <button role="menuitem" id="openSavedBtn" title="絵を保存しているフォルダのパスをコピーします。はじめに 1 回だけ、フォルダのパスを登録します"><span class="cm-icon">📋</span><span>フォルダのパスをコピー</span></button>
     <button role="menuitem" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません"><span class="cm-icon">◉</span><span>記憶した絵を PNG 保存</span></button>
     <button role="menuitem" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます"><span class="cm-icon">▣</span><span>今のフレームを PNG 保存</span></button>
   </div>
-  <div class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="クリップとタイムラインの切り替え">
-    <button role="tab" data-mtab="clips" class="active" aria-selected="true">クリップ <span id="mobileClipCount" class="tab-count"></span></button>
+  <div class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="ソースとタイムラインの切り替え">
+    <button role="tab" data-mtab="clips" class="active" aria-selected="true">ソース <span id="mobileSrcCount" class="tab-count"></span></button>
     <button role="tab" data-mtab="tl" aria-selected="false">タイムライン</button>
   </div>
   <section class="timelines" id="tlSec">
@@ -480,7 +480,7 @@
       <span class="seg-toggle tool-toggle tl-zoom" id="tlZoom" role="group" aria-label="タイムラインの拡大・縮小"><button id="tlZoomOut" aria-label="タイムラインを縮小（引く）" title="タイムラインを縮小（引く） (-)。Ctrl を押しながらホイールでも、拡大・縮小できます">－</button><button id="tlZoomFit" title="タイムラインの全体を表示します（いまは、全体が見えています）">全体</button><button id="tlZoomIn" aria-label="タイムラインを拡大（寄る）" title="タイムラインを拡大（寄る） (+)。Ctrl を押しながらホイールでも、拡大・縮小できます。拡大したあとは、下のスクロールバーで左右に動かせます">＋</button></span>
       <button class="btn small tl-prefs" id="compPrefsBtn" aria-label="コンポジション設定" title="コンポジション設定（出力サイズ・フレームレート・音声、録画・レンダリングの設定）を開きます">⚙</button>
       <!-- クリップを切る：タイムラインの道具なので、タイムラインの見出しに置く（再生ボタンの段に置くと、再生ボタンが中央からずれる） -->
-      <button class="btn small tl-split" id="splitBtn" aria-label="現在位置でクリップを切る" title="現在位置（白い線）で、クリップを 2 つに切る (b)。編集中のトラックの、現在位置にあるクリップが対象です">✂<span class="tl-split-lbl"> 切る</span></button>
+      <button class="btn small tl-split" id="splitBtn" aria-label="現在位置でクリップを切る" title="現在位置（白い線）で、クリップを 2 つに切る (b)。編集中のトラックの、現在位置にあるクリップが対象です。分離した音のブロック（♪ の段）を選んでいるときは、そのブロックを切ります">✂<span class="tl-split-lbl"> 切る</span></button>
       <span class="muted tl-info" id="progTlInfo"></span>
       <span class="tl-legend">
           <span class="sk-on">クリップを上下にドラッグ（またはクリップ名の帯をドラッグ）で移動（順番・トラック） ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
@@ -519,6 +519,8 @@
         </div>
         </div>
       </div>
+      <!-- スマホ用：タイムラインで選んだクリップの順番と削除（パソコン用の画面では、クリップを右クリックして出すボタン） -->
+      <div class="mobile-clip-acts mobile-tl-acts" id="mobileTlActs"></div>
     </div>
     </div>
   </section>
@@ -551,6 +553,11 @@
       </select>
     </div>
     <p class="note">スマホ用は、再生・フレーム送り・重ねて見る・イン点／アウト点に絞った画面です。鉛筆・キー・伸縮・スライド・マスクなどは隠します（録画・レンダリングは、画面の上のボタンから。「詳細設定を開く」から、構図ガイドなどが使えます）。</p>
+  </section>
+  <section class="prefs-sec">
+    <h4>素材の読み込み</h4>
+    <label class="chk" title="オンのとき、読み込んだ動画は、左の「ソース」の一覧に入るのと同時に、編集中のトラックの最後にも並びます"><input type="checkbox" id="autoPlacePref"> 読み込んだ素材を、タイムライン（編集中のトラックの最後）にも並べる</label>
+    <p class="note">off のとき：読み込んだ動画は、左の「ソース」の一覧に入るだけです。コンポジションのタイムラインへドラッグして、並べます。on のとき：読み込むのと同時に、編集中のトラックの最後にも並びます。スマホ用の画面は、はじめから on です（指では、ドラッグで置きにくいため）。これから読み込むものに効きます。このブラウザに覚えておきます。</p>
   </section>
   <section class="prefs-sec">
     <h4>画像保存</h4>
@@ -669,12 +676,12 @@
       <span class="lbl">音声</span>
       <label class="chk"><input type="checkbox" id="removeAllAudio"> 完成動画の音声off（すべてのクリップ）</label>
     </div>
-    <p class="note">音声off にすると、プレビューも無音になり、録画・レンダリングした動画も音声トラックのない動画になります。特定のクリップだけ切り替えるときは、「プロパティ」タブ、またはクリップ一覧の ♪ ボタンを使います。</p>
+    <p class="note">音声off にすると、プレビューも無音になり、録画・レンダリングした動画も音声トラックのない動画になります。特定のクリップだけ切り替えるときは、「プロパティ」タブ、またはタイムラインのクリップを右クリックして出る ♪ ボタンを使います。</p>
     <div class="row">
       <span class="lbl"></span>
       <label class="chk" title="オンのとき、読み込んだクリップは音声off で並びます。音を出すクリップだけ、♪ ボタンで on にします"><input type="checkbox" id="clipMutedPref" checked> 読み込んだクリップの音声は、はじめは off にする</label>
     </div>
-    <p class="note">はじめは、読み込んだクリップの音声は off です。音を出すクリップは、クリップ一覧の ♪ ボタン、または「プロパティ」タブの「全クリップ音声on」で on にします。この設定を変えても、いま並んでいるクリップはそのままです（プロジェクトを開いたときは、保存したときの on / off に戻ります）。</p>
+    <p class="note">はじめは、読み込んだクリップの音声は off です。音を出すクリップは、タイムラインのクリップを右クリックして出る ♪ ボタン、または「プロパティ」タブの「全クリップ音声on」で on にします（左の素材の ♪ を on にしておくと、置いたクリップが、はじめから on になります）。この設定を変えても、いま並んでいるクリップはそのままです（プロジェクトを開いたときは、保存したときの on / off に戻ります）。</p>
     <p class="note">ここの設定は、このブラウザに覚えておきます（次に開いたときも同じ設定です）。録画・レンダリングの間は、出力の設定は変えられません。</p>
   </section>
   <section class="prefs-sec">
