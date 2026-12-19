@@ -868,7 +868,7 @@
   //         再生する・位置を動かす・ソース／コンポジションを切り替えると、表示は自動で戻る（止まって見えるのを防ぐ）
   //   覚えるのはメモリの中だけ。ページを閉じる・読み込み直すと消える
   // ====================================================================
-  const mem = { canvas: null, label: '', show: false, want: false, pressed: false, pressAt: 0, wasOn: false, pos: { k: '', t: 0 } };
+  const mem = { canvas: null, label: '', show: false, want: false, pressed: false, pressAt: 0, wasOn: false, pos: { k: '', t: 0 }, clip: '', clipWarned: false }; // clip：クリップボードへ送れたか（'ok' / 'ng' / 'none' = 使えない環境 / '' = まだ）
   // いま見ている場所（表示・クリップ・位置）。表示中にこれが変わったら、表示を戻す
   const memPos = () => {
     if (state.mode === 'program') return { k: 'p', t: state.progT };
@@ -881,6 +881,52 @@
     if (!anyMedia()) { toast('クリップがありません'); return; }
     setMemShow(false);
     mem.want = true; // 描画ループが、次に絵を描いた直後に写す（記憶した絵を表示中に押しても、元の絵を写せる）
+    memClipStart();
+  }
+  /*
+   * 記憶した絵を、OS のクリップボードにも送る（ほかのツールで、貼り付けられるように。1210zi から）
+   *   形式は PNG（クリップボードに書ける画像は、PNG だけ）。記憶するたびに、クリップボードの中身は入れ替わる
+   *   押した操作の中で clipboard.write を呼んでおき、絵は、写せたあとに渡す（Safari は、操作の中で呼ばないと書けない）
+   *   書けない環境（古いブラウザ・許可がない・ほかのページの中に埋め込まれている）では、記憶だけする（知らせるのは、はじめの 1 回）
+   */
+  let memClip = null; // 待っている書き込み：{ resolve, reject }（絵を渡す口）か、'late'（写したあとに、書く）
+  function memClipDone(ok, err) {
+    // 書けないと、すぐに分かることがある（許可がないとき）。まだ絵を写していなければ、写したあとに知らせる（記憶のお知らせに、上書きされないように）
+    if (mem.want) { mem.clipLate = [ok, err]; return; }
+    mem.clip = ok ? 'ok' : 'ng';
+    if (ok) { toast(`いまの絵を記憶しました（${mem.label}）。クリップボードにもコピーしました`, null, 2400); return; }
+    if (err) console.warn('clipboard', err);
+    if (mem.clipWarned) return;
+    mem.clipWarned = true;
+    toast(`いまの絵を記憶しました（${mem.label}）\nクリップボードには、コピーできませんでした（このブラウザ・この開き方では、使えません）`, null, 4200);
+  }
+  function memClipStart() {
+    memClip = null;
+    mem.clip = '';
+    mem.clipLate = null;
+    if (!navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof ClipboardItem === 'undefined') { mem.clip = 'none'; return; }
+    let h = null;
+    const blob = new Promise((resolve, reject) => { h = { resolve, reject }; });
+    blob.catch(() => { /* 下で知らせる */ });
+    try {
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => memClipDone(true), (e) => memClipDone(false, e));
+      memClip = h;
+      // 絵を写せなかったとき（画面がまだない）は、待たせたままにしない
+      setTimeout(() => { if (memClip === h) { memClip = null; h.reject(new Error('no frame')); } }, 4000);
+    } catch (e) {
+      memClip = 'late'; // 「あとで渡す」形を受け取れないブラウザ：写したあとに、書く
+    }
+  }
+  function memClipFeed(canvas) {
+    const h = memClip;
+    memClip = null;
+    if (!h) { if (mem.clip === 'none') memClipDone(false); return; }
+    canvas.toBlob((b) => {
+      if (h === 'late') {
+        if (!b) { memClipDone(false); return; }
+        try { navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]).then(() => memClipDone(true), (e) => memClipDone(false, e)); } catch (e) { memClipDone(false, e); }
+      } else if (b) h.resolve(b); else h.reject(new Error('png'));
+    }, 'image/png');
   }
   function memCapture() {
     mem.want = false;
@@ -898,6 +944,8 @@
     b.disabled = false;
     b.title = `記憶した絵（${mem.label}）を表示します (d)。押している間だけ表示します。短く押すと表示したままになり、もう一度押すと元の絵に戻ります`;
     toast(`いまの絵を記憶しました（${mem.label}）`);
+    memClipFeed(mem.canvas); // クリップボードにも送る（送れたら、お知らせを書き直す）
+    if (mem.clipLate) { const [o, e] = mem.clipLate; mem.clipLate = null; memClipDone(o, e); }
   }
   function memDraw() {
     const W = screen.width, H = screen.height, m = mem.canvas;
@@ -3939,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zh'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-19 21:09:52'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zi'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-19 21:11:32'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
