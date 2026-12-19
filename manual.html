@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zf の画面で説明しています</span>
+    <span class="ver">版 1210zg の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -265,7 +265,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><p><b>書き出す</b><br>指示を書き込みながら説明するなら <span class="ui rec">● チェック動画の録画</span>、編集結果をそのまま動画にするなら <span class="ui">▶ 通常レンダリング</span> を押します。→ <a href="#export">10 章</a></p></li>
   </ol>
   <div class="note warn">
-    <p><b>編集内容は保存されません。</b>このツールは、短い動画をその場で確かめるためのものなので、プロジェクトを保存する・読み込む機能はありません。ページを閉じる・読み込み直すと、読み込んだクリップと編集内容は消えます。残したいものは、動画として書き出してください（環境設定の内容は、ブラウザが覚えています）。</p>
+    <p><b>編集内容は、自動では保存されません。</b>ページを閉じる・読み込み直すと、読み込んだクリップと編集内容は消えます。続きから始めたいときは、<a href="#project">プロジェクトとして保存</a> してください。残したい絵は、動画として書き出します（環境設定の内容は、ブラウザが覚えています）。</p>
   </div>
 </section>
 
@@ -495,7 +495,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <h3>反転と音声</h3>
       <ul>
         <li><span class="ui">クリップ反転</span>：左右反転・上下反転（デッサンの確認などに）。</li>
-        <li><span class="ui">音声on/off</span>：そのクリップの音を出す／消す、音量を変える（読み込んだクリップは、はじめは音声off）。全部のクリップをまとめて切り替えるボタンもあります。</li>
+        <li><span class="ui">音声on/off</span>：そのクリップの音を出す／消す、音量を変える（読み込んだクリップは、はじめは音声off）。全部のクリップをまとめて切り替えるボタンもあります。<span class="ui">音を分離</span> を押すと、そのクリップの音を、映像から切り離して、別に動かせます（<a href="#sepaudio">音を、映像から分離する</a>）。</li>
       </ul>
       <p>色抜き（<span class="ui">キーイング</span>）は <a href="#layers">7 章</a>、<span class="ui">スライド</span> は <a href="#slide">8 章</a> で説明します。</p>
     </div>
@@ -516,7 +516,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
     <li><b>拡大・縮小（寄る・引く）</b>：<span class="ui">フレーム / 秒</span> の隣にある <span class="ui">－</span> <span class="ui">＋</span> で、タイムラインを横に拡大・縮小します。まん中のボタンは、いまの倍率（<span class="ui">×2</span> など）で、押すと全体の表示に戻ります。キーの <kbd>-</kbd>（引く）と <kbd>+</kbd>（寄る）、タイムラインの上で <kbd>Ctrl</kbd> を押しながらホイール（マウスの位置を中心に）でも変えられます。拡大している間は、タイムラインの下に横のスクロールバーが出ます。再生位置（白い線）が見えている範囲の外へ出ると、追いかけます。再生位置をドラッグして端まで行くと、その向きへ送ります。倍率は表示だけのもので、プロジェクトには保存しません。</li>
-    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⧉</span>（複製）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
+    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⧉</span>（複製）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）、<span class="ui">分</span>（<a href="#sepaudio">音を分離</a>。分離している間は <span class="ui">戻</span>）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
   </ul>
 
   <h3 id="split">クリップを切る（2 つに分ける）</h3>
@@ -535,6 +535,34 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="note">
     <p><b>切れないところ</b>：クリップの先頭、静止（斜線の部分）の途中とその前後、静止画（参考画）と空白は切れません。押すと、理由が出ます。</p>
     <p><b>伸び縮みさせたクリップ</b>：切れ目が元の動画のフレームの途中に当たるときは、切れ目とタイムラインの長さを保つために、前後のクリップの伸縮率がわずかに変わります（変わったときは、数値をお知らせに出します）。このとき、切れ目以外のフレームで、映る絵が元の動画の 1 フレームぶん前後することがあります。</p>
+  </div>
+
+  <h3 id="sepaudio">音を、映像から分離する</h3>
+  <p>タイムラインに置いたクリップの音を、映像から切り離して、別のブロックにできます。分けた音は、映像とは別に、鳴らす位置を動かしたり、途中で切ったり、いらない所を消したりできます（音だけ少し遅らせる、音の一部だけを使う、といったときに）。</p>
+  <figure>
+    <img src="manual-img/sepaudio.webp" width="1440" height="259" alt="コンポジションタイムライン。いちばん下に ♪ の段があり、緑の音のブロックが 2 つ並んでいる。1 本目のクリップの名前の右に ♪↓ の印">
+    <figcaption>1 本目のクリップの音を分離して、♪ の段のブロックを 2 つに切り、後ろ側を右へ動かしたところ</figcaption>
+  </figure>
+  <ol>
+    <li><p>コンポジションタイムラインで、クリップを右クリックして、出てきた <span class="ui">分</span> を押します（<span class="ui">プロパティ</span> の <span class="ui">音声on/off</span> にある <span class="ui">音を分離</span> でも同じです）。</p></li>
+    <li><p>タイムラインのいちばん下に <span class="ui">♪</span> の段が出て、そのクリップの位置に、音のブロック（緑。波形の絵つき）ができます。クリップの名前の右には、<span class="ui">♪↓</span> の印が付きます。</p></li>
+  </ol>
+  <ul>
+    <li><b>動かす</b>：ブロックを左右にドラッグします（1 フレームずつ）。ブロックを選ぶと出る、プロパティの <span class="ui">始まり</span> に、フレーム番号を入れても動かせます。ブロック同士は、重ねてもかまいません（重なった所は、両方鳴ります）。</li>
+    <li><b>切る</b>：ブロックを押して選び、切りたい位置に再生位置（白い線）を置いて、<span class="ui">✂ 切る</span>（<kbd>b</kbd>）を押します。ブロックを選んでいる間は、映像のクリップではなく、そのブロックが切れます。</li>
+    <li><b>消す</b>：ブロックを選んで <kbd>Delete</kbd>。</li>
+    <li><b>音量</b>：ブロックを選ぶと、プロパティに音量のつまみが出ます（ブロックごと）。</li>
+    <li><b>右クリック</b>：ブロックを右クリックすると、切る・削除・分離をやめる、のメニューが出ます。</li>
+    <li><b>段の on / off</b>：左の欄の <span class="ui">on</span> を押すと、分離した音をまとめて off にできます（off の間は、録画・書き出しにも入りません）。</li>
+    <li><b>元に戻す（分離をやめる）</b>：クリップを右クリックして <span class="ui">戻</span>（または、プロパティの <span class="ui">分離をやめる</span>）を押します。音は、映像に付いた元の状態に戻り、<b>分けて編集した音のブロックは、すべて消えます</b>。押した直後なら、<kbd>Ctrl</kbd>+<kbd>z</kbd> で、分離していた状態に戻せます。</li>
+  </ul>
+  <div class="note">
+    <p><b>分離している間</b>：クリップ自身の音は出ません（音は、♪ の段のブロックが鳴らします）。クリップの <span class="ui">♪</span>（音声 on / off）は使えなくなります。音声off だったクリップは、分離したときに on になります（分離をやめると、音は on で映像に戻ります）。</p>
+    <p><b>映像のクリップを動かしても、音のブロックは付いてきません</b>（別々に動かせるようにするためです）。映像のクリップを切ると、両方とも分離したままになり、<span class="ui">戻</span> を押すと、両方に音が戻ります。映像のクリップを消しても、音のブロックは残ります。</p>
+    <p><b>速さは、いつも等倍</b>：クリップの伸縮・静止・逆再生は、分けた音には付いてきません。分けたときの、イン点〜アウト点の範囲の音が、そのままの速さで鳴ります。</p>
+    <p><b>入るところ</b>：プレビューの再生、キャッシュ再生、チェック動画の録画、通常レンダリングに入ります。映像の終わりより後ろにはみ出した音は、鳴りません。</p>
+    <p><b>分離できるもの</b>：タイムラインに置いた、音声の入っている動画のクリップです（左のソースの素材・静止画・空白・PNG 連番は、できません）。分離するときに、動画ファイルの音を丸ごと読み込むので、長い動画では少し待ちます。スマホ用の画面では、分離した音は見るだけです（分ける・動かす・切る操作は、パソコン用の画面で）。</p>
+    <p><b>プロジェクト</b>：分離した音の位置・範囲・音量も、プロジェクトに保存されます。分離を使ったプロジェクトは、版 1210zf までの版では開けません（新しい版で開いてください）。</p>
   </div>
 
   <div class="note">
@@ -978,10 +1006,10 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>いまの位置をイン点／アウト点に</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選んでいるクリップを縮める／伸ばす（伸縮率）</td></tr>
     <tr><td><kbd>k</kbd></td><td>いまの位置に、スライドのキーを打つ</td></tr>
-    <tr><td><kbd>b</kbd></td><td>いまの位置で、クリップを 2 つに切る</td></tr>
+    <tr><td><kbd>b</kbd></td><td>いまの位置で、クリップを 2 つに切る（分離した音のブロックを選んでいるときは、そのブロックを切る）</td></tr>
     <tr><td><kbd>t</kbd></td><td>スライドのオン／オフ</td></tr>
     <tr><td><kbd>x</kbd></td><td>テキストのオン／オフ</td></tr>
-    <tr><td><kbd>Delete</kbd></td><td>選んでいるテキストを削除（テキストがオンのとき）</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>選んでいるテキストを削除（テキストがオンのとき）。選んでいる、分離した音のブロックを削除</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd></td><td>やり直し（<kbd>Ctrl</kbd>+<kbd>y</kbd> でも）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>s</kbd></td><td>プロジェクトを保存（<kbd>Shift</kbd> も押すと、別の名前で保存）</td></tr>
@@ -1077,7 +1105,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zf）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zg）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

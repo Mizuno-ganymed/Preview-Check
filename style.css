@@ -551,6 +551,27 @@ body:not(.mobile) .timelines .tlane { box-shadow: inset 0 1px 3px #000c, 0 1px 0
 .tclip .tgrip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .tclip .tgrip:hover { background: #ffffff66; }
 .lane-head.text-head { border-left-color: #6a4a8f; }
+/* 分離した音の段（いちばん下。分離した音があるときだけ出る）。ブロックは、ドラッグで時間を動かす */
+.prog-tl.with-audio { height: 179px; }
+.prog-tl.with-text.with-audio { height: 219px; }
+.alane { position: relative; height: 36px; margin-bottom: 4px; border-radius: 6px; background: #0d0f13; overflow: hidden; }
+body:not(.mobile) .timelines .alane { box-shadow: inset 0 1px 3px #000c, 0 1px 0 #ffffff12; }
+.alane.off .aclip { opacity: .4; }
+.aclip { position: absolute; box-sizing: border-box; min-width: 5px; border: 1px solid #000; border-radius: 5px; background: #1f5a48; cursor: grab; overflow: hidden; }
+.aclip:hover { background: #276b56; z-index: 2; }
+.aclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; background: #276b56; }
+.aclip.wait { background: #2b3a36; }
+.aclip .awave { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: .55; pointer-events: none; }
+.aclip .label { position: absolute; left: 6px; right: 6px; top: 1px; font-size: 10px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000, 0 0 3px #000; pointer-events: none; }
+body.mobile .aclip { cursor: default; }
+.lane-head.audio-head { border-left-color: #2f8a6c; }
+.lane-head.audio-head .lh-name:disabled { opacity: 1; color: #a8ecd0; cursor: default; }
+.lane-head .lh-sep { width: auto; min-width: 30px; padding: 0 5px; font-size: 11px; }
+.lane-head .lh-sep.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
+/* タイムラインのクリップ：音を分離している印（♪↓）と、右クリックのボタン（分・戻） */
+.pc-head .pc-audio.pc-sep { color: #a8ecd0; }
+.pclip .pc-head:has(.pc-sep) .label { right: 24px; }
+.sep-btn { font-size: 11px !important; font-weight: 700; }
 .lane-head.text-head.active { border-left-color: var(--lit-r-edge); }
 .lane-head.text-head.active .lh-name { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
 .lh-note { margin-left: 4px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -692,7 +713,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 #ffResult .done { color: #5fd18a; overflow-wrap: anywhere; }
 
 /* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
-.live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
+.live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording .aclip, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
