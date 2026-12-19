@@ -3987,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zk'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-20 00:07:02'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zl'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-20 02:44:35'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -9542,12 +9542,12 @@
       return f ? { state: 'ok', file: f, note: '' } : { state: 'miss', note: '画像を読めません' };
     }
     if (!h || typeof h.queryPermission !== 'function') return { state: 'miss', note: '' };
-    let p = 'prompt';
-    try {
-      p = await h.queryPermission({ mode: 'read' });
-      if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'read' });
-    } catch { /* 押してから時間がたった など：もう一度押してもらう */ }
-    if (p !== 'granted') return { state: 'ask', handle: h, note: ask && p === 'denied' ? '許可されませんでした' : '' };
+    let p = 'prompt', denied = false;
+    // 許可を求めるのは、ボタンを押した直後にしかできない。先にほかのことを待つと、その間に「押した直後」でなくなるので、いきなり求める
+    // （もう許可されているときは、確認を出さずに 'granted' が返る）
+    if (ask) { try { p = await h.requestPermission({ mode: 'read' }); denied = p === 'denied'; } catch { p = 'prompt'; /* 押した直後ではない、と断られた：下で、いまの状態を確かめる */ } }
+    if (p !== 'granted') { try { p = await h.queryPermission({ mode: 'read' }); } catch { p = 'prompt'; } }
+    if (p !== 'granted') return { state: 'ask', handle: h, note: denied ? '許可されませんでした' : '' };
     try {
       if (m.kind === 'video') {
         if (h.kind !== 'file') return { state: 'miss', note: '' };
@@ -9600,6 +9600,7 @@
     return n;
   }
   const openNeeds = () => (opening ? opening.doc.media.filter((m) => m.kind !== 'image') : []);
+  const noDir0 = () => document.body.classList.contains('mobile'); // スマホ用の画面：フォルダは選べない
   function renderProjDialog() {
     if (!opening) return;
     const needs = openNeeds();
@@ -9622,13 +9623,15 @@
     list.hidden = !needs.length;
     const note = $('#projDlgNote');
     const lines = [];
-    if (nAsk) lines.push('このブラウザが覚えている場所から読み込みます。「許可して読み込む」を押すと、ブラウザが確認を出すので、許可してください。');
+    if (nAsk && opening.tried) lines.push(`まだ ${nAsk} つ、読む許可が出ていません。ブラウザの確認は、1 回に 1 つずつしか出ないことがあります。もう一度「許可して読み込む」を押してください。` + (noDir0() ? '' : '\n何度も確認が出るときは、「フォルダから探す…」で、動画の入っているフォルダを選ぶと、まとめて読み込めます。'));
+    else if (nAsk) lines.push('このブラウザが覚えている場所から読み込みます。「許可して読み込む」を押すと、ブラウザが確認を出すので、許可してください（動画が何本もあるときは、確認が続けて出ることがあります）。');
     const noDir = document.body.classList.contains('mobile');
     if (nMiss) lines.push(noDir ? '✕ のものは、「動画を選ぶ…」で選び直してください（ファイルの名前で合わせます）。'
       : '✕ のものは、「動画を選ぶ…」か「フォルダから探す…」で選び直してください（ファイルの名前で合わせます。PNG 連番は、フォルダごと）。');
     if (!nAsk && !nMiss) lines.push(needs.length ? 'すべての動画が見つかりました。' : '');
     note.textContent = lines.filter(Boolean).join('\n');
     $('#projGrant').hidden = !nAsk;
+    $('#projGrant').textContent = opening.tried && nAsk ? `許可して読み込む（あと ${nAsk} つ）` : '許可して読み込む';
     $('#projPick').hidden = !(nAsk || nMiss);
     $('#projPickDir').hidden = !(nAsk || nMiss) || noDir;
     $('#projFind').hidden = !(nAsk || nMiss);
@@ -9838,11 +9841,20 @@
     $('#projGrant').addEventListener('click', async () => {
       if (!opening) return;
       const o = opening;
-      for (const m of openNeeds()) {
+      // 許可は、ボタンを押した直後にしか求められない。1 つずつ順に待つと、2 つ目からは「押した直後」でなくなって断られ、
+      // 動画が 1 本のプロジェクトは開けるのに、何本もあるプロジェクトは「読む許可が必要です」のまま進まなかった（1210zk まで）。
+      // そこで、全部の許可を、押した直後に、まとめて求める（ブラウザの確認は、続けて出る）
+      const asks = openNeeds().filter((m) => o.res.get(m.id).state === 'ask');
+      const got = await Promise.all(asks.map((m) => resolveStored(m, o.res.get(m.id).handle, true)));
+      if (opening !== o) return;
+      asks.forEach((m, i) => o.res.set(m.id, got[i]));
+      // 断られたものも、その後の確認で、まとめて許可されていることがある（「前に許可したファイルを、全部許可する」確認）。もう一度、確かめる
+      for (const m of asks) {
         const r = o.res.get(m.id);
-        if (r.state === 'ask') o.res.set(m.id, await resolveStored(m, r.handle, true));
+        if (r.state === 'ask') { const r2 = await resolveStored(m, r.handle, false); if (r2.state !== 'ask') o.res.set(m.id, r2); }
       }
       if (opening !== o) return;
+      o.tried = true;
       // すべて読めたら、そのまま開く
       if (openNeeds().every((m) => o.res.get(m.id).state === 'ok')) finishOpen(); else renderProjDialog();
     });
