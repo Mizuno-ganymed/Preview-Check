@@ -33,7 +33,7 @@
     <div class="project-actions">
       <button class="btn small" id="newProjectBtn" title="新しいプロジェクトを始める（いまのクリップと編集内容を閉じる）"><span class="lbl-long">＋ 新規<span class="lbl-wide">プロジェクト</span></span><span class="lbl-short">＋ 新規</span></button>
       <!-- プロジェクト（編集の内容）をファイルに保存・開く。動画そのものは入れない（app.js「プロジェクトの保存・読み込み」） -->
-      <button class="btn small" id="openProjectBtn" title="保存したプロジェクト（.mcvproj）を開く（Ctrl+O）。プロジェクトファイルを、画面にドロップしても開けます">開く</button>
+      <button class="btn small" id="openProjectBtn" title="保存したプロジェクト（.mcvproj）を開く（Ctrl+O）。プロジェクトファイルを、画面にドロップしても開けます&#10;OTIO（OpenTimelineIO、.otio）のファイルも、ここから読み込めます">開く</button>
       <button class="btn small" id="saveProjectBtn" title="プロジェクト（編集の内容）を保存する（Ctrl+S）。別の名前で保存するときは、Shift を押しながら（Ctrl+Shift+S）。動画そのものは入りません（動画の場所を覚えます）"><span>保存<span id="saveDirty" hidden> ＊</span></span></button>
       <span class="proj-name lbl-wide" id="projName" hidden></span>
       <input type="file" id="projInput" hidden>
@@ -102,7 +102,7 @@
     <!-- スマホ・タブレット用：プロジェクトを開く・保存（上のバーに入りきらないので、ここに置く。パソコン用の画面では、上のバーのボタン） -->
     <div class="mobile-proj" id="mobileProj">
       <span class="mp-label">プロジェクト<span class="mp-name" id="projNameM"></span></span>
-      <button class="btn" id="openProjectBtnM" title="保存したプロジェクト（.mcvproj）を開く">開く</button>
+      <button class="btn" id="openProjectBtnM" title="保存したプロジェクト（.mcvproj）・OTIO（.otio）を開く">開く</button>
       <button class="btn" id="saveProjectBtnM" title="プロジェクト（編集の内容）を保存する。動画そのものは入りません">保存</button>
     </div>
   </aside>
@@ -892,6 +892,7 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
   <div class="dlg-actions">
     <button class="btn primary" id="otioSave" type="button">書き出す</button>
     <button class="btn" id="otioCancel" type="button">やめる</button>
+    <button class="btn" id="otioImport" type="button" title="OTIO（.otio）のファイルを選んで、読み込みます（上のバーの「開く」と同じです。画面にドロップしても読み込めます）。&#10;いま開いているクリップと編集内容は、閉じます">OTIO を読み込む…</button>
   </div>
 </dialog>
 <dialog id="seqDialog">
