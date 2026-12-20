@@ -3987,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zn'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-20 13:06:34'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zo'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-20 23:45:42'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7529,6 +7529,7 @@
     webm: { description: 'WebM 動画', mime: 'video/webm', startIn: 'videos' },
     png: { description: 'PNG 画像', mime: 'image/png', startIn: 'pictures' },
     jpg: { description: 'JPEG 画像', mime: 'image/jpeg', startIn: 'pictures' },
+    otio: { description: 'OpenTimelineIO', mime: 'application/json', startIn: 'documents' }, // 編集結果の書き出し（1210zo から）
   };
   const isImageExt = (ext) => ext === 'png' || ext === 'jpg';
   // dirKey（'rec' / 'render'）を渡すと、環境設定で選んである保存先のフォルダを先に使う
@@ -7538,7 +7539,7 @@
     if (window.showSaveFilePicker && !(desktop && desktop.fs)) {
       try {
         const handle = await window.showSaveFilePicker({
-          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : 'clipjoiner-export', startIn: ty.startIn,
+          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : ext === 'otio' ? 'motioncheck-otio' : 'clipjoiner-export', startIn: ty.startIn,
           types: [{ description: ty.description, accept: { [ty.mime]: ext === 'jpg' ? ['.jpg', '.jpeg'] : ['.' + ext] } }],
         });
         return { kind: 'handle', handle, name: handle.name, label: handle.name };
@@ -7547,7 +7548,7 @@
         // 別のサイトの枠の中（公開ページ）などでは使えない：次の方法へ
       }
     }
-    if (desktop && desktop.fs) return chooseDesktopPath(name, isImageExt(ext));
+    if (desktop && desktop.fs) return chooseDesktopPath(name, ext === 'otio' ? 'otio' : isImageExt(ext));
     return { kind: 'download', name, label: name };
   }
   // デスクトップアプリ：保存先のパスを入れてもらう（前回のフォルダを覚えておく）
@@ -7560,7 +7561,7 @@
     msg.textContent = '';
     msg.classList.remove('ng');
     const okLabel = image ? 'ここに保存' : 'ここに保存して書き出す';
-    const what = image === 'project' ? 'プロジェクト' : '画像';
+    const what = image === 'project' ? 'プロジェクト' : image === 'otio' ? 'OTIO のファイル' : '画像';
     ok.textContent = okLabel;
     $('#saveDialogText').textContent = image ? `${what}を保存する場所とファイル名です。` : '書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。';
     d.showModal();
@@ -9772,6 +9773,208 @@
     }
   }
 
+  // ====================================================================
+  // OTIO（OpenTimelineIO）の書き出し（1210zo から）
+  // ====================================================================
+  /*
+   * いまの編集結果（コンポジションタイムライン A・B・C の並びと、音）を、OpenTimelineIO の .otio（JSON）にする。
+   * DaVinci Resolve など、OTIO を読めるツールで、同じ並びを開くためのもの。動画そのものは入らない（素材の名前・場所だけ）。
+   *
+   *   映像：タイムライン A・B・C を、重ねる順（下から上）に、映像トラックにする。何も置いていないタイムラインは、出さない。
+   *     再生する区間 → Clip（source_range の start_time：元の動画のフレーム番号。duration：完成動画でのフレーム数）
+   *       速さを変えた区間：LinearTimeWarp（time_scalar = 速さ。2 = 2 倍速）。逆再生：time_scalar を負にする
+   *     静止（頭・終わり・キーの静止） → そのフレームの Clip に FreezeFrame
+   *     静止画・参考画 → 画像を指す Clip。空白 → Gap。PNG 連番 → ImageSequenceReference
+   *   音：音声が on のクリップは、同じ並びの音声トラックにする（音のない所は Gap）。分離した音のブロックは、別の音声トラック（重なるものは、段を分ける）。
+   *   メモ → クリップの Marker。テキスト → 全体（Stack）の Marker（文字と時間だけ）。
+   *   OTIO で表せないもの（反転・スライド・キーイング・マスク・不透明度・音量・テキストの見た目・鉛筆）は、入らない。
+   *     クリップごとの値は、metadata.motioncheck に書いておく（読むツールは、ふつうは使わない）
+   *   時刻は、0 から数える。元の動画のフレームレートが、コンポジションと違うときは、start_time だけ、元の動画のフレームレートで書く。
+   *   Clip は Clip.1（media_reference が 1 つの、古い形）で書く：新しい OTIO は、そのまま読める。古い OTIO でも読める。
+   *
+   * opt.dir：素材のあるフォルダのパス。入れたときは「フォルダ ＋ ファイル名」、空のときはファイル名だけを、素材の場所（target_url）にする
+   *   （ブラウザは、ファイルがどのフォルダにあるかを知ることができない）
+   */
+  const OTIO_DIR_KEY = 'checkEditor.otioDir';
+  function buildOtio(opt = {}) {
+    buildPieces();
+    const R = settings.fps;
+    const dir = String(opt.dir || '').trim();
+    const sepCh = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+    const base = dir ? dir.replace(/[\\/]+$/, '') + sepCh : '';
+    const RT = (value, rate = R) => ({ OTIO_SCHEMA: 'RationalTime.1', rate, value });
+    const TR = (start, dur) => ({ OTIO_SCHEMA: 'TimeRange.1', duration: dur, start_time: start });
+    const num = (v) => Math.round(v * 1000) / 1000;
+    const st = { video: [], audio: 0, clips: 0, gaps: 0, speed: 0, freeze: 0, reverse: 0, rateMix: 0, markers: 0, seq: 0, lost: [] };
+    const item = (schema, name, range, extra) => Object.assign({ OTIO_SCHEMA: schema, metadata: {}, name, source_range: range, effects: [], markers: [], enabled: true }, extra);
+    const gap = (n) => item('Gap.1', '', TR(RT(0), RT(n)));
+    const effect = (schema, scalar) => ({ OTIO_SCHEMA: schema + '.1', metadata: {}, name: '', effect_name: schema, enabled: true, time_scalar: scalar });
+    const track = (name, kind, children, enabled, meta) => ({ OTIO_SCHEMA: 'Track.1', metadata: meta ? { motioncheck: meta } : {}, name, source_range: null, effects: [], markers: [], enabled, children, kind });
+    // 元の動画のフレームレート（コンポジションと同じと見てよいときは、R）
+    const rateOf = (c) => { const f = c.seq ? c.seq.fps : srcFps(c); return f && Math.abs(f - R) > 0.01 ? f : R; };
+    const ext = (url, range) => ({ OTIO_SCHEMA: 'ExternalReference.1', metadata: {}, name: '', available_range: range, target_url: url });
+    const mediaRef = (c, stillFrames) => {
+      if (c.still) return ext(base + c.file.name, TR(RT(0), RT(stillFrames)));
+      const rate = rateOf(c);
+      if (c.seq) {
+        // PNG 連番：ファイル名の末尾の番号から、連番の書き方にする
+        const files = c.seq.files, m = /^(.*?)(\d+)(\.[^.]+)$/.exec(files[0].name);
+        const range = TR(RT(0, rate), RT(files.length, rate));
+        if (!m) return ext(base + files[0].name, range);
+        const pad = files.every((f) => { const q = /(\d+)\.[^.]+$/.exec(f.name); return q && q[1].length === m[2].length; }) ? m[2].length : 0;
+        return { OTIO_SCHEMA: 'ImageSequenceReference.1', metadata: {}, name: '', available_range: range, target_url_base: base, name_prefix: m[1], name_suffix: m[3],
+          start_frame: parseInt(m[2], 10), frame_step: 1, rate, frame_zero_padding: pad, missing_frame_policy: 'error' };
+      }
+      return ext(base + c.file.name, TR(RT(0, rate), RT(rate === R && !(c.frameTimes && c.frameTimes.length) ? Math.max(1, Math.round(c.duration * R)) : srcFrameCount(c), rate)));
+    };
+    const clipMeta = (c, tr, p) => {
+      const m = { track: tr.id, clip: tr.clips.indexOf(c) + 1 };
+      if (p.type === 'play') { if (Math.abs(p.nominal - 1) > 1e-6) m.speed = num(p.nominal); } else m.hold = p.holdKind || 'key';
+      if (c.reverse && !c.still) m.reverse = true;
+      if (c.flipH) m.flipH = true;
+      if (c.flipV) m.flipV = true;
+      if (clipHasTf(c)) m.slide = true;
+      if (c.key && c.key.on) m.keying = c.key.color;
+      if (!c.still && !c.seq && c.volume !== 1) m.volume = num(c.volume);
+      if (rateOf(c) !== R) m.source_fps = rateOf(c);
+      if (c.memo) m.memo = c.memo;
+      return { motioncheck: m };
+    };
+    // 1 つの区間を、OTIO の項目にする（audio = true：音声トラック用。音のない区間は Gap）
+    const pieceItem = (p, tr, audio) => {
+      const c = p.clip;
+      if (c.gap) return gap(p.frames);
+      const rate = rateOf(c);
+      const clip = (start, fx, n = p.frames) => item('Clip.1', c.name, TR(start, RT(n)), { effects: fx, metadata: clipMeta(c, tr, p), media_reference: mediaRef(c, n) });
+      if (c.still) return audio ? gap(p.frames) : clip(RT(0), []);
+      if (p.type !== 'play') return audio ? gap(p.frames) : clip(RT(srcFrameAt(c, p.src), rate), [effect('FreezeFrame', 0)]);
+      const fx = [];
+      // 速さを変えていない区間（設定が 1 倍）には、付けない：フレームに合わせた分の、わずかな違い（1.002 倍など）を、速さの変更として書かないため
+      if (p.rev || Math.abs(p.nominal - 1) > 1e-4) fx.push(effect('LinearTimeWarp', Math.round((p.rev ? -p.speed : p.speed) * 1e6) / 1e6));
+      return clip(RT(nearestBound(c, p.srcStart), rate), fx);
+    };
+    const audible = (c, tr) => !c.gap && !c.still && !c.seq && !c.muted && !c.sep && !c.reverse && c.hasAudio !== false && !tr.muted && tr.visible && !settings.noAudio;
+    const pushItem = (list, it) => { // 空白が続くときは、1 つにまとめる
+      const last = list[list.length - 1];
+      if (it.OTIO_SCHEMA === 'Gap.1' && last && last.OTIO_SCHEMA === 'Gap.1') last.source_range.duration.value += it.source_range.duration.value; else list.push(it);
+    };
+    const children = [], audioTracks = [];
+    for (const id of stackOrder) {
+      const tr = trackById(id);
+      if (!tr.pieces.length) continue;
+      const v = [], au = [];
+      const marked = new Set();
+      for (const p of tr.pieces) {
+        const c = p.clip, it = pieceItem(p, tr, false);
+        if (it.OTIO_SCHEMA === 'Gap.1') st.gaps++;
+        else {
+          st.clips++;
+          if (p.type !== 'play' && !c.still) st.freeze++;
+          else if (p.type === 'play' && p.rev) st.reverse++;
+          else if (it.effects.length) st.speed++;
+          if (c.memo && !marked.has(c)) { // メモ：そのクリップの、はじめの項目に付ける
+            marked.add(c);
+            it.markers.push({ OTIO_SCHEMA: 'Marker.2', metadata: {}, name: String(c.memo).split('\n')[0].slice(0, 80), color: 'RED', marked_range: TR(it.source_range.start_time, RT(1)), comment: String(c.memo) });
+            st.markers++;
+          }
+        }
+        pushItem(v, it);
+        pushItem(au, audible(c, tr) && p.type === 'play' ? pieceItem(p, tr, true) : gap(p.frames));
+      }
+      children.push(track(id, 'Video', v, !!tr.visible, Object.assign({ track: id }, tr.opacity < 1 ? { opacity: num(tr.opacity) } : null, tr.mask && tr.mask.on ? { mask: true } : null)));
+      st.video.push(id);
+      while (au.length && au[au.length - 1].OTIO_SCHEMA === 'Gap.1') au.pop(); // 終わりの無音は、書かない
+      if (au.length) audioTracks.push(track(`${id}（音声）`, 'Audio', au, true, { track: id }));
+    }
+    // 分離した音のブロック：好きな位置に置ける（重なることもある）ので、重ならないように、段を分ける
+    if (!settings.noAudio && aclips.length) {
+      const lanes = [];
+      for (const a of aclips.slice().sort((x, y) => x.t0 - y.t0)) {
+        const f0 = Math.max(0, Math.round(a.t0 * R)), n = Math.max(1, Math.round(aclipDur(a) * R));
+        const m = sepMedia.get(a.key);
+        let ln = lanes.find((l) => l.end <= f0);
+        if (!ln) { ln = { end: 0, items: [] }; lanes.push(ln); }
+        if (f0 > ln.end) ln.items.push(gap(f0 - ln.end));
+        const name = (m && m.file && m.file.name) || a.name;
+        const total = m && m.buf ? Math.max(n, Math.round(m.buf.duration * R)) : Math.round(a.out * R);
+        ln.items.push(item('Clip.1', a.name, TR(RT(num(a.in * R)), RT(n)), { metadata: { motioncheck: Object.assign({ separated: true }, a.volume !== 1 ? { volume: num(a.volume) } : null) }, media_reference: ext(base + name, TR(RT(0), RT(total))) }));
+        ln.end = f0 + n;
+        st.clips++;
+      }
+      lanes.forEach((l, i) => audioTracks.push(track(`♪ ${i + 1}`, 'Audio', l.items, !!sepOpt.on, { separated: true })));
+    }
+    st.audio = audioTracks.length;
+    // テキスト：文字と時間だけを、全体の Marker にする
+    const markers = [];
+    for (const x of texts.slice().sort((p, q) => p.t0 - q.t0)) {
+      const s = String(x.text || '').trim();
+      if (!s) continue;
+      markers.push({ OTIO_SCHEMA: 'Marker.2', metadata: { motioncheck: { text: true } }, name: s.split('\n')[0].slice(0, 80), color: 'YELLOW', marked_range: TR(RT(Math.round(x.t0 * R)), RT(Math.max(1, Math.round(x.dur * R)))), comment: s });
+      st.markers++;
+    }
+    // 入らないもの（知らせるため）
+    const placed = allClips().filter((c) => c.ready && !c.gap);
+    const cnt = (f) => placed.filter(f).length;
+    const lost = [['左右・上下の反転', cnt((c) => c.flipH || c.flipV)], ['スライド（位置・大きさ・回転）', cnt(clipHasTf)], ['キーイング（色抜き）', cnt((c) => c.key && c.key.on)],
+      ['音量', cnt((c) => !c.still && !c.seq && c.volume !== 1)], ['タイムラインの不透明度', tracks.filter((t) => t.pieces.length && t.opacity < 1).length], ['マスク', tracks.filter((t) => t.pieces.length && t.mask && t.mask.on).length]];
+    st.lost = lost.filter(([, n]) => n > 0).map(([label, n]) => `${label}（${n}）`);
+    st.rateMix = cnt((c) => !c.still && rateOf(c) !== R);
+    st.seq = cnt((c) => !!c.seq && !c.still);
+    const [W, H] = outputSize();
+    const name = project.name || projectDefaultName();
+    const otio = {
+      OTIO_SCHEMA: 'Timeline.1',
+      metadata: { motioncheck: { app: APP_NAME, build: BUILD, fps: R, width: W, height: H, media_dir: dir || null } },
+      name,
+      global_start_time: RT(0),
+      tracks: { OTIO_SCHEMA: 'Stack.1', metadata: {}, name: 'tracks', source_range: null, effects: [], markers, enabled: true, children: [...children, ...audioTracks] },
+    };
+    return { otio, stats: st, name };
+  }
+  // 書き出しの画面：入るもの・入らないものを見せて、素材のフォルダのパスを聞く
+  function otioSummary() {
+    const { stats: s } = buildOtio({ dir: $('#otioDir').value });
+    const li = (t) => el('li', {}, t);
+    const list = $('#otioSummary');
+    list.innerHTML = '';
+    list.append(li(`映像トラック ${s.video.length} 本（${s.video.join('・')}）、音声トラック ${s.audio} 本。${settings.fps}fps`));
+    list.append(li(`クリップ ${s.clips}、空白 ${s.gaps}` + (s.markers ? `、マーカー ${s.markers}（メモ・テキスト）` : '')));
+    const fx = [s.speed ? `速さを変えた区間 ${s.speed}` : '', s.freeze ? `静止 ${s.freeze}` : '', s.reverse ? `逆再生 ${s.reverse}` : ''].filter(Boolean);
+    if (fx.length) list.append(li(`${fx.join('、')}（速さ・静止・逆再生は、読み込むツールによっては、再現されないことがあります）`));
+    if (s.rateMix) list.append(li(`フレームレートが、コンポジション（${settings.fps}fps）と違う素材 ${s.rateMix}（元の動画のフレーム番号で、書きます）`));
+    const note = $('#otioLost');
+    note.hidden = !s.lost.length && !texts.length;
+    note.textContent = s.lost.length || texts.length
+      ? `OTIO で表せないので、入らないもの：${[...s.lost, texts.length ? 'テキストの見た目・読み上げの声（文字と時間は、マーカーで入ります）' : ''].filter(Boolean).join('、')}。入るのは、並び・時間・速さです。`
+      : '';
+  }
+  function openOtioDialog(anchor) {
+    if (blockedWhileRec()) return;
+    buildPieces();
+    if (!tracks.some((tr) => tr.pieces.length)) { toast('書き出すものがありません（先に、タイムラインにクリップを置いてください）', anchor, 3200); return; }
+    stop();
+    let dir = '';
+    try { dir = localStorage.getItem(OTIO_DIR_KEY) || ''; } catch { /* 覚えられない環境 */ }
+    $('#otioDir').value = dir;
+    otioSummary();
+    $('#otioDialog').showModal();
+  }
+  async function saveOtio() {
+    const dir = $('#otioDir').value.trim();
+    try { if (dir) localStorage.setItem(OTIO_DIR_KEY, dir); else localStorage.removeItem(OTIO_DIR_KEY); } catch { /* 覚えられない環境 */ }
+    const r = buildOtio({ dir });
+    const blob = new Blob([JSON.stringify(r.otio, null, 2)], { type: 'application/json' });
+    // ※ 保存先を選ぶ画面は、押した直後にしか出せない。この前に await を入れないこと
+    const target = await chooseSaveTarget('otio', r.name.replace(/[\\/:*?"<>|]/g, '_') + '.otio');
+    if (!target) return false;
+    try { if ((await saveToTarget(target, blob)) === false) return false; }
+    catch (e) { showMessage('OTIO を保存できませんでした：' + ((e && e.message) || e)); return false; }
+    $('#otioDialog').close();
+    const s = r.stats;
+    toast(`OTIO を書き出しました（${target.label || target.name}）\n映像トラック ${s.video.length} 本・音声トラック ${s.audio} 本・クリップ ${s.clips}` + (dir ? '' : '\n素材は、ファイル名だけで書いています（.otio を、素材と同じフォルダに置くか、読み込んだツールで、つなぎ直してください）'), null, dir ? 3600 : 6000);
+    return true;
+  }
+
   // ---- 動画の場所を覚える（1210zm から、次の 2 つを足した）
   //   ・このブラウザが場所を知っている動画・連番を、プロジェクトをまたいで覚える（名前と大きさで引く）
   //   ・プロジェクトを開いたときにも、そのプロジェクトの動画の場所を覚える（選び直して開いたあと、保存しなくても、次からは、そのまま開ける）
@@ -10564,6 +10767,10 @@
   onTap($('#addKeyBtn'), cmdKey);
   onTap($('#splitBtn'), () => cmdCut());
   onTap($('#gapBtn'), () => cmdAddGap());
+  onTap($('#otioBtn'), () => openOtioDialog($('#otioBtn')));
+  $('#otioSave').addEventListener('click', () => { saveOtio(); });
+  $('#otioCancel').addEventListener('click', () => $('#otioDialog').close());
+  $('#otioDir').addEventListener('input', otioSummary);
   onTap($('#pasteBtn'), () => pasteFromButton($('#pasteBtn')));
   onTap($('#pasteBtnM'), () => pasteFromButton($('#pasteBtnM')));
   $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)';
@@ -11439,7 +11646,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
