@@ -489,6 +489,8 @@
       <button class="btn small tl-split" id="splitBtn" aria-label="現在位置でクリップを切る" title="現在位置（白い線）で、クリップを 2 つに切る (b)。編集中のトラックの、現在位置にあるクリップが対象です。分離した音のブロック（♪ の段）を選んでいるときは、そのブロックを切ります">✂<span class="tl-split-lbl"> 切る</span></button>
       <!-- 空白を置く（1210zk から）：編集中のトラックの、現在位置に、何も映らない区間を置く -->
       <button class="btn small tl-split" id="gapBtn" aria-label="現在位置に空白を置く" title="現在位置（白い線）に、空白（何も映らない区間）を置きます。編集中のトラックが対象です。&#10;・クリップの境目：そこに 1 秒の空白を入れます（後ろのクリップは、その分だけ後ろへ動きます）&#10;・クリップの途中：そこで切って、間に入れます&#10;・トラックの終わりより後ろ：トラックの終わりから現在位置までを、空白にします&#10;空白の長さは、右端のドラッグか、プロパティで変えられます"><span class="tl-split-lbl">＋ </span>空白</button>
+      <!-- OTIO 書き出し（1210zo から）：いまの編集結果（タイムラインの並び）を、OpenTimelineIO のファイルにする -->
+      <button class="btn small tl-split" id="otioBtn" aria-label="OTIO 書き出し" title="いまの編集結果（コンポジションタイムライン A・B・C の並び・時間・速さ）を、OpenTimelineIO（.otio）のファイルに書き出します。&#10;DaVinci Resolve など、OTIO を読めるツールで、同じ並びを開けます。動画そのものは入りません（素材の名前・場所だけ）。">OTIO</button>
       <span class="muted tl-info" id="progTlInfo"></span>
       <span class="tl-legend">
           <span class="sk-on">クリップを上下にドラッグ（またはクリップ名の帯をドラッグ）で移動（順番・トラック） ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
@@ -876,6 +878,20 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
   <div class="dlg-actions">
     <button class="btn primary" id="refOk">置く</button>
     <button class="btn" id="refCancel">キャンセル</button>
+  </div>
+</dialog>
+<!-- OTIO 書き出し（1210zo から） -->
+<dialog id="otioDialog" class="otio-dialog">
+  <h3>OTIO 書き出し</h3>
+  <p class="dlg-text muted">いまの編集結果（コンポジションタイムライン A・B・C の並び）を、OpenTimelineIO（.otio）のファイルに書き出します。DaVinci Resolve など、OTIO を読めるツールで、同じ並びを開けます。動画そのものは入りません（素材の名前・場所だけ）。</p>
+  <ul id="otioSummary" class="seq-list"></ul>
+  <label class="field-label" for="otioDir">素材のあるフォルダのパス（空欄でもかまいません）</label>
+  <input type="text" id="otioDir" class="path" spellcheck="false" autocomplete="off" placeholder="例: D:\project\shots　/Users/名前/project/shots">
+  <p class="note">入れておくと、「このパス ＋ ファイル名」を、素材の場所として書きます（このブラウザに覚えておきます）。空欄のときは、ファイル名だけを書きます：.otio を、素材と同じフォルダに保存するか、読み込んだツールで、素材をつなぎ直してください。ブラウザのページからは、素材がどのフォルダにあるかを、知ることができません。</p>
+  <p class="note" id="otioLost" hidden></p>
+  <div class="dlg-actions">
+    <button class="btn primary" id="otioSave" type="button">書き出す</button>
+    <button class="btn" id="otioCancel" type="button">やめる</button>
   </div>
 </dialog>
 <dialog id="seqDialog">

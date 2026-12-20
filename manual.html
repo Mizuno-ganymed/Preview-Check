@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zn の画面で説明しています</span>
+    <span class="ver">版 1210zo の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -916,6 +916,40 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>保存できなかったときは、パネルが自動で開き、そこのボタンから保存し直せます。</li>
   </ul>
   <p>ファイル名は、<code>joined_日時.mp4</code> のように自動で付きます（保存先を聞かれたときは、その場で変えられます）。</p>
+
+  <h3 id="otio">編集結果を、OTIO のファイルで書き出す（ほかの編集ソフトへ渡す）</h3>
+  <p>タイムラインの<b>並び・時間・速さ</b>を、OTIO（OpenTimelineIO。拡張子 <code>.otio</code>）のファイルに書き出せます（1210zo から）。OTIO は、編集ソフトの間で、タイムラインを受け渡すための形式です。DaVinci Resolve など、OTIO を読める編集ソフトで開くと、同じ並びのタイムラインができます。<b>動画そのものは入りません</b>（「どの素材の、どこからどこまでを、どの順に」だけを書いた、小さなファイルです）。</p>
+  <figure>
+    <img src="manual-img/otio.webp" width="1440" height="900" alt="OTIO 書き出しの画面。入るものの数（映像トラック・音声トラック・クリップ・空白・速さを変えた区間）と、素材のあるフォルダのパスを書く欄、書き出す・やめるのボタンがある">
+    <figcaption>コンポジションタイムラインの見出しの「OTIO」を押すと出る画面</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>コンポジション表示にして、コンポジションタイムラインの見出しの <span class="ui">OTIO</span>（<span class="ui">＋ 空白</span> の隣）を押します。</p></li>
+    <li><p>画面に、書き出すものの数（映像トラック・音声トラック・クリップ・空白など）が出ます。</p></li>
+    <li><p><b>素材のあるフォルダのパス</b>を書きます（例：<code>D:\project\cut012\mov</code>、Mac は <code>/Users/名前/project/mov</code>）。ブラウザは、読み込んだ動画が、パソコンのどこにあるかを知ることができないので、ここに書いたパスと、ファイル名をつないで、素材の場所として書きます。空欄のままでもかまいません（そのときは、ファイル名だけを書きます）。書いたパスは、このブラウザが覚えます。</p></li>
+    <li><p><span class="ui">書き出す</span> を押して、保存先を選びます。</p></li>
+  </ol>
+  <div class="tbl"><table class="wrap">
+    <tr><th>ツールの中のもの</th><th>OTIO のファイルでは</th></tr>
+    <tr><td>タイムライン A・B・C</td><td>映像トラック（重ねる順に、下から）。非表示のタイムラインは、オフのトラックになります。何も置いていないタイムラインは、書きません</td></tr>
+    <tr><td>クリップ（イン点・アウト点・切ったもの）</td><td>クリップ。始まりは、元の動画のフレーム番号（0 から）、長さは、コンポジションのフレーム数</td></tr>
+    <tr><td>空白</td><td>ギャップ（何もない区間）</td></tr>
+    <tr><td>伸縮率（尺を伸び縮みさせたクリップ）</td><td>速さの効果（LinearTimeWarp）。値は、速さです（尺 0.5 倍 ＝ 2 倍速なら 2、尺 2 倍 ＝ 半分の速さなら 0.5）</td></tr>
+    <tr><td>静止（頭・終わり・途中）</td><td>その 1 フレームを止めたクリップ（FreezeFrame）</td></tr>
+    <tr><td>逆再生</td><td>速さの効果を、マイナスの値で（−1 など）</td></tr>
+    <tr><td>静止画</td><td>画像ファイルを指すクリップ</td></tr>
+    <tr><td>PNG 連番</td><td>連番の素材（ファイル名の決まり・始まりの番号・fps）</td></tr>
+    <tr><td>音声（音声がオンのクリップ）</td><td>タイムラインごとの音声トラック（「A（音声）」など）。音の出る区間だけが、クリップになります</td></tr>
+    <tr><td>分離した音（♪ の段）</td><td>別の音声トラック（「♪ 1」など）</td></tr>
+    <tr><td>クリップのメモ・テキスト</td><td>マーカー（文字と位置だけ）</td></tr>
+  </table></div>
+  <ul>
+    <li><b>入らないもの</b>：左右・上下の反転、スライド（位置・スケール・回転）、キーイング、マスク、不透明度、音量、テキストの見た目・読み上げの声、鉛筆の線。OTIO の標準の形では表せないためです（どのクリップに使っていたかは、参考の情報として、ファイルの中に書いてあります）。使っているときは、画面に、数といっしょに出ます。</li>
+    <li><b>速さ・静止・逆再生</b>は、読み込む編集ソフトによっては、再現されないことがあります（並びと長さは、そのまま入ります）。</li>
+    <li><b>時刻は 0 から</b>です。元の動画のタイムコード（撮影時刻など）は、ブラウザでは読めないので、使いません。</li>
+    <li>素材が見つからないと言われたときは、読み込んだ編集ソフトで、素材をつなぎ直してください（フォルダのパスを空欄にしたときは、<code>.otio</code> を、素材と同じフォルダに置くと、見つかることがあります）。</li>
+    <li>録画中は、押せません。スマホ用の画面には、このボタンはありません。</li>
+  </ul>
 </section>
 
 <!-- ============================================================ -->
@@ -1198,7 +1232,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zn）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zo）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
