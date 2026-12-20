@@ -3987,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zl'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-20 02:44:35'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zm'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-20 10:00:52'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -9510,6 +9510,7 @@
     }
     const kept = Object.keys(handles).length;
     if (kept) { try { await kvSet('proj.' + project.id, { name, saved: Date.now(), media: handles }); } catch { /* 覚えられない環境：開くときに選び直す */ } }
+    if (kept) await rememberKnown(doc.media.filter((m) => handles[m.id]).map((m) => [m, handles[m.id]]));
     Object.assign(project, { handle: handle || null, name, dirty: false });
     renderProjectName();
     const needs = doc.media.filter((m) => m.kind !== 'image').length;
@@ -9517,6 +9518,44 @@
     else if (!kept) toast(`プロジェクト「${name}」を保存しました（開くときに、動画を選び直します）`, null, 5000);
     else showMessage(`プロジェクト「${name}」を保存しました。\n\n次のものは、場所を覚えられませんでした（開くときに選び直します）：\n・${lost.join('\n・')}\n\n字幕エディタで作った動画などは、いちどファイルに保存してから読み込むと、場所を覚えられます。`);
     return true;
+  }
+
+  // ---- 動画の場所を覚える（1210zm から、次の 2 つを足した）
+  //   ・このブラウザが場所を知っている動画・連番を、プロジェクトをまたいで覚える（名前と大きさで引く）
+  //   ・プロジェクトを開いたときにも、そのプロジェクトの動画の場所を覚える（選び直して開いたあと、保存しなくても、次からは、そのまま開ける）
+  // それまでは、プロジェクトごとに、保存のたびに変わる番号（media の id）だけで覚えていたので、
+  // 同じプロジェクトの、前の保存のファイル（写し・別の版）を開くと、全部「選び直してください」になった
+  const KNOWN_KEY = 'media.known', KNOWN_MAX = 400;
+  const knownKey = (m) => (m.kind === 'seq' ? `s|${m.name}|${(m.files || []).length}` : `v|${m.name}|${m.size}`);
+  async function rememberKnown(pairs) { // pairs：[media, ハンドル] の並び
+    if (!pairs.length) return;
+    try {
+      const all = (await kvGet(KNOWN_KEY)) || {};
+      const now = Date.now();
+      for (const [m, h] of pairs) all[knownKey(m)] = { h, t: now };
+      const keys = Object.keys(all);
+      if (keys.length > KNOWN_MAX) for (const k of keys.sort((x, y) => all[x].t - all[y].t).slice(0, keys.length - KNOWN_MAX)) delete all[k];
+      await kvSet(KNOWN_KEY, all);
+    } catch { /* 覚えられない環境 */ }
+  }
+  async function rememberOpened(o) {
+    const media = {}, pairs = [];
+    for (const m of o.doc.media) {
+      const r = o.res.get(m.id);
+      if (!r || r.state !== 'ok' || m.kind === 'image') continue;
+      let h = null;
+      if (m.kind === 'seq') { const d = r.files && r.files.length ? fileDirs.get(r.files[0]) : null; if (d && r.files.every((f) => fileDirs.get(f) === d)) h = d; }
+      else h = fileHandles.get(r.file) || null;
+      if (h) { media[m.id] = h; pairs.push([m, h]); }
+    }
+    if (!pairs.length) return;
+    if (o.doc.id) {
+      try {
+        const old = await kvGet('proj.' + o.doc.id);
+        await kvSet('proj.' + o.doc.id, { name: o.name, saved: Date.now(), media: { ...((old && old.media) || {}), ...media } });
+      } catch { /* 覚えられない環境 */ }
+    }
+    await rememberKnown(pairs);
   }
 
   // ---- 開く
@@ -9626,8 +9665,9 @@
     if (nAsk && opening.tried) lines.push(`まだ ${nAsk} つ、読む許可が出ていません。ブラウザの確認は、1 回に 1 つずつしか出ないことがあります。もう一度「許可して読み込む」を押してください。` + (noDir0() ? '' : '\n何度も確認が出るときは、「フォルダから探す…」で、動画の入っているフォルダを選ぶと、まとめて読み込めます。'));
     else if (nAsk) lines.push('このブラウザが覚えている場所から読み込みます。「許可して読み込む」を押すと、ブラウザが確認を出すので、許可してください（動画が何本もあるときは、確認が続けて出ることがあります）。');
     const noDir = document.body.classList.contains('mobile');
-    if (nMiss) lines.push(noDir ? '✕ のものは、「動画を選ぶ…」で選び直してください（ファイルの名前で合わせます）。'
-      : '✕ のものは、「動画を選ぶ…」か「フォルダから探す…」で選び直してください（ファイルの名前で合わせます。PNG 連番は、フォルダごと）。');
+    if (nMiss) lines.push((noDir ? '✕ のものは、「動画を選ぶ…」で選び直してください（ファイルの名前で合わせます）。'
+      : '✕ のものは、このブラウザが場所を覚えていません。「フォルダから探す…」で、動画の入っているフォルダを選ぶと、名前で探して、まとめて読み込みます（下のフォルダの中も探します。PNG 連番は、フォルダごと）。「動画を選ぶ…」で、ファイルを選ぶこともできます。')
+      + '\n一度開くと、このブラウザが場所を覚えるので、次からは選び直さずに開けます。');
     if (!nAsk && !nMiss) lines.push(needs.length ? 'すべての動画が見つかりました。' : '');
     note.textContent = lines.filter(Boolean).join('\n');
     $('#projGrant').hidden = !nAsk;
@@ -9657,7 +9697,31 @@
     try { stored = doc.id ? await kvGet('proj.' + doc.id) : null; } catch { stored = null; }
     const media = (stored && stored.media) || {};
     const o = { doc, name: file.name.replace(/\.(mcvproj|json)$/i, ''), handle: handle || null, res: new Map() };
-    for (const m of doc.media) o.res.set(m.id, await resolveStored(m, media[m.id], false));
+    let known = null;
+    for (const m of doc.media) {
+      let r = await resolveStored(m, media[m.id], false);
+      if (r.state === 'miss' && m.kind !== 'image' && !media[m.id]) {
+        // この保存の番号では、覚えていない（同じプロジェクトの前の保存・写し、ほかのプロジェクトで読み込んだ動画 など）
+        //   1. 同じプロジェクトで覚えている場所から、名前で探す（同じ名前が 2 つあるときは、使わない）
+        //   2. このブラウザが知っている場所から、名前と大きさで探す
+        const mine = Object.values(media).filter((h) => h && (m.kind === 'video' ? h.kind === 'file' && h.name === m.name : h.kind === 'directory'));
+        const uniq = []; // 同じファイルを、前の保存の番号でも覚えていることがある：同じものは 1 つに数える
+        for (const h of mine) {
+          let dup = false;
+          for (const u of uniq) { try { if (await u.isSameEntry(h)) { dup = true; break; } } catch { /* 比べられない：別のものとして数える */ } }
+          if (!dup) uniq.push(h);
+        }
+        const cands = uniq.length === 1 ? uniq : [];
+        if (known === null) { try { known = (await kvGet(KNOWN_KEY)) || {}; } catch { known = {}; } }
+        const k = known[knownKey(m)];
+        if (k && k.h) cands.push(k.h);
+        for (const h of cands) {
+          const r2 = await resolveStored(m, h, false);
+          if (r2.state !== 'miss') { r = r2; break; }
+        }
+      }
+      o.res.set(m.id, r);
+    }
     opening = o;
     // すべて読めて、いま開いているものもないとき：そのまま開く
     if (openNeeds().every((m) => o.res.get(m.id).state === 'ok') && !anyMedia() && !texts.length) { await finishOpen(); return; }
@@ -9671,6 +9735,7 @@
     opening = null;
     if ($('#projDialog').open) $('#projDialog').close();
     await loadProject(o);
+    await rememberOpened(o);
   }
   // 保存されていたクリップの編集内容を、クリップに入れる（動画は、長さが分かってから呼ぶ）
   function applyClipDoc(c, d) {
