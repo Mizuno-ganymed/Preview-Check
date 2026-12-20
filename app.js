@@ -3987,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zm'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-20 10:00:52'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zn'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-20 13:06:34'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4277,6 +4277,99 @@
     applyOutputSize();
     refreshAll();
     toast(`静止画 ${files.length} 枚を読み込みました${auto ? '' : '（左の「ソース」から、タイムラインに置きます）'}`);
+  }
+  /*
+   * クリップボードの画像を貼り付ける（1210zn から）
+   *   Ctrl+V（Mac は ⌘V）か、「貼り付け」ボタンで、クリップボードの画像を、静止画の素材として読み込む。
+   *   元のファイルが無い絵なので、プロジェクトを保存するときに、画像ファイルとして、プロジェクトファイルと同じ場所にも保存する（下の savePastedNear）。
+   *   プロジェクトファイルの中にも、ほかの静止画と同じように入っている（開くときは、そちらを使う）
+   *   pasted：貼り付けた画像（File）→ { saved：画像ファイルとして保存したか }
+   */
+  const pasted = new WeakMap();
+  const PASTE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+  const pasteKey = () => (/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘V' : 'Ctrl+V');
+  function pasteName(name, type, used) {
+    const ext = type === 'image/jpeg' ? '.jpg' : type === 'image/webp' ? '.webp' : '.png';
+    let base;
+    // 名前の付いていない絵（画面の写し・ほかのツールでコピーした絵。ブラウザは image.png という名前で渡す）：日時で名前を付ける
+    if (!name || /^image\.[a-z0-9]+$/i.test(name)) {
+      const d = new Date(), p = (n) => String(n).padStart(2, '0');
+      base = `paste_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    } else base = name.replace(/\.[A-Za-z0-9]+$/, '');
+    let out = base + ext;
+    for (let n = 2; used.has(out.toLowerCase()); n++) out = `${base}_${n}${ext}`;
+    used.add(out.toLowerCase());
+    return out;
+  }
+  async function pastedFile(blob, name, used) {
+    let b = blob;
+    if (!PASTE_TYPES.includes(b.type)) { // BMP・GIF など：PNG にして読む
+      const bmp = await createImageBitmap(b);
+      const cv = document.createElement('canvas');
+      cv.width = bmp.width; cv.height = bmp.height;
+      cv.getContext('2d').drawImage(bmp, 0, 0);
+      b = await new Promise((res) => cv.toBlob(res, 'image/png'));
+      if (!b) throw new Error('png');
+    }
+    return new File([b], pasteName(name, b.type, used), { type: b.type, lastModified: Date.now() });
+  }
+  // items：[{ blob, name }]。読み込めた枚数を返す
+  async function addPastedImages(items, anchor) {
+    if (blockedWhileRec()) return 0;
+    const used = new Set(everyClip().filter((c) => c.still).map((c) => String(c.name).toLowerCase()));
+    const files = [];
+    for (const it of items) { try { files.push(await pastedFile(it.blob, it.name, used)); } catch { /* 読めない画像 */ } }
+    if (!files.length) { toast('貼り付けた画像を、読めませんでした', anchor); return 0; }
+    if (files.length > STILL_MANY) { addStills(files); return 0; } // 多すぎるときの案内は、addStills が出す
+    for (const f of files) pasted.set(f, { saved: false });
+    addStills(files);
+    toast(`クリップボードの画像を、静止画の素材として読み込みました（${files.length === 1 ? files[0].name : files.length + ' 枚'}）。\nプロジェクトを保存すると、画像ファイルとして、プロジェクトファイルと同じ場所にも保存します`, anchor, 4200);
+    return files.length;
+  }
+  document.addEventListener('paste', (e) => {
+    const t = e.target, tag = ((t && t.tagName) || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'select' || (tag === 'input' && !['button', 'checkbox', 'radio', 'range', 'color', 'file'].includes(t.type)) || (t && t.isContentEditable)) return;
+    if (document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden) return;
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const imgs = [];
+    for (const f of cd.files || []) if (f.type.startsWith('image/')) imgs.push({ blob: f, name: f.name });
+    if (!imgs.length) for (const it of cd.items || []) {
+      if (it.kind !== 'file' || !it.type.startsWith('image/')) continue;
+      const f = it.getAsFile();
+      if (f) imgs.push({ blob: f, name: f.name });
+    }
+    if (!imgs.length) return; // 画像でないもの（文字など）は、何もしない
+    e.preventDefault();
+    addPastedImages(imgs);
+  });
+  // 「貼り付け」ボタン：クリップボードを読む（ブラウザが、読んでよいかを聞くことがある）
+  async function pasteFromButton(anchor) {
+    if (blockedWhileRec()) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+      toast(`このブラウザでは、ボタンからは貼り付けられません。${pasteKey()} で貼り付けてください`, anchor, 4000);
+      return;
+    }
+    let items;
+    try { items = await navigator.clipboard.read(); }
+    catch (e) {
+      toast(`クリップボードを読めませんでした（許可されなかったか、この表示では使えません）。${pasteKey()} でも貼り付けられます`, anchor, 4500);
+      return;
+    }
+    const imgs = [];
+    for (const it of items) {
+      const type = it.types.find((x) => PASTE_TYPES.includes(x)) || it.types.find((x) => x.startsWith('image/'));
+      if (!type) continue;
+      try { imgs.push({ blob: await it.getType(type), name: '' }); } catch { /* 読めない形式 */ }
+    }
+    if (!imgs.length) { toast('クリップボードに、画像がありません（画像をコピーしてから、押してください）', anchor, 3500); return; }
+    await addPastedImages(imgs, anchor);
+  }
+  // まだ画像ファイルにしていない、貼り付けた静止画（all = true：保存済みのものも）
+  function pastedFiles(all) {
+    const out = [];
+    for (const c of everyClip()) if (c.still && c.file && pasted.has(c.file) && !out.includes(c.file) && (all || !pasted.get(c.file).saved)) out.push(c.file);
+    return out;
   }
   const SEQ_FPS_KEY = 'checkEditor.seqFps';
   function askSeqFps(sequences) {
@@ -6421,7 +6514,7 @@
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`),
         // 音声が on のクリップの印（左の一覧が素材だけになったので、クリップごとの音声の状態は、ここに出す。off・音声なしは、何も出さない）
         c.sep ? el('span', { class: 'pc-audio pc-sep', title: '音を分離しています（音は、いちばん下の ♪ の段。右クリックで出る「戻」で、元に戻せます）' }, '♪↓')
@@ -6823,11 +6916,55 @@
    *   スマホ・タブレット（指）：クリップを長押ししてから、そのまま動かす（上の progTl の pointerdown）
    *   落とす場所は、指・マウスのある段（トラック）の、目印の線の位置
    * clipMover は、動かしている間の見た目（move）と、離したときの入れ替え（end）を受け持つ
+   *
+   * 左右にずらす（1210zn から）：同じ段の中で左右に動かすと、順番は変えずに、クリップの始まる時刻をずらす。
+   *   ・ずらせるのは、トラックの最後のクリップ（右へ。前に空白が入る）と、となりに空白のあるクリップ（空白の分だけ）
+   *   ・前の空白と後ろの空白が、動かした分だけ伸び縮みする（その先のクリップは動かない）。0 フレームになった空白は消す
+   *   ・となりのクリップ（空白でないもの）の真ん中を越えるまで動かすと、これまでどおり、順番の入れ替えになる
+   *   ・空白そのもの・となりに空白のない途中のクリップは、これまでどおり（順番の入れ替えだけ）
    */
+  // クリップ c を、d フレームずらす（＋ 右、－ 左）。動かせる範囲に丸める。動いたフレーム数を返す
+  async function slideClip(tr, c, d) {
+    const blank = await blankFile();
+    const list = tr.clips, fps = settings.fps;
+    const i = list.indexOf(c);
+    if (i < 0 || c.gap) return 0;
+    const gl = list[i - 1] && list[i - 1].gap ? list[i - 1] : null;
+    const gr = list[i + 1] && list[i + 1].gap ? list[i + 1] : null;
+    const hasNext = !!list[i + (gr ? 2 : 1)];
+    d = clamp(Math.round(d), gl ? -clipOutFrames(gl) : 0, !hasNext ? Infinity : gr ? clipOutFrames(gr) : 0);
+    if (!d || !isFinite(d)) return 0;
+    stop();
+    commit();
+    const drop = (g) => { list.splice(list.indexOf(g), 1); g.video.pause(); };
+    const res = { d, left: 0, right: null, dropped: 0 };
+    if (gl) {
+      const n = clipOutFrames(gl) + d;
+      if (n <= 0) { drop(gl); res.dropped++; } else { setStillDuration(gl, n / fps); res.left = n; }
+    } else if (d > 0) { list.splice(list.indexOf(c), 0, makeStillClip(blank, d / fps, tr, true)); res.left = d; }
+    if (gr) {
+      const n = clipOutFrames(gr) - d;
+      if (n <= 0) { drop(gr); res.dropped++; res.right = hasNext ? 0 : null; } else { setStillDuration(gr, n / fps); res.right = n; }
+    } else if (d < 0 && hasNext) { list.splice(list.indexOf(c) + 1, 0, makeStillClip(blank, -d / fps, tr, true)); res.right = -d; }
+    for (const x of list) updateClipGain(x);
+    return res;
+  }
   function clipMover(c, x0) {
     const block = [...progTrack.querySelectorAll('.pclip')].find((b) => b._clip === c);
     if (!block) return null;
     const srcTr = trackOf(c);
+    // 左右にずらせる範囲（フレーム）。となりの空白の長さまで。最後のクリップは、右へはいくらでも
+    const sl = (() => {
+      const list = srcTr.clips, i = list.indexOf(c);
+      if (c.gap || i < 0) return null;
+      const gl = list[i - 1] && list[i - 1].gap ? list[i - 1] : null;
+      const gr = list[i + 1] && list[i + 1].gap ? list[i + 1] : null;
+      const prev = list[i - (gl ? 2 : 1)] || null, next = list[i + (gr ? 2 : 1)] || null;
+      const min = gl ? -clipOutFrames(gl) : 0, max = !next ? Infinity : gr ? clipOutFrames(gr) : 0;
+      if (!(min < 0 || max > 0)) return null;
+      const frames = Math.max(1, clipOutFrames(c));
+      return { min, max, prev, next, glF: gl ? clipOutFrames(gl) : 0, grF: gr ? clipOutFrames(gr) : 0, hasGr: !!gr, pxF: block.getBoundingClientRect().width / frames };
+    })();
     const tr = progTrack.getBoundingClientRect();
     const srcTop = block.parentElement.getBoundingClientRect().top;
     // 段（トラック）ごとに、ほかのクリップの位置を覚えておく（動かしている間は描き直さない）
@@ -6847,6 +6984,21 @@
       }
       // 指・マウスのある段。段の外（上・下）へ出たら、いちばん近い段
       const ln = lanes.find((l) => ev.clientY < l.bottom + 2) || lanes[lanes.length - 1];
+      // 同じ段の中で、となりのクリップ（空白でないもの）の真ん中を越えていない間は、左右にずらす
+      if (sl && ln.track === srcTr && sl.pxF > 0) {
+        const L = sl.prev && ln.others.find((o) => o.clip === sl.prev), Rr = sl.next && ln.others.find((o) => o.clip === sl.next);
+        if (!(L && ev.clientX < L.mid) && !(Rr && ev.clientX > Rr.mid)) {
+          const d = clamp(Math.round((ev.clientX - x0) / sl.pxF), sl.min, sl.max);
+          target = { slide: d };
+          block.style.transform = `translate(${d * sl.pxF}px, 0px)`;
+          for (const l of lanes) l.lane.classList.remove('drop-lane');
+          mark.remove();
+          const nl = Math.max(0, sl.glF + d), nr = sl.next ? (sl.hasGr ? sl.grF - d : Math.max(0, -d)) : null;
+          showTip(ev.clientX, tr.top, !d ? (ev.clientX < x0 && !sl.min ? 'これより左へは、ずらせません' : ev.clientX > x0 && !sl.max ? 'これより右へは、ずらせません' : 'そのまま')
+            : `${d > 0 ? '右' : '左'}へ ${Math.abs(d)} フレーム（前の空白 ${nl} フレーム${nr != null ? `・後ろの空白 ${nr} フレーム` : ''}）`);
+          return;
+        }
+      }
       const before = ln.others.find((o) => ev.clientX < o.mid) || null;
       target = { ln, before };
       block.style.transform = `translate(${ev.clientX - x0}px, ${ln.top - srcTop}px)`;
@@ -6864,6 +7016,27 @@
       document.body.classList.remove('clip-moving');
       hideTip();
       if (!started || !target || cancel) return;
+      if (target.slide != null) {
+        // 左右にずらす：前後の空白を、動かした分だけ伸び縮みさせる
+        if (!target.slide) { renderProgramTimeline(); return; }
+        slideClip(srcTr, c, target.slide).then((r) => {
+          if (!r) { renderProgramTimeline(); return; }
+          if (srcTr.id !== activeTid) setActiveTrack(srcTr.id, false);
+          buildPieces();
+          state.selAudio = null; state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+          const st = clipStartOut(c);
+          if (st != null) {
+            if (state.mode !== 'program') setMode('program');
+            seekProgram(st);
+          }
+          refreshAll();
+          const parts = [];
+          parts.push(r.left ? `前の空白 ${r.left} フレーム` : '前の空白なし');
+          if (r.right != null) parts.push(r.right ? `後ろの空白 ${r.right} フレーム` : '後ろの空白なし');
+          toast(`${c.name} を、${r.d > 0 ? '右' : '左'}へ ${Math.abs(r.d)} フレームずらしました（${parts.join('・')}${r.dropped ? '。0 フレームになった空白は、消しました' : ''}）`, null, 3200);
+        });
+        return;
+      }
       const dst = target.ln.track;
       const to = target.before ? dst.clips.indexOf(target.before.clip) : dst.clips.length;
       if (dst === srcTr) {
@@ -9288,7 +9461,7 @@
   const PROJ_FORMAT = 2; // 2：音の分離（1210zg から）。分離を使っていないプロジェクトは、これまでどおり 1 で保存する（前の版でも開ける）
   const PROJ_TYPES = [{ description: 'MotionCheck Video プロジェクト', accept: { 'application/json': [PROJ_EXT] } }];
   const VIDEO_EXTS = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.ogv', '.avi'];
-  const project = { id: null, name: '', handle: null, dirty: false };
+  const project = { id: null, name: '', handle: null, dirty: false, dir: null }; // dir：プロジェクトファイルのあるフォルダ（貼り付けた静止画の保存先。1210zn から）
   const fileHandles = new WeakMap(); // File → FileSystemFileHandle
   const fileDirs = new WeakMap();    // File → 入っているフォルダ（FileSystemDirectoryHandle）。PNG 連番の場所として覚える
   // ファイルの場所（ハンドル）を受け取れるか：Chrome / Edge で、このページを直接開いているとき（スマホ用の画面では、端末のふつうの選択画面を使う）
@@ -9397,7 +9570,7 @@
       if (midOf.has(c.file)) return midOf.get(c.file);
       const mid = 'm' + (media.length + 1) + Math.random().toString(36).slice(2, 7);
       midOf.set(c.file, mid);
-      if (c.still) media.push({ id: mid, kind: 'image', name: c.name, data: await readDataUrl(c.file) });
+      if (c.still) media.push(Object.assign({ id: mid, kind: 'image', name: c.name, data: await readDataUrl(c.file) }, pasted.has(c.file) ? { paste: 1 } : null)); // paste：貼り付けた静止画（1210zn から）
       else if (c.seq) {
         const files = c.seq.files;
         media.push({ id: mid, kind: 'seq', name: c.seq.name, fps: c.seq.fps, files: files.map((f) => f.name), size: c.seq.size });
@@ -9513,11 +9686,90 @@
     if (kept) await rememberKnown(doc.media.filter((m) => handles[m.id]).map((m) => [m, handles[m.id]]));
     Object.assign(project, { handle: handle || null, name, dirty: false });
     renderProjectName();
+    // 貼り付けた静止画を、画像ファイルとして、プロジェクトファイルと同じ場所に保存する（1210zn から）
+    //   保存先を選び直したとき（はじめての保存・名前を付けて保存）は全部、上書きのときは、まだ出していないものだけ
+    const pics = pastedFiles(handle || target ? fresh : !!saveAs);
+    const pic = pics.length ? await savePastedNear(pics, handle, target) : '';
     const needs = doc.media.filter((m) => m.kind !== 'image').length;
-    if (!needs || (kept && !lost.length)) toast(`プロジェクト「${name}」を保存しました`, null, 2600);
-    else if (!kept) toast(`プロジェクト「${name}」を保存しました（開くときに、動画を選び直します）`, null, 5000);
-    else showMessage(`プロジェクト「${name}」を保存しました。\n\n次のものは、場所を覚えられませんでした（開くときに選び直します）：\n・${lost.join('\n・')}\n\n字幕エディタで作った動画などは、いちどファイルに保存してから読み込むと、場所を覚えられます。`);
+    if (!needs || (kept && !lost.length)) toast(`プロジェクト「${name}」を保存しました${pic ? '\n' + pic : ''}`, null, pic ? 4600 : 2600);
+    else if (!kept) toast(`プロジェクト「${name}」を保存しました（開くときに、動画を選び直します）${pic ? '\n' + pic : ''}`, null, 5000);
+    else showMessage((pic ? pic + '\n\n' : '') + `プロジェクト「${name}」を保存しました。\n\n次のものは、場所を覚えられませんでした（開くときに選び直します）：\n・${lost.join('\n・')}\n\n字幕エディタで作った動画などは、いちどファイルに保存してから読み込むと、場所を覚えられます。`);
     return true;
+  }
+
+  /*
+   * 貼り付けた静止画を、画像ファイルとして、プロジェクトファイルと同じ場所に保存する（1210zn から）。結果を知らせる文を返す
+   *   Chrome / Edge（保存先を選べるとき）：プロジェクトファイルのあるフォルダを、1 回選んでもらう
+   *     （ブラウザは、保存したファイルの「となり」には書かせてくれない。フォルダを選んでもらうと書ける。このプロジェクトでは、次からは聞かない）
+   *   デスクトップアプリ：プロジェクトファイルと同じフォルダに、そのまま書く
+   *   そのほか（保存先を選べないブラウザ・公開ページ）：プロジェクトファイルと同じく、ブラウザの保存先（ダウンロード）に保存する
+   *   同じ名前のファイルが、もうあるとき：同じ大きさなら、そのまま（書かない）。違う大きさなら、名前に _2 … を付けて書く（上書きしない）
+   */
+  async function savePastedNear(pics, handle, target) {
+    let done = 0, where = '同じフォルダ';
+    const ok = (f) => { pasted.get(f).saved = true; done++; };
+    try {
+      if (handle) {
+        const dir = await projectDirFor(handle, pics.length);
+        if (!dir) return `貼り付けた静止画 ${pics.length} 枚は、まだ画像ファイルにしていません（プロジェクトファイルの中には、入っています。次に保存するときに、もう一度聞きます）`;
+        for (const f of pics) {
+          let name = f.name;
+          for (let n = 2; ; n++) {
+            let cur = null;
+            try { cur = await (await dir.getFileHandle(name)).getFile(); } catch { /* 無い */ }
+            if (!cur) { const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(f); await w.close(); break; }
+            if (cur.size === f.size) break; // 同じものが、もうある
+            name = f.name.replace(/(\.[A-Za-z0-9]+)?$/, `_${n}$1`);
+          }
+          ok(f);
+        }
+      } else if (target && target.kind === 'path') {
+        const cut = Math.max(target.path.lastIndexOf('/'), target.path.lastIndexOf('\\'));
+        const folder = cut > 0 ? target.path.slice(0, cut) : '';
+        for (const f of pics) {
+          const full = folder ? joinPath(folder, f.name) : f.name;
+          if (!(await desktop.fs.exists(full))) await desktop.fs.writeFile(full, new Uint8Array(await f.arrayBuffer()));
+          ok(f);
+        }
+      } else {
+        where = '同じ保存先（ブラウザの保存先）';
+        for (const f of pics) {
+          if ((await download(f, f.name)) === false) break;
+          ok(f);
+          await new Promise((r) => setTimeout(r, 250)); // 続けて保存すると、取りこぼすブラウザがある
+        }
+      }
+    } catch (e) { console.error(e); }
+    const left = pics.length - done;
+    return (done ? `貼り付けた静止画 ${done} 枚も、画像ファイルとして、${where}に保存しました` : '')
+      + (left ? `${done ? '。' : ''}貼り付けた静止画 ${left} 枚は、画像ファイルにできませんでした（プロジェクトファイルの中には、入っています。次に保存するときに、もう一度保存します）` : '');
+  }
+  // プロジェクトファイル（handle）のあるフォルダ。覚えていなければ、選んでもらう（やめたときは null）
+  async function projectDirFor(handle, n) {
+    if (!window.showDirectoryPicker) return null;
+    const same = async (d) => { try { const p = await d.resolve(handle); return !!p && p.length === 1; } catch { return false; } };
+    const writable = async (d) => {
+      try { return (await d.queryPermission({ mode: 'readwrite' })) === 'granted' || (await d.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch { return false; }
+    };
+    let d = project.dir;
+    if (!d && project.id) { try { const k = await kvGet('projdir.' + project.id); if (k && k.kind === 'directory') d = k; } catch { /* 覚えられない環境 */ } }
+    if (d && (await writable(d)) && (await same(d))) { project.dir = d; return d; }
+    let msg = `貼り付けた静止画が ${n} 枚あります。画像ファイルとして、プロジェクトファイルと同じフォルダに保存します。\n\n次の画面で、プロジェクトファイル（${handle.name}）を保存したフォルダを、選んでください。\n（ブラウザの決まりで、フォルダは、選んでもらわないと書き込めません。このプロジェクトでは、次からは聞きません）`;
+    for (;;) {
+      if (!(await askDialog(msg, 'フォルダを選ぶ', 'あとで'))) return null;
+      let h;
+      try { h = await window.showDirectoryPicker({ id: 'motioncheck-project', mode: 'readwrite', startIn: handle }); }
+      catch (e) {
+        if (!(e && e.name === 'AbortError')) showMessage('フォルダを選べませんでした: ' + ((e && e.message) || e));
+        return null;
+      }
+      if (await same(h)) {
+        project.dir = h;
+        try { await kvSet('projdir.' + project.id, h); } catch { /* 覚えられない環境：次に開いたときに、もう一度選ぶ */ }
+        return h;
+      }
+      msg = `選んだフォルダ「${h.name}」には、プロジェクトファイル（${handle.name}）がありません。\n\nプロジェクトファイルを保存したフォルダを、選んでください。`;
+    }
   }
 
   // ---- 動画の場所を覚える（1210zm から、次の 2 つを足した）
@@ -9578,6 +9830,8 @@
   async function resolveStored(m, h, ask) {
     if (m.kind === 'image') {
       const f = dataUrlFile(m.data, m.name || 'image.png');
+      // 貼り付けた静止画：保存したプロジェクトを開いたものは、画像ファイルは、保存したときに出してある（「名前を付けて保存」では、新しい場所にも出す）
+      if (f && m.paste) pasted.set(f, { saved: true });
       return f ? { state: 'ok', file: f, note: '' } : { state: 'miss', note: '画像を読めません' };
     }
     if (!h || typeof h.queryPermission !== 'function') return { state: 'miss', note: '' };
@@ -9873,7 +10127,7 @@
     }
     undoStack.length = 0;
     redoStack.length = 0;
-    Object.assign(project, { id: doc.id || newProjId(), name: o.name, handle: o.handle && typeof o.handle.createWritable === 'function' ? o.handle : null, dirty: false });
+    Object.assign(project, { id: doc.id || newProjId(), name: o.name, handle: o.handle && typeof o.handle.createWritable === 'function' ? o.handle : null, dirty: false, dir: null });
     renderProjectName();
     refreshAll();
     toast(missing ? `プロジェクト「${o.name}」を開きました（見つからなかった ${missing} つは、空白にしてあります）` : `プロジェクト「${o.name}」を開きました`, null, missing ? 5000 : 2600);
@@ -9970,7 +10224,7 @@
     stop();
     if (pipClip && pipClip.pipVideo) pipClip.pipVideo.pause();
     if (anyMedia() || texts.length) commit();
-    Object.assign(project, { id: null, name: '', handle: null, dirty: false });
+    Object.assign(project, { id: null, name: '', handle: null, dirty: false, dir: null });
     renderProjectName();
     if (textTool.on) setTextTool(false, true);
     texts = []; textTool.selId = null; textTool.visible = true; textTool.ver++;
@@ -10310,6 +10564,8 @@
   onTap($('#addKeyBtn'), cmdKey);
   onTap($('#splitBtn'), () => cmdCut());
   onTap($('#gapBtn'), () => cmdAddGap());
+  onTap($('#pasteBtn'), () => pasteFromButton($('#pasteBtn')));
+  onTap($('#pasteBtnM'), () => pasteFromButton($('#pasteBtnM')));
   $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)';
 
   // ガイド設定
@@ -11183,7 +11439,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

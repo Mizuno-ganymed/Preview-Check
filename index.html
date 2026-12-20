@@ -85,6 +85,7 @@
           ＋ 連番フォルダ
           <input type="file" id="seqDirInput" webkitdirectory multiple hidden>
         </label>
+        <button class="btn small add" id="pasteBtn" type="button" title="クリップボードの画像を、静止画の素材として読み込みます（Ctrl+V でも貼り付けられます。Mac は ⌘V）。プロジェクトを保存すると、画像ファイルとして、プロジェクトファイルと同じ場所にも保存します">貼り付け</button>
       </span>
     </div>
     <ol id="srcList" class="clip-list src-list" aria-label="素材の一覧"></ol>
@@ -92,6 +93,11 @@
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画を追加」
       <span class="eh-sub pc-only">読み込んだ素材は、ここに並びます。<br>コンポジションのタイムラインへドラッグして、並べます</span>
+    </div>
+    <!-- スマホ・タブレット用：クリップボードの画像を、静止画の素材として読み込む（パソコン用の画面では、上の「貼り付け」ボタン・Ctrl+V） -->
+    <div class="mobile-proj mobile-paste">
+      <span class="mp-label">クリップボードの画像</span>
+      <button class="btn" id="pasteBtnM" type="button" title="クリップボードの画像を、静止画の素材として読み込みます">貼り付け</button>
     </div>
     <!-- スマホ・タブレット用：プロジェクトを開く・保存（上のバーに入りきらないので、ここに置く。パソコン用の画面では、上のバーのボタン） -->
     <div class="mobile-proj" id="mobileProj">
