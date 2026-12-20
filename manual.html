@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zm の画面で説明しています</span>
+    <span class="ver">版 1210zn の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -305,6 +305,18 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>透明のある PNG は、タイムラインを重ねたときに、下の絵が透けて見えます。反転・スライド・キーイングも使えます。静止画は、途中で切れません（長さを変えて、もう 1 つ置きます）。</li>
     <li>絵は、プロジェクトのファイルの中に入れて保存します（選び直さなくても、開けます）。一度に読み込めるのは、20 枚までです。</li>
   </ul>
+  <h4 id="paste">クリップボードの絵を貼り付ける</h4>
+  <p>画面の写し（スクリーンショット）や、ほかのツールでコピーした絵を、ファイルにせずに、そのまま静止画として読み込めます（1210zn から）。</p>
+  <ol class="steps">
+    <li><p>絵をコピーします（画面の写しを撮る、ほかのツールで絵をコピーする、など）。</p></li>
+    <li><p>このツールの画面で <kbd>Ctrl</kbd>+<kbd>v</kbd>（Mac は <kbd>⌘</kbd>+<kbd>v</kbd>）を押します。または、左の <span class="ui">ソース</span> の見出しにある <span class="ui">貼り付け</span> を押します（スマホ用の画面では、ソースの一覧の下にあります）。</p></li>
+    <li><p><span class="ui">ソース</span> に、<code>paste_20261220_153012.png</code> のような名前（貼り付けた日時）の静止画が入ります。あとは、ふつうの静止画と同じように、タイムラインへ置きます。</p></li>
+  </ol>
+  <ul>
+    <li><span class="ui">貼り付け</span> ボタンを押すと、クリップボードを読んでよいかを、ブラウザが聞くことがあります。断ったとき・ボタンから読めないブラウザでは、<kbd>Ctrl</kbd>+<kbd>v</kbd> を使ってください。</li>
+    <li>文字を入れる欄にカーソルがあるときは、貼り付けません（その欄への貼り付けになります）。</li>
+    <li><b>プロジェクトを保存すると、貼り付けた絵は、画像ファイルとして、プロジェクトファイルと同じ場所にも保存します。</b>→ <a href="#project">プロジェクトを保存する・開く</a></li>
+  </ul>
   <div class="note">
     <p>いま見ているフレームの位置に、ほかのタイムラインへ絵を重ねたいときは、<span class="ui">参考画追加</span> が向いています（置く位置と長さを、いまのカットに合わせます）。→ <a href="#lab">実験機能</a></p>
   </div>
@@ -312,7 +324,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h3>ソース（素材の一覧）の使いかた</h3>
   <div class="split">
     <figure>
-      <img src="manual-img/cliplist.webp" width="257" height="270" alt="左のパネル「ソース」。素材が 2 本並び、1 番目の素材にマウスを乗せて、＋・♪・✕ のボタンが出ているところ">
+      <img src="manual-img/cliplist.webp" width="257" height="298" alt="左のパネル「ソース」。素材が 2 本並び、1 番目の素材にマウスを乗せて、＋・♪・✕ のボタンが出ているところ">
       <figcaption>素材にマウスを乗せると、ボタンが出ます</figcaption>
     </figure>
     <div class="split-text">
@@ -370,6 +382,25 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>静止画の途中と、静止（斜線の部分）の途中には、入れられません。クリップの境目へ動かしてから、押してください。</li>
     <li>空白は、プロジェクトにも保存されます。</li>
   </ul>
+  <h4 id="slide">クリップを左右にずらす（空白を、ドラッグで入れる・伸び縮みさせる）</h4>
+  <p>クリップを左右にドラッグして、始まる時刻をずらせます（1210zn から）。前後の空白が、動かした分だけ伸び縮みします。</p>
+  <figure>
+    <img src="manual-img/clipslide.webp" width="1440" height="900" alt="タイムライン A の最後のクリップを、名前の帯をつかんで右へドラッグしているところ。クリップの上に「右へ 12 フレーム（前の空白 12 フレーム）」と出ている">
+    <figcaption>最後のクリップを、右へドラッグしているところ。離すと、前に 12 フレームの空白が入ります</figcaption>
+  </figure>
+  <div class="tbl"><table class="wrap">
+    <tr><th>ドラッグするクリップ</th><th>どうなるか</th></tr>
+    <tr><td>そのタイムラインの、最後（いちばん右）のクリップ</td><td>右へドラッグすると、<b>前に空白が入って</b>、その分だけ後ろから始まります。右へは、いくらでも動かせます。</td></tr>
+    <tr><td>となりに空白のあるクリップ</td><td>動かした側の空白が縮み、反対側の空白が延びます。その先のクリップは、動きません。<b>0 フレームになった空白は、消えます</b>（となりのクリップのところで止まります）。</td></tr>
+    <tr><td>となりに空白のない、途中のクリップ・空白そのもの</td><td>これまでどおり、順番の入れ替えです。</td></tr>
+  </table></div>
+  <ul>
+    <li><b>つかむ場所</b>：パソコンでは、クリップ名の帯（「1. ファイル名」と書かれた部分）を、左右にドラッグします。クリップの絵の部分を左右にドラッグすると、再生位置が動きます。スマホ・タブレットでは、クリップを長押ししてから、左右に動かします。</li>
+    <li>動かしている間は、「右へ 12 フレーム（前の空白 12 フレーム）」のように、動かすフレーム数と、空白の長さが出ます。</li>
+    <li>前にだけ空白があるクリップを左へ動かすと、後ろに空白ができます（後ろのクリップを、動かさないためです）。</li>
+    <li>となりのクリップ（空白でないもの）の真ん中を越えるまで動かすと、これまでどおり、順番の入れ替えになります。上下の段へ動かすと、ほかのタイムラインへ移ります。</li>
+    <li><kbd>Ctrl</kbd>+<kbd>z</kbd> で、元に戻せます。</li>
+  </ul>
 
   <h3>新しく始める</h3>
   <p>上のバーの <span class="ui">＋ 新規プロジェクト</span> を押すと、いまのクリップと編集内容を閉じて、新しく始めます。出力サイズや構図ガイドなどの設定は、そのまま残ります。まちがえて押したときは、<kbd>Ctrl</kbd>+<kbd>z</kbd> で戻せます（ページを閉じると戻せません）。あとで続きをするときは、先に <span class="ui">保存</span> でプロジェクトを保存しておきます。</p>
@@ -397,6 +428,20 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>場所を覚えられるのは、パソコンの Chrome / Edge で、<span class="ui">＋ 動画を追加</span>・<span class="ui">＋ 連番フォルダ</span>・ドラッグ＆ドロップで読み込んだものです。字幕エディタから戻した動画のように、ファイルになっていないものは覚えられないので、保存のときに名前を知らせます（いちどファイルに保存してから、読み込み直してください）。</li>
     <li>PNG 連番は、フォルダの場所を覚えます（<span class="ui">＋ 連番フォルダ</span> か、フォルダごとドロップしたとき）。PNG を 1 枚ずつ選んで読み込んだ連番は、開くときに選び直します。</li>
     <li>ほかのクリップを開いているときに開くと、いまの内容を閉じることを確かめてから、入れ替えます。</li>
+  </ul>
+
+  <h4 id="pastesave">貼り付けた絵は、画像ファイルとしても保存します</h4>
+  <p>クリップボードから貼り付けた静止画（→ <a href="#paste">クリップボードの絵を貼り付ける</a>）は、元のファイルがありません。そこで、プロジェクトを保存するときに、<b>画像ファイルとして、プロジェクトファイルと同じ場所にも保存します</b>（1210zn から）。</p>
+  <div class="tbl"><table class="wrap">
+    <tr><th>使っている環境</th><th>画像ファイルの保存</th></tr>
+    <tr><td>パソコンの Chrome / Edge（保存する場所を選べるとき）</td><td>プロジェクトファイルを保存したあとに、「貼り付けた静止画が ○ 枚あります」と出ます。<span class="ui">フォルダを選ぶ</span> を押して、<b>プロジェクトファイルを保存したフォルダ</b>を選ぶと、そこに画像ファイルができます（選ぶ画面は、その場所から始まります）。同じプロジェクトでは、次からは聞きません。</td></tr>
+    <tr><td>Safari・Firefox・スマホ・タブレット・claude.ai の公開ページ</td><td>プロジェクトファイルに続けて、画像ファイルも、ブラウザの保存先（ふつうは「ダウンロード」）に保存します。</td></tr>
+  </table></div>
+  <ul>
+    <li>フォルダを選んでもらうのは、ブラウザの決まりで、保存したファイルの「となり」に、勝手に書けないためです。違うフォルダを選んだときは、もう一度聞きます。<span class="ui">あとで</span> を押すと、画像ファイルは作らず、次に保存するときに、もう一度聞きます。</li>
+    <li>画像ファイルにするのは、まだ保存していない絵だけです（上書き保存のたびに、保存し直しません）。別の名前で、別の場所に保存したときは、その場所にも保存します。</li>
+    <li>同じ名前で、別の中身のファイルがもうあるときは、上書きせずに、名前に <code>_2</code> を付けて保存します。</li>
+    <li>絵そのものは、プロジェクトファイルの中にも入っています。画像ファイルを動かしたり消したりしても、プロジェクトは開けます。</li>
   </ul>
 
   <h4>保存されるもの・されないもの</h4>
@@ -1061,6 +1106,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd></td><td>やり直し（<kbd>Ctrl</kbd>+<kbd>y</kbd> でも）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>s</kbd></td><td>プロジェクトを保存（<kbd>Shift</kbd> も押すと、別の名前で保存）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>o</kbd></td><td>プロジェクトを開く</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>v</kbd></td><td>クリップボードの画像を、静止画の素材として読み込む</td></tr>
   </table></div>
   <h3>鉛筆</h3>
   <div class="tbl"><table class="keys">
@@ -1152,7 +1198,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zm）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zn）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
