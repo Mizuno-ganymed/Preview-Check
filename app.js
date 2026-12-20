@@ -3987,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zj'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-19 22:09:57'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zl'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-20 02:44:35'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5358,12 +5358,24 @@
       const inp = numInput(Math.max(1, clipOutFrames(c)), { step: 1, min: 1, max: 100000, width: 80, onchange: (v) => { commit(); setStillDuration(c, clamp(Math.round(v), 1, 100000) / settings.fps); refreshAll(); } });
       inp.id = 'stillLen';
       return el('div', { class: 'group', id: 'stillLenGroup' },
-        el('div', { class: 'group-title' }, '静止画の長さ'),
+        el('div', { class: 'group-title' }, c.gap ? '空白の長さ' : '静止画の長さ'),
         el('div', { class: 'row' }, el('span', { class: 'lbl' }, '長さ'), el('div', { class: 'time-field' }, inp, el('span', { class: 'muted' }, `フレーム（${fmt(clipOutDuration(c))}・${settings.fps}fps）`))),
         el('p', { class: 'note' }, isSrc
           ? 'タイムラインに置いたときの長さです。置いたあとは、タイムラインのクリップの右端をドラッグしても変えられます。'
           : 'タイムラインのクリップの右端をドラッグしても、変えられます。'));
     };
+    // 空白（何も映らない区間）：長さだけ
+    if (c.gap && !isSrc) {
+      box.append(
+        el('div', { class: 'group', id: 'gapInfo' },
+          el('div', { class: 'group-title' }, '空白'),
+          el('dl', { class: 'kv' },
+            el('dt', {}, '種類'), el('dd', {}, '空白（何も映らない区間）'),
+            el('dt', {}, '完成時の長さ'), el('dd', {}, `${clipOutFrames(c)} フレーム（${fmt(clipOutDuration(c))}・${settings.fps}fps）`)),
+          el('p', { class: 'note' }, 'この区間は、このトラックには何も映りません（ほかのトラックのクリップは、そのまま映ります）。タイムラインの「＋ 空白」で置けます。いらなくなったら、右クリックで出る ✕ で削除できます。')),
+        stillLenGroup());
+      return;
+    }
     if (isSrc && c.still) {
       const uses = sourceUses(c);
       box.append(
@@ -7669,6 +7681,77 @@
     const p = pieces.find((q) => q.clip === c && q.type === 'play' && srcT >= q.srcStart - EPS && srcT <= q.srcEnd + EPS);
     return p ? outTimeInPiece(p, srcT) : state.progT;
   }
+  // 空白を置く（1210zk から）：編集中のトラックの、現在位置（白い線）に、何も映らない区間を置く
+  //   ・トラックの終わりより後ろ：トラックの終わりから現在位置までを、空白にする（次に置くクリップが、現在位置から始まる）
+  //   ・クリップの境目（トラックの終わりちょうど・何もないトラックの先頭も）：そこに GAP_SEC 秒の空白を入れる（後ろのクリップは、その分だけ後ろへ）
+  //   ・クリップの途中：そこで切って、間に GAP_SEC 秒の空白を入れる（切れないところでは、入れない）
+  //   ・空白の上：新しくは置かない（その空白を選ぶ。長さは、右端のドラッグか、プロパティで）
+  //   ・すぐ前が空白のとき：空白を 2 つ並べずに、前の空白を延ばす
+  const GAP_SEC = 1;
+  const GAP_HINT = '長さは、右端のドラッグか、プロパティの「空白の長さ」で変えられます';
+  async function cmdAddGap(anchor) {
+    if (blockedWhileRec()) return null;
+    stop();
+    const blank = await blankFile();
+    buildPieces();
+    const fps = settings.fps;
+    const T = snapOut(refStartTime());
+    if (state.mode !== 'program') { setMode('program'); seekProgram(T); buildPieces(); }
+    const tr = activeTrack(), list = tr.clips;
+    const k = Math.round(T * fps);
+    const D = Math.max(1, Math.round(GAP_SEC * fps)) / fps;
+    const pick = (c) => { state.selAudio = null; state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0; };
+    let g, msg;
+    const q = tr.pieces.find((p) => k >= p.f0 && k < p.f0 + p.frames);
+    if (k >= tr.frames || !q) {
+      // トラックの終わり、またはそれより後ろ
+      const far = k > tr.frames, len = far ? (k - tr.frames) / fps : D;
+      const last = list[list.length - 1];
+      commit();
+      if (last && last.gap) {
+        g = last;
+        setStillDuration(g, clipOutDuration(g) + len);
+        msg = far ? '前の空白を、現在位置まで延ばしました' : `前の空白を、${toFrames(len)} フレーム延ばしました`;
+      } else {
+        g = makeStillClip(blank, len, tr, true);
+        list.push(g);
+        msg = far ? 'トラックの終わりから現在位置までを、空白にしました' : '現在位置に、空白を入れました';
+      }
+    } else {
+      const c = q.clip;
+      if (c.gap) { pick(c); refreshAll(); toast(`ここは、すでに空白です（${GAP_HINT}）`, anchor); return c; }
+      const first = tr.pieces.find((p) => p.clip === c);
+      if (k <= first.f0) {
+        const prev = list[list.indexOf(c) - 1];
+        commit();
+        if (prev && prev.gap) {
+          g = prev;
+          setStillDuration(g, clipOutDuration(g) + D);
+          msg = `前の空白を、${toFrames(D)} フレーム延ばしました`;
+        } else {
+          g = makeStillClip(blank, D, tr, true);
+          list.splice(list.indexOf(c), 0, g);
+          msg = '現在位置に、空白を入れました';
+        }
+      } else {
+        // クリップの途中：そこで切って、間に入れる
+        if (c.still) { toast('静止画の途中には、空白を入れられません。静止画の先頭（クリップの境目）へ移動してから、押してください', anchor); return null; }
+        const plan = splitPlan(tr, T);
+        if (plan.err) { toast(`クリップの途中に空白を入れるには、そこで切る必要があります。\n${SPLIT_ERR[plan.err]}`, anchor); return null; }
+        const r = cmdSplit(c, anchor); // 元に戻す（Ctrl+Z）は、切る前まで 1 回で戻る
+        if (!r) return null;
+        g = makeStillClip(blank, D, tr, true);
+        list.splice(list.indexOf(r), 0, g);
+        msg = 'クリップを切って、間に空白を入れました';
+      }
+    }
+    pick(g);
+    for (const c of list) updateClipGain(c);
+    refreshAll();
+    seekProgram(T);
+    toast(`タイムライン ${tr.id}：${msg}（空白は ${clipOutFrames(g)} フレーム。${GAP_HINT}）`, anchor);
+    return g;
+  }
   // 長さの初期値：いまのカット（参考画を置くタイムライン以外で、いまの位置に映っているクリップ）の終わりまで
   function refDefaultDuration(T, targetId) {
     buildPieces();
@@ -9459,12 +9542,12 @@
       return f ? { state: 'ok', file: f, note: '' } : { state: 'miss', note: '画像を読めません' };
     }
     if (!h || typeof h.queryPermission !== 'function') return { state: 'miss', note: '' };
-    let p = 'prompt';
-    try {
-      p = await h.queryPermission({ mode: 'read' });
-      if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'read' });
-    } catch { /* 押してから時間がたった など：もう一度押してもらう */ }
-    if (p !== 'granted') return { state: 'ask', handle: h, note: ask && p === 'denied' ? '許可されませんでした' : '' };
+    let p = 'prompt', denied = false;
+    // 許可を求めるのは、ボタンを押した直後にしかできない。先にほかのことを待つと、その間に「押した直後」でなくなるので、いきなり求める
+    // （もう許可されているときは、確認を出さずに 'granted' が返る）
+    if (ask) { try { p = await h.requestPermission({ mode: 'read' }); denied = p === 'denied'; } catch { p = 'prompt'; /* 押した直後ではない、と断られた：下で、いまの状態を確かめる */ } }
+    if (p !== 'granted') { try { p = await h.queryPermission({ mode: 'read' }); } catch { p = 'prompt'; } }
+    if (p !== 'granted') return { state: 'ask', handle: h, note: denied ? '許可されませんでした' : '' };
     try {
       if (m.kind === 'video') {
         if (h.kind !== 'file') return { state: 'miss', note: '' };
@@ -9517,6 +9600,7 @@
     return n;
   }
   const openNeeds = () => (opening ? opening.doc.media.filter((m) => m.kind !== 'image') : []);
+  const noDir0 = () => document.body.classList.contains('mobile'); // スマホ用の画面：フォルダは選べない
   function renderProjDialog() {
     if (!opening) return;
     const needs = openNeeds();
@@ -9539,13 +9623,15 @@
     list.hidden = !needs.length;
     const note = $('#projDlgNote');
     const lines = [];
-    if (nAsk) lines.push('このブラウザが覚えている場所から読み込みます。「許可して読み込む」を押すと、ブラウザが確認を出すので、許可してください。');
+    if (nAsk && opening.tried) lines.push(`まだ ${nAsk} つ、読む許可が出ていません。ブラウザの確認は、1 回に 1 つずつしか出ないことがあります。もう一度「許可して読み込む」を押してください。` + (noDir0() ? '' : '\n何度も確認が出るときは、「フォルダから探す…」で、動画の入っているフォルダを選ぶと、まとめて読み込めます。'));
+    else if (nAsk) lines.push('このブラウザが覚えている場所から読み込みます。「許可して読み込む」を押すと、ブラウザが確認を出すので、許可してください（動画が何本もあるときは、確認が続けて出ることがあります）。');
     const noDir = document.body.classList.contains('mobile');
     if (nMiss) lines.push(noDir ? '✕ のものは、「動画を選ぶ…」で選び直してください（ファイルの名前で合わせます）。'
       : '✕ のものは、「動画を選ぶ…」か「フォルダから探す…」で選び直してください（ファイルの名前で合わせます。PNG 連番は、フォルダごと）。');
     if (!nAsk && !nMiss) lines.push(needs.length ? 'すべての動画が見つかりました。' : '');
     note.textContent = lines.filter(Boolean).join('\n');
     $('#projGrant').hidden = !nAsk;
+    $('#projGrant').textContent = opening.tried && nAsk ? `許可して読み込む（あと ${nAsk} つ）` : '許可して読み込む';
     $('#projPick').hidden = !(nAsk || nMiss);
     $('#projPickDir').hidden = !(nAsk || nMiss) || noDir;
     $('#projFind').hidden = !(nAsk || nMiss);
@@ -9755,11 +9841,20 @@
     $('#projGrant').addEventListener('click', async () => {
       if (!opening) return;
       const o = opening;
-      for (const m of openNeeds()) {
+      // 許可は、ボタンを押した直後にしか求められない。1 つずつ順に待つと、2 つ目からは「押した直後」でなくなって断られ、
+      // 動画が 1 本のプロジェクトは開けるのに、何本もあるプロジェクトは「読む許可が必要です」のまま進まなかった（1210zk まで）。
+      // そこで、全部の許可を、押した直後に、まとめて求める（ブラウザの確認は、続けて出る）
+      const asks = openNeeds().filter((m) => o.res.get(m.id).state === 'ask');
+      const got = await Promise.all(asks.map((m) => resolveStored(m, o.res.get(m.id).handle, true)));
+      if (opening !== o) return;
+      asks.forEach((m, i) => o.res.set(m.id, got[i]));
+      // 断られたものも、その後の確認で、まとめて許可されていることがある（「前に許可したファイルを、全部許可する」確認）。もう一度、確かめる
+      for (const m of asks) {
         const r = o.res.get(m.id);
-        if (r.state === 'ask') o.res.set(m.id, await resolveStored(m, r.handle, true));
+        if (r.state === 'ask') { const r2 = await resolveStored(m, r.handle, false); if (r2.state !== 'ask') o.res.set(m.id, r2); }
       }
       if (opening !== o) return;
+      o.tried = true;
       // すべて読めたら、そのまま開く
       if (openNeeds().every((m) => o.res.get(m.id).state === 'ok')) finishOpen(); else renderProjDialog();
     });
@@ -10149,6 +10244,7 @@
   onTap($('#setOutBtn'), cmdSetOut);
   onTap($('#addKeyBtn'), cmdKey);
   onTap($('#splitBtn'), () => cmdCut());
+  onTap($('#gapBtn'), () => cmdAddGap());
   $('#addKeyBtn').title = SPEED_KEYS ? '現在位置にキーを打つ (k)' : '現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)';
 
   // ガイド設定
@@ -11022,7 +11118,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

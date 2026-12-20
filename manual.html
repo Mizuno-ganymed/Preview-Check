@@ -167,7 +167,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zj の画面で説明しています</span>
+    <span class="ver">版 1210zl の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -345,6 +345,32 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。on のクリップは、クリップ名の右に ♪ の印が出ます。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui long">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
   <p class="note"><b>これまでのように、読み込むのと同時にタイムラインにも並べたいとき</b>：<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> の <span class="ui long">読み込んだ素材を、タイムラインにも並べる</span> をオンにします（ブラウザが覚えています）。スマホ用の画面は、指ではドラッグで置けないので、はじめからオンです。</p>
 
+  <h3 id="gap">空白を置く（クリップを、途中から始める）</h3>
+  <p>タイムラインに、<b>空白</b>（何も映らない区間）を置けます（1210zk から）。クリップとクリップの間をあけたいとき、タイムライン B・C のクリップを、先頭からではなく途中から始めたいときに使います。</p>
+  <figure>
+    <img src="manual-img/gap.webp" width="1440" height="900" alt="タイムライン B の先頭に 1 秒の空白を置き、そのあとに動画を置いたところ。タイムラインの見出しの「＋ 空白」ボタン、B の段の斜線の入った空白、右のプロパティの「空白の長さ」に、1・2・3 の番号">
+    <figcaption>タイムライン B の先頭を 1 秒あけて、B の動画を途中から始めたところ。① <b>＋ 空白</b>　② 置いた空白　③ 空白の長さ</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>空白を置くタイムライン（A / B / C）を、左の欄で選びます（名前が黄色になります）。</p></li>
+    <li><p>空白を置きたい位置へ、再生位置（白い線）を動かします。</p></li>
+    <li><p>コンポジションタイムラインの見出し（<span class="ui">✂ 切る</span> の隣）にある <span class="ui">＋ 空白</span> を押します。</p></li>
+  </ol>
+  <div class="tbl"><table class="wrap">
+    <tr><th>白い線の位置</th><th>置かれる空白</th></tr>
+    <tr><td>そのタイムラインの終わりより後ろ（何も置いていないタイムラインも）</td><td>タイムラインの終わりから、白い線までが空白になります。続けて素材を置くと、<b>白い線の位置から始まります</b>。</td></tr>
+    <tr><td>クリップの境目・タイムラインの終わりちょうど・何もないタイムラインの先頭</td><td>そこに、1 秒の空白が入ります。後ろのクリップは、その分だけ後ろへ動きます。</td></tr>
+    <tr><td>クリップの途中</td><td>そこでクリップを切って、間に 1 秒の空白が入ります。</td></tr>
+    <tr><td>空白の上・空白のすぐ後ろ</td><td>空白は増えません（上のときは、その空白が選ばれます。すぐ後ろのときは、前の空白が延びます）。</td></tr>
+  </table></div>
+  <ul>
+    <li><b>長さを変える</b>：空白の右端をドラッグするか、空白を選んで <span class="ui">プロパティ</span> の <b>空白の長さ</b> にフレーム数を入れます。</li>
+    <li><b>動かす・消す</b>：ほかのクリップと同じです。名前の帯をドラッグで移動、右クリックで出る <span class="ui">✕</span> で削除できます。<kbd>Ctrl</kbd>+<kbd>z</kbd> で元に戻せます。</li>
+    <li>空白のところは、そのタイムラインには何も映りません。ほかのタイムラインのクリップは、そのまま映ります。</li>
+    <li>静止画の途中と、静止（斜線の部分）の途中には、入れられません。クリップの境目へ動かしてから、押してください。</li>
+    <li>空白は、プロジェクトにも保存されます。</li>
+  </ul>
+
   <h3>新しく始める</h3>
   <p>上のバーの <span class="ui">＋ 新規プロジェクト</span> を押すと、いまのクリップと編集内容を閉じて、新しく始めます。出力サイズや構図ガイドなどの設定は、そのまま残ります。まちがえて押したときは、<kbd>Ctrl</kbd>+<kbd>z</kbd> で戻せます（ページを閉じると戻せません）。あとで続きをするときは、先に <span class="ui">保存</span> でプロジェクトを保存しておきます。</p>
 
@@ -361,7 +387,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>プロジェクトファイルに入るのは、編集の内容（どの動画の、どこからどこまでを、どう並べたか など）だけです。動画そのものは入れずに、<b>動画ファイルの場所</b>を覚えます。そのため、プロジェクトファイルは小さく、動画を二重に持つこともありません。</p>
   <div class="tbl"><table>
     <tr><th>開く環境</th><th>動画の読み込み</th></tr>
-    <tr><td>保存したのと同じパソコンの、同じブラウザ（Chrome / Edge）</td><td>動画を選び直さずに開けます。ブラウザを開き直したあとは、動画の一覧と <span class="ui">許可して読み込む</span> が出るので、押して、ブラウザの確認で許可してください（確認の画面で「毎回許可する」にあたるものを選ぶと、次からは聞かれなくなります）。</td></tr>
+    <tr><td>保存したのと同じパソコンの、同じブラウザ（Chrome / Edge）</td><td>動画を選び直さずに開けます。ブラウザを開き直したあとは、動画の一覧と <span class="ui">許可して読み込む</span> が出るので、押して、ブラウザの確認で許可してください（確認の画面で「毎回許可する」にあたるものを選ぶと、次からは聞かれなくなります）。動画が何本もあるときは、確認が、動画の数だけ続けて出ることがあります。許可が出ていない動画が残ったときは、「あと ○ つ」と出るので、もう一度 <span class="ui">許可して読み込む</span> を押すか、<span class="ui">フォルダから探す…</span> で動画の入っているフォルダを選んでください（まとめて読み込めます）。</td></tr>
     <tr><td>別のパソコン・Safari・Firefox・スマホ・タブレット</td><td>動画の一覧が出るので、<span class="ui">動画を選ぶ…</span> で、同じ動画を選び直します（ファイルの名前で合わせます。まとめて選べます）。</td></tr>
   </table></div>
   <ul>
@@ -1125,7 +1151,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zj）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zl）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
