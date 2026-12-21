@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<script>/* これまでの公開用のアドレスで開いたときは、新しいアドレスの同じページへ移る。MotionCheck Video から開かれたとき（?from=video）は、移らない（Video とのやり取りは、同じアドレスどうしでしか通らない） */ if (location.hostname === 'motioncheck-video.kouitimizuno.workers.dev' && !/[?&]from=video(&|$)/.test(location.search)) { document.documentElement.hidden = true; location.replace('https://motioncheck.ganymed.app' + location.pathname + location.search + location.hash); }</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MotionCheck 3D - FBX モーションビューワー</title>
 <link rel="stylesheet" href="./src/style.css">
