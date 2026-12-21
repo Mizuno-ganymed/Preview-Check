@@ -878,7 +878,10 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 .seq-list { margin: 0 0 10px; padding-left: 18px; max-height: 180px; overflow: auto; font-size: 12px; }
 .seq-list li { margin-bottom: 3px; overflow-wrap: anywhere; }
 .seq-warn { color: #ffcf4a; }
-.add-btns { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.add-btns { display: flex; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
+/* 1210zs：追加のボタン（＋ 動画・＋ 連番・＋ 貼り付け）は、見出しの下の 1 行に、幅いっぱいに並べる（素材の数の桁で、行が変わらないように、いつも下の行） */
+.clips-panel .add-btns { flex: 1 0 100%; min-width: 0; }
+.clips-panel .add-btns > .btn { flex: 1 1 auto; min-width: 0; padding-left: 6px; padding-right: 6px; }
 .clips-panel .panel-title { flex-wrap: wrap; row-gap: 6px; }
 .clips-panel .panel-title > span:first-child { white-space: nowrap; }
 .badge-seq { display: inline-block; font-size: 10px; line-height: 14px; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid #b08cff; color: #c9b3ff; }

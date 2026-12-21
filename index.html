@@ -77,28 +77,29 @@
   <aside class="panel clips-panel">
     <div class="panel-title">
       <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
+      <!-- 1210zs：ボタンの名前を短くして、3 つを 1 行に並べる（＋ 動画・＋ 連番・＋ 貼り付け） -->
       <span class="add-btns">
         <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
-          ＋ 動画を追加
+          ＋ 動画
           <input type="file" id="fileInput" accept="video/*,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp" multiple hidden>
         </label>
         <label class="btn small add" title="PNG 連番の入ったフォルダを選んで追加（アルファチャンネル付きも可）">
-          ＋ 連番フォルダ
+          ＋ 連番
           <input type="file" id="seqDirInput" webkitdirectory multiple hidden>
         </label>
-        <button class="btn small add" id="pasteBtn" type="button" title="クリップボードの画像を、静止画の素材として読み込みます（Ctrl+V でも貼り付けられます。Mac は ⌘V）。プロジェクトを保存すると、画像ファイルとして、プロジェクトファイルと同じ場所にも保存します">貼り付け</button>
+        <button class="btn small add" id="pasteBtn" type="button" title="クリップボードの画像を、静止画の素材として読み込みます（Ctrl+V でも貼り付けられます。Mac は ⌘V）。プロジェクトを保存すると、画像ファイルとして、プロジェクトファイルと同じ場所にも保存します">＋ 貼り付け</button>
       </span>
     </div>
     <ol id="srcList" class="clip-list src-list" aria-label="素材の一覧"></ol>
     <div class="mobile-clip-acts" id="mobileSrcActs"></div>
     <div id="emptyHint" class="empty-hint">
-      動画ファイルをここにドロップ<br>または「＋ 動画を追加」
+      動画ファイルをここにドロップ<br>または「＋ 動画」
       <span class="eh-sub pc-only">読み込んだ素材は、ここに並びます。<br>コンポジションのタイムラインへドラッグして、並べます</span>
     </div>
-    <!-- スマホ・タブレット用：クリップボードの画像を、静止画の素材として読み込む（パソコン用の画面では、上の「貼り付け」ボタン・Ctrl+V） -->
+    <!-- スマホ・タブレット用：クリップボードの画像を、静止画の素材として読み込む（パソコン用の画面では、上の「＋ 貼り付け」ボタン・Ctrl+V） -->
     <div class="mobile-proj mobile-paste">
       <span class="mp-label">クリップボードの画像</span>
-      <button class="btn" id="pasteBtnM" type="button" title="クリップボードの画像を、静止画の素材として読み込みます">貼り付け</button>
+      <button class="btn" id="pasteBtnM" type="button" title="クリップボードの画像を、静止画の素材として読み込みます">＋ 貼り付け</button>
     </div>
     <!-- スマホ・タブレット用：プロジェクトを開く・保存（上のバーに入りきらないので、ここに置く。パソコン用の画面では、上のバーのボタン） -->
     <div class="mobile-proj" id="mobileProj">
@@ -113,7 +114,7 @@
     <!-- ソース／コンポジションの段：スマホ用の画面と、再生画面を広げたときだけ出す。パソコン用の画面では、切り替えはタイムラインの見出し、ボタンは上のバーにある -->
     <div class="mode-bar">
       <!-- スマホ・タブレット用：動画の読み込みは左端、ソース／コンポジションは右端 -->
-      <label class="btn add mobile-add" for="fileInput" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加">＋ 動画を追加</label>
+      <label class="btn add mobile-add" for="fileInput" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加">＋ 動画</label>
       <!-- スマホ・タブレット用：録画・レンダリングのボタンは、コンポジション表示のとき、ここに出す（app.js の placeExportBtns が、上のバーから移す） -->
       <span class="mobile-export" id="mobileExport"></span>
       <div class="seg-toggle" role="tablist">
