@@ -4,6 +4,9 @@
 //                   デプロイコマンド：npx wrangler deploy（最初から入っているもの）
 //   公開用のサイト  Worker「motioncheck-video」 GitHub の release に変更が入ると出る
 //                   デプロイコマンド：npx wrangler deploy --env release
+//                   アドレス：https://motioncheck.ganymed.app/（独自ドメイン。env.release の routes）
+//                   これまでの https://motioncheck-video.kouitimizuno.workers.dev/ も、残している（workers_dev: true。
+//                   routes を書くと、書かないかぎり workers.dev のアドレスは止まる）
 //
 // ・一番上の name は、開発用の Worker の名前。env.release の name は、公開用の Worker の名前。
 //   どちらも、Cloudflare のダッシュボードの Worker の名前と同じにする
@@ -19,7 +22,11 @@
   },
   "env": {
     "release": {
-      "name": "motioncheck-video"
+      "name": "motioncheck-video",
+      "workers_dev": true,
+      "routes": [
+        { "pattern": "motioncheck.ganymed.app", "custom_domain": true }
+      ]
     }
   }
 }
