@@ -6,7 +6,8 @@
 //                   デプロイコマンド：npx wrangler deploy --env release
 //                   アドレス：https://motioncheck.ganymed.app/（独自ドメイン。env.release の routes）
 //                   これまでの https://motioncheck-video.kouitimizuno.workers.dev/ も、残している（workers_dev: true。
-//                   routes を書くと、書かないかぎり workers.dev のアドレスは止まる）
+//                   routes を書くと、書かないかぎり workers.dev のアドレスは止まる）。そちらを開くと、各ページの先頭の
+//                   スクリプトで、新しいアドレスの同じページへ移る
 //
 // ・一番上の name は、開発用の Worker の名前。env.release の name は、公開用の Worker の名前。
 //   どちらも、Cloudflare のダッシュボードの Worker の名前と同じにする
