@@ -3987,8 +3987,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zq'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-21 10:49:03'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zr'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-21 12:52:50'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6418,7 +6418,7 @@
     ruler.innerHTML = '';
     const cnt = (tr) => tr.clips.filter((c) => c.ready).length;
     $('#progTlInfo').textContent = allClips().length
-      ? `${TRACK_IDS.map((id) => `${id} ${cnt(trackById(id))}`).join(' / ')} クリップ ｜ 合計 ${Math.round(playEnd() * settings.fps)} フレーム（${fmt(playEnd())}・${settings.fps}fps）${outputHasAudio() ? '' : ' ｜ 音声off'}`
+      ? `${TRACK_IDS.map((id) => `${id} ${cnt(trackById(id))}`).join(' / ')} クリップ ｜ 合計 ${Math.round(playEnd() * settings.fps)} フレーム（${fmt(playEnd())}・${settings.fps}fps）` // 1210zr：ここに「音声off」は出さない（出たり消えたりで、右の説明が次の行に落ちて、レイアウトが動くため）
       : '';
     renderLaneHeads();
 
