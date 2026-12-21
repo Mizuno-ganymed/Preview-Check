@@ -799,7 +799,7 @@ OTIO のファイル（`.otio`、JSON の形）を読み込んで、同じ並び
 | 公開用 | <https://motioncheck.ganymed.app/> | `motioncheck-video` | `release` | みなさんに使ってもらう、安定した版 |
 | 開発用 | <https://preview-check.kouitimizuno.workers.dev/> | `preview-check` | `main` | 新しい変更を、公開の前に確かめる版 |
 
-- **公開用のアドレス**：独自ドメインの <https://motioncheck.ganymed.app/> です（1210zq から。Worker `motioncheck-video` に、カスタムドメインとして付けています。`wrangler.jsonc` の `env.release` の `routes`）。それまでのアドレス <https://motioncheck-video.kouitimizuno.workers.dev/> でも、同じものが開きます（`workers_dev` を true にして、残しています）。ブラウザが覚える設定（環境設定・動画の場所・API キーなど）は、アドレスごとに別なので、新しいアドレスでは、はじめての状態から始まります。
+- **公開用のアドレス**：独自ドメインの <https://motioncheck.ganymed.app/> です（1210zq から。Worker `motioncheck-video` に、カスタムドメインとして付けています。`wrangler.jsonc` の `env.release` の `routes`）。それまでのアドレス <https://motioncheck-video.kouitimizuno.workers.dev/> を開くと、新しいアドレスの同じページへ移ります（1210zr から。各ページの先頭の短いスクリプトで移しています。そのために、`workers_dev` を true にして、それまでのアドレスも残しています。サーバー側の転送にしていないのは、Worker のスクリプトを全部の読み込みに通すと、無料プランの 1 日の回数の上限にかかるためです）。ブラウザが覚える設定（環境設定・動画の場所・API キーなど）は、アドレスごとに別なので、新しいアドレスでは、はじめての状態から始まります。
 - **ふだんの更新**：変更は `main` に入れます（PR のマージ）。出るのは開発用のサイトだけで、公開用のサイトは変わりません。
 - **公開するとき**：開発用のサイトで確かめたあと、`main` の内容を `release` に入れます（`main` から `release` への PR を作ってマージ）。公開用のサイトが、その内容に変わります。
 - **元に戻すとき**：`release` を前の内容に戻す（PR を取り消す）か、Cloudflare の Worker の **Deployments** で、前のデプロイに戻します（Rollback）。
