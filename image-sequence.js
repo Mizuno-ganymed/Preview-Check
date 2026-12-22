@@ -111,6 +111,7 @@
       this._rate = 1;
       this._tok = 0;
       this._timer = 0;
+      this.shownIdx = 0; // shown が何枚目か（人物マスクは、映っている絵と同じ枚のものを重ねる）
       this.shown = null; // いま表示している絵（まだ届いていないフレームのときは、直前の絵のまま）
       decodeFrame(seq, 0).then((b) => {
         this.videoWidth = b.width;
@@ -147,7 +148,7 @@
       // 届いたら seeked（すでに読んであるフレームでも、後で知らせる）
       decodeFrame(this.seq, i).then((b) => {
         if (tok !== this._tok) return;
-        this.shown = b;
+        this.shown = b; this.shownIdx = i;
         this.seeking = false;
         this.readyState = 4;
         this._emit('seeked');
@@ -187,7 +188,7 @@
       this._advance();
       const i = frameIndex(this.seq, this._t);
       const b = cached(this.seq, i);
-      if (b) { this.shown = b; this.readyState = 4; }
+      if (b) { this.shown = b; this.shownIdx = i; this.readyState = 4; }
       else { this.readyState = 2; decodeFrame(this.seq, i).catch(() => {}); }
       const ahead = Math.ceil(Math.max(1, Math.abs(this._rate)) * 10);
       for (let k = 1; k <= ahead && pending.size < 4; k++) {
@@ -197,6 +198,7 @@
       }
     }
     image() { return this.shown; }
+    shownTime() { return this.shownIdx / this.seq.fps; }
   }
 
   window.ImageSequence = { groupSequences, makeSequence, SeqVideo, decodeFrame, frameIndex, isPng };

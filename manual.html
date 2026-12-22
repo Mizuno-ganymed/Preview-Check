@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zu の画面で説明しています</span>
+    <span class="ver">版 1210zv の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -705,11 +705,11 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>簡易的な色抜きなので、線のまわりに抜く色が少し残ることがあります。<b>範囲</b> を上げると減りますが、薄い線も消えやすくなります。</p>
 
   <h3 id="personmask">人物と背景を分ける（人物マスク）</h3>
-  <p>人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。実写や生成動画のように、背景の色がそろっていない映像で使います。動画は、外に送りません。パソコンの Chrome / Edge で使えます。</p>
+  <p>人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。実写や生成動画のように、背景の色がそろっていない映像で使います。動画・PNG 連番・静止画のクリップに付けられます。映像は、外に送りません。パソコンの Chrome / Edge で使えます。</p>
   <ol>
     <li>クリップを選び、<span class="ui">プロパティ</span> の <span class="ui">人物マスクを作る…</span> を押します。クリップの使っている範囲が読み込まれます。はじめて使うときは、AI モデルなど約 100MB をダウンロードします（2 回目からは、ブラウザに残したものを使います）。</li>
     <li><span class="ui">囲む</span> で、人物の頭の先から足の先までが入るように囲みます。足りない所は <span class="ui">追加</span>、余分な所は <span class="ui">除外</span> でクリックします。2 人目からは、<span class="ui">人物を追加</span> を押してから囲みます。</li>
-    <li><span class="ui">全体を追跡</span> を押します。ずれたフレームがあれば、そこに移って直し、<span class="ui">ここから先だけ</span> を押すと、そこから追いかけ直します。</li>
+    <li><span class="ui">全体を追跡</span> を押します。ずれたフレームがあれば、そこに移って直し、<span class="ui">ここから先だけ</span> を押すと、そこから追いかけ直します。静止画は 1 枚だけなので、この手順はありません。</li>
     <li><span class="ui">クリップに使う</span> を押すと、マスクがクリップに付いて、元の画面に戻ります。</li>
   </ol>
   <p>付けたあとは、<span class="ui">プロパティ</span> の <span class="ui">人物マスク</span> で変えられます。</p>
@@ -719,7 +719,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><span class="ui">直す・続きを作る…</span>：マスクを作る画面を、もう一度開きます。<span class="ui">外す</span>：マスクを外します。</li>
   </ul>
   <p>再生・フレームの保存・通常レンダリングに入ります。クリップを切る、伸縮する、逆再生にする、といった編集をしても、マスクは絵に合ったままです。クリップを伸ばして、マスクのないフレームが出たときは、その数が出ます（そのフレームは、元の絵のまま映ります）。マスクはプロジェクトファイルに入るので、開き直しても、作り直しは要りません。</p>
-  <p>1 回に読み込むのは 1200 フレームまでです。静止画と連番では使えません。髪の毛の 1 本ずつや、速い動きのブレは、きれいに分かれないことがあります。</p>
+  <p>1 回に読み込むのは 1200 フレームまでです。背景が透明な PNG では、透明な所を灰色にして AI に見せます（書き出す絵は、透明のままです）。髪の毛の 1 本ずつや、速い動きのブレは、きれいに分かれないことがあります。</p>
 
   <h3>一部分だけ表示する（マスク）</h3>
   <ol>
@@ -1281,7 +1281,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zu）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zv）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

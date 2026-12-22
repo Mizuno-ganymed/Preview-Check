@@ -737,7 +737,8 @@
   // いま動画が出している絵の、元の動画の中の時刻（人物マスクは、絵と同じフレームのものを重ねる）
   //   再生中の currentTime は、映っている絵より少し先へ進んでいるので、絵そのものに付いている時刻を読む
   function shownTime(v) {
-    if (!v.isSeq && !v.paused && typeof VideoFrame !== 'undefined') {
+    if (v.isSeq) return v.shownTime(); // PNG 連番・静止画：いま持っている絵の時刻（次の絵の読み込みを待っている間は、前の絵のまま）
+    if (!v.paused && typeof VideoFrame !== 'undefined') {
       try { const f = new VideoFrame(v), t = f.timestamp / 1e6; f.close(); if (Math.abs(t - v.currentTime) < 1) return t; } catch (e) { /* 下の方法で */ }
     }
     return v.currentTime;
@@ -3997,8 +3998,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zu'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-22 23:19:45'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zv'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-22 23:29:17'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5945,6 +5946,7 @@
   // ====================================================================
   // 人物マスク（roto-lab.html を画面いっぱいに重ねて開いて作り、クリップに付ける。データと描き方は person-mask.js）
   //   c.pm = { id, mode, grow, soft, fit }。マスクの中身は、元の動画のフレームの時刻ごとに持つので、切る・伸縮・逆再生をしても、絵とずれない
+  //   PNG 連番は 1 枚ずつの時刻（n ÷ fps 秒）、静止画は 1 枚だけのマスクとして、同じ形で持つ（1210zv から）
   // ====================================================================
   const noPmLab = hosted || location.protocol === 'file:'; // マスクを作る画面は、サイトとして開いたときだけ（別のページとワーカーを使うため）
   const PM_MODES = [['person', '人物だけ', '人物を残して、背景を透明にします（下のタイムラインが見えます）'], ['bg', '背景だけ', '背景を残して、人物を透明にします'], ['off', 'オフ', 'マスクは残したまま、元の絵を表示します']];
@@ -5959,11 +5961,10 @@
     const P = window.PersonMask, has = !!(c.pm && P.get(c.pm.id));
     const g = el('div', { class: 'group', id: 'pmGroup' }, el('div', { class: 'group-title' }, '人物マスク'));
     const note = (t) => el('p', { class: 'note' }, t);
-    if (!has && (c.still || c.seq)) { g.append(note('人物マスクは、動画のクリップに付けられます（静止画・PNG 連番には付けられません）。')); return g; }
-    const openBtn = (label, cls) => el('button', { class: 'btn' + cls, id: 'pmOpen', title: 'マスクを作る画面を開きます。人物を四角で囲むと、AI がクリップの中を追いかけてマスクを作ります', onclick: () => openPersonMask(c) }, label);
+    const openBtn = (label, cls) => el('button', { class: 'btn' + cls, id: 'pmOpen', title: c.still ? 'マスクを作る画面を開きます。人物を四角で囲むと、AI がマスクを作ります' : 'マスクを作る画面を開きます。人物を四角で囲むと、AI がクリップの中を追いかけてマスクを作ります', onclick: () => openPersonMask(c) }, label);
     if (!has) {
       if (noPmLab) g.append(note('人物マスクを作る画面は、公開サイト（Cloudflare）で開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。'));
-      else g.append(note('人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。動画は外に送りません。'), el('div', { class: 'row' }, openBtn('人物マスクを作る…', '')));
+      else g.append(note(c.still ? '人物を囲むと、AI が人物と背景を分けます。絵は外に送りません。' : `人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。${c.seq ? '絵' : '動画'}は外に送りません。`), el('div', { class: 'row' }, openBtn('人物マスクを作る…', '')));
       return g;
     }
     const pm = c.pm;
@@ -5983,7 +5984,7 @@
       slider('ぼかし', 'soft', 0, 20, '境目のぼかし（大きいほど、境目がやわらかくなります）'),
       el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: pm.fit !== false, onchange: (e) => set({ fit: e.target.checked }) }), '輪郭を映像の色の境目に合わせる'),
       miss ? el('p', { class: 'note', id: 'pmMiss', style: 'color:var(--warn, #f0a92c)' }, `マスクのないフレームが ${miss} あります（そのフレームは、元の絵のまま映ります）。「直す・続きを作る」で足せます。`) : '',
-      el('div', { class: 'row' }, noPmLab ? null : openBtn('直す・続きを作る…', ' small'),
+      el('div', { class: 'row' }, noPmLab ? null : openBtn(c.still ? '直す…' : '直す・続きを作る…', ' small'),
         el('button', { class: 'btn small', id: 'pmRemove', title: 'このクリップから、人物マスクを外します（Ctrl+Z で戻せます）', onclick: () => { commit(); c.pm = null; toast('人物マスクを外しました（Ctrl+Z で戻せます）'); refreshAll(); } }, '外す')));
     return g;
   }
@@ -5995,7 +5996,8 @@
     const lab = () => (pmFrame && pmFrame.contentWindow && pmFrame.contentWindow.RotoLab) || null;
     // ほかのクリップで作ったマスクを、まだ使っていないとき：開くと消えるので、確かめる
     if (lab() && lab().pending() && lab().pending() !== c.id && !(await askDialog('ほかのクリップで作った人物マスクを、まだ「使う」にしていません。\nこのクリップを開くと、そのマスクは消えます。', '開く'))) return;
-    const info = { key: c.id, file: c.file, name: c.name, from: c.in, to: c.out, pm: c.pm ? { ...c.pm } : null, data: c.pm ? window.PersonMask.get(c.pm.id) : null };
+    const info = { key: c.id, file: c.seq || c.file, // PNG 連番・静止画（1 枚の連番）は、連番のまま渡す
+      name: c.name, from: c.in, to: c.out, pm: c.pm ? { ...c.pm } : null, data: c.pm ? window.PersonMask.get(c.pm.id) : null };
     const ov = $('#pmOverlay');
     ov.hidden = false;
     const send = () => { try { lab().open(info); } catch (e) { console.error(e); } };
@@ -10566,8 +10568,8 @@
       tfKeys: (Array.isArray(d.tfKeys) ? d.tfKeys : []).map((k) => ({ ...k, id: uid() })),
       tf: { ...tfDefault(), ...(d.tf || {}) }, key: { ...keyDefault(), ...(d.key || {}) },
     });
-    if (c.still || c.gap) return;
     c.pm = d.pm && window.PersonMask.get(d.pm.id) ? { id: d.pm.id, mode: ['person', 'bg'].includes(d.pm.mode) ? d.pm.mode : 'off', grow: clamp(num(d.pm.grow, 0), -10, 10), soft: clamp(num(d.pm.soft, 1.5), 0, 20), fit: d.pm.fit !== false } : null;
+    if (c.still || c.gap) return;
     c.sep = !c.seq && !isBin(c) && typeof d.sep === 'string' && d.sep ? d.sep : null; // 音を分離している（組の id）
     // 動画が保存したときより短い（別のファイルに差し替わった）ときは、収まる範囲に直す
     const dur = c.duration;

@@ -216,7 +216,7 @@
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.data.buffer));
       return d;
     }
-    return { canvas, gl, draw };
+    return { canvas, gl, draw, max: gl.getParameter(gl.MAX_TEXTURE_SIZE) };
   }
 
   // ---------------------------------------------------------------- クリップの絵に適用する（プレビューと書き出しで共通）
@@ -230,27 +230,36 @@
     const d = store.get(pm.id), i = find(d, s);
     if (i < 0) return [img, w, h];
     // 止まっている間（still）は、画面を描き直すたびに同じ計算をしない。動画の絵が遅れて届くことがあるので、はじめの 4 回と、そのあと 0.4 秒ごとには描き直す
+    // PNG 連番・静止画の絵（ImageBitmap）は、中身が変わらないので、再生中・書き出し中も使い回す（静止画の間、毎フレーム計算しない）
     let q = null, sig = '';
-    if (api.still) {
+    const fixed = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap, need = fixed ? 2 : 4;
+    if (api.still || fixed) {
       q = held.get(pm); if (!q) held.set(pm, q = { sig: '', img: null, n: 0, at: 0, cv: null });
       sig = [i, w, h, rot || 0, pm.id, pm.mode, pm.grow, pm.soft, pm.fit].join();
       if (q.sig !== sig || q.img !== img) Object.assign(q, { sig, img, n: 0 });
-      else if (q.cv && q.n >= 4 && performance.now() - q.at < 400) return [q.cv, q.cv.width, q.cv.height];
+      else if (q.cv && q.n >= need && (fixed || performance.now() - q.at < 400)) return [q.cv, q.cv.width, q.cv.height];
     }
     fill(d.m[i], buf);
     const k = Math.min(1, MAXCV / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
     if (R && R.gl.isContextLost()) R = null; // 作り直す
     if (R === null) { try { R = renderer(document.createElement('canvas'), true) || false; } catch (e) { console.warn(e); R = false; } }
-    if (R) { R.draw(img, cw, ch, buf, { mode: pm.mode === 'bg' ? 2 : 1, raw: 2, grow: pm.grow, soft: pm.soft, fit: pm.fit, rot });
+    if (R) { R.draw(Math.max(w, h) > R.max ? shrink(img, cw, ch) : img, cw, ch, buf, { mode: pm.mode === 'bg' ? 2 : 1, raw: 2, grow: pm.grow, soft: pm.soft, fit: pm.fit, rot });
       if (!q) return [R.canvas, cw, ch];
       q.n++; q.at = performance.now();
-      if (q.n < 4) return [R.canvas, cw, ch];
+      if (q.n < need) return [R.canvas, cw, ch];
       if (!q.cv) q.cv = document.createElement('canvas');
       if (q.cv.width !== cw || q.cv.height !== ch) { q.cv.width = cw; q.cv.height = ch; }
       const g = q.cv.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(R.canvas, 0, 0);
       return [q.cv, cw, ch];
     }
     return plain(pm, img, cw, ch, rot);
+  }
+  // GPU が一度に扱える大きさを超える絵（とても大きな静止画）：先に縮めておく
+  let sc = null;
+  function shrink(img, w, h) {
+    sc = sc || document.createElement('canvas'); sc.width = w; sc.height = h;
+    const g = sc.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h);
+    return sc;
   }
   // WebGL2 が使えないとき：マスクをそのまま引き伸ばして抜く（輪郭の調整は入らない）
   let pc = null, pmk = null;
