@@ -73,6 +73,24 @@
   }
 
   // ---------------------------------------------------------------- 動画の読み込み（フレームを絵にしておく）
+  // PNG 連番・静止画（1 枚の連番）も、動画と同じ形で読む。f：動画のファイル、または本体の連番（{ files, fps }）
+  const isSeq = (f) => !!f && Array.isArray(f.files);
+  const word = () => (!isSeq(file) ? '動画' : file.files.length > 1 ? '連番' : '静止画');
+  function seqSource(seq) {
+    const got = new Map(), AHEAD = 3; // 少し先まで、並行して読んでおく
+    const get = (i) => { if (!got.has(i)) { const p = createImageBitmap(seq.files[i]); p.catch(() => {}); got.set(i, p); } return got.get(i); };
+    const drop = (i) => { got.get(i).then((b) => b.close(), () => {}); got.delete(i); };
+    return {
+      rotation: 0, size: (b) => [b.width, b.height],
+      frameAt(t) {
+        const i = clamp(Math.round(t * seq.fps), 0, seq.files.length - 1);
+        for (const k of Array.from(got.keys())) if (k < i) drop(k);
+        for (let k = i + 1; k <= i + AHEAD && k < seq.files.length; k++) get(k);
+        return get(i).catch(() => { throw new Error(`${seq.files[i].name} を開けません`); });
+      },
+      close() { for (const k of Array.from(got.keys())) drop(k); },
+    };
+  }
   async function load(f, from, to = Infinity, auto = false) {
     const no = ++loadNo;
     pause(); showMsg('');
@@ -81,13 +99,15 @@
     frames = []; objs = []; objNo = 0; undoList = []; cur = 0; cut = null; W = H = 0; merged.clear(); dropBitmaps();
     stat = { n: 0, wall: 0, encode: 0, attend: 0, decode: 0, remember: 0 };
     addObj();
-    busyKind = 'load'; busy('動画を読み込んでいます', 0); ui();
+    busyKind = 'load'; busy(`${word()}を読み込んでいます`, 0); ui();
     prepare().catch(() => {});
     let src = null;
     try {
-      const all = await X.frameTimes(f);
+      const seq = isSeq(f);
+      if (!seq && typeof VideoDecoder === 'undefined') throw new Error('このブラウザでは動画のフレームを読み取れません');
+      const all = seq ? f.files.map((_, i) => i / f.fps) : await X.frameTimes(f);
       if (!all.length) throw new Error('フレームが見つかりません');
-      if (all.length > 1) fps = (all.length - 1) / (all[all.length - 1] - all[0]);
+      if (seq) fps = f.files.length > 1 ? f.fps : 30; else if (all.length > 1) fps = (all.length - 1) / (all[all.length - 1] - all[0]);
       let a = all.findIndex((t) => t >= from - 1e-4);
       if (a < 0) a = Math.max(0, all.length - 1);
       let z = to < Infinity ? all.findIndex((t) => t >= to - 1e-4) : all.length; // to（クリップのアウト点）より前まで
@@ -96,10 +116,13 @@
       const start = (j) => (j ? all[j] : Math.min(0, all[0])), end = (j) => (j + 1 < all.length ? all[j + 1] : 1e9);
       if (auto && base && z - a > MAX) { const j = Array.from({ length: z - a }, (_, k) => a + k).find((k) => PM.find(base, start(k)) < 0); if (j != null) a = j; } // 1 回で読み込めない長さで、途中までマスクがあるとき：まだない所から
       const times = Array.from(all.slice(a, Math.min(z, a + MAX))); // 最初のフレームは 0 秒から、最後のフレームは動画の終わりまで映る
-      src = await X.openFrameSource(f, times[0]);
-      let c = null, g = null;
+      document.body.classList.toggle('one', times.length === 1 && all.length === 1); // 1 枚だけ（静止画）：追跡・再生の欄は出さない
+      $('#h3').textContent = document.body.classList.contains('one') ? '2. 見る・整える' : '3. 見る・整える';
+      src = seq ? seqSource(f) : await X.openFrameSource(f, times[0]);
+      let c = null, g = null, bad = '';
       for (let i = 0; i < times.length; i++) {
-        const img = await src.frameAt(times[i]);
+        let img;
+        try { img = await src.frameAt(times[i]); } catch (e) { if (!i) throw e; bad = e.message; break; } // 途中のフレームが読めない：そこまでで使う
         if (no !== loadNo) return;
         if (!img) break;
         if (!c) {
@@ -110,14 +133,16 @@
           cut = { w, h };
           c = new OffscreenCanvas(W, H); g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
         }
+        if (seq) { g.fillStyle = '#808080'; g.fillRect(0, 0, W, H); } // 透明な所は、灰色の上に置いて AI に見せる（黒のままだと、黒い髪や服と区別できない）
         X.drawSourceFrame(g, img, src, W, H);
         const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.93 });
         if (no !== loadNo) return;
         frames.push({ blob, t: times[i], s: start(a + i), e: end(a + i) });
         if (i === 0) { fromBase(); layout(); await show(0); } else fromBase(i);
-        if (i % 8 === 0) { busy(`動画を読み込んでいます（${i + 1} / ${times.length} フレーム）`, (i + 1) / times.length); strip(); }
+        if (i % 8 === 0) { busy(`${word()}を読み込んでいます（${i + 1} / ${times.length} フレーム）`, (i + 1) / times.length); strip(); }
       }
       if (!frames.length) throw new Error('フレームを取り出せません');
+      if (bad) showMsg(`${frames.length + 1} フレーム目から先を読み込めませんでした：${bad}`);
       $('#from').value = String(Math.round(times[0] * 10) / 10);
       const first = host && clip ? all.findIndex((t) => t >= clip.from - 1e-4) : 0, whole = z - first;
       if (host) $('#rangeNote').textContent = `このクリップは ${whole} フレームあります（1 回に読み込めるのは ${MAX} フレームまで）。いまは、${a - first + 1}〜${a - first + frames.length} フレーム目です。続きは、開始の位置を変えて「読み直す」を押します。ここまでに作ったマスクは残ります。`;
@@ -131,7 +156,7 @@
     } catch (e) {
       if (no !== loadNo) return;
       console.error(e);
-      if (!frames.length) { $('#start').hidden = !!host; showMsg(`この動画を読み込めません：${e.message}\nMP4（H.264）・MOV・WebM でお試しください。`); }
+      if (!frames.length) { $('#start').hidden = !!host; showMsg(isSeq(f) ? `この${word()}を読み込めません：${e.message}` : `この動画を読み込めません：${e.message}\nMP4（H.264）・MOV・WebM でお試しください。`); }
     } finally {
       if (src) src.close();
       if (no === loadNo) { busyKind = ''; busy(''); ui(); draw(); }
@@ -429,7 +454,10 @@
   }
   function cover() {
     const n = frames.length, k = frames.reduce((s, _, i) => s + (objs.some((o) => o.masks.has(i)) ? 1 : 0), 0);
-    $('#cover').textContent = !n ? '' : !k ? '人物を囲んでから「全体を追跡」を押してください' : k < n ? `マスクは ${k} / ${n} フレーム（ないフレームは、元の絵のまま映ります）` : `全 ${n} フレームにマスクがあります`;
+    if (n === 1 && document.body.classList.contains('one')) {
+      const low = objs.some((o) => { const m = o.masks.get(0); return m && (!m.seen || m.iou < LOWCONF); });
+      $('#cover').textContent = !k ? '「囲む」で、人物を囲んでください' : low ? 'マスクができました（AI の自信が低めです。足りない所・余分な所を直してください）' : 'マスクができました';
+    } else $('#cover').textContent = !n ? '' : !k ? '人物を囲んでから「全体を追跡」を押してください' : k < n ? `マスクは ${k} / ${n} フレーム（ないフレームは、元の絵のまま映ります）` : `全 ${n} フレームにマスクがあります`;
     $('#useIt').disabled = !k || !!busyKind;
   }
   /* info：{ key, file, name, from, to, pm（クリップの設定）, data（いまのマスク） } */
@@ -526,7 +554,7 @@
     $('#closeIt').addEventListener('click', close);
   }
   if (!R) showMsg('このブラウザでは表示に使う機能（WebGL2）が使えません。パソコンの Chrome か Edge で開いてください。');
-  else if (typeof VideoDecoder === 'undefined') showMsg('このブラウザでは動画のフレームを読み取れません。パソコンの Chrome か Edge の新しい版で開いてください。');
+  else if (!host && typeof VideoDecoder === 'undefined') showMsg('このブラウザでは動画のフレームを読み取れません。パソコンの Chrome か Edge の新しい版で開いてください。');
   addObj(); ui();
   // 確認用（テストから中の状態を見る）
   window.RotoLab = { state: () => ({ n: frames.length, cur, busyKind, device, W, H, stat: { ...stat }, objs: objs.map((o) => ({ clicks: clicked(o), masks: Array.from(o.masks.keys()).sort((a, b) => a - b), low: Array.from(o.masks).filter(([, m]) => m.iou < LOWCONF).map(([k]) => k), gone: Array.from(o.masks).filter(([, m]) => !m.seen).map(([k]) => k) })) }), mask: (i) => maskAt(i), show, record, open, pending: () => (host && dirty && clip ? clip.key : null), collect };

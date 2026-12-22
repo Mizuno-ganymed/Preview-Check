@@ -507,9 +507,10 @@ body:not(.no-speed-keys) .sk-off, body:not(.no-speed-keys) .tl-legend .sk-off { 
 /* コンポジションタイムライン：トラック A / B / C のレーン（上に重なるトラックを上に表示） */
 .prog-wrap { display: flex; gap: 6px; }
 /* 拡大したとき（.prog-tl が横に長くなる）は、.prog-scroll が横にスクロールする。
-   下の余白（--tl-sb）は、スクロールバーの場所：バーが出ても、タイムラインの高さが変わらないように、出ていないときは余白で取っておく（app.js の syncTlScrollPad） */
-.prog-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #5a6378 #20242c; margin-bottom: var(--tl-sb, 0px); overscroll-behavior-x: contain; }
-.prog-tl { position: relative; width: 100%; height: 139px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+   スクロールバーは、全体が収まっているときも、いつも出しておく（出たり消えたりすると、タイムラインの高さと映像の大きさが変わるため）。
+   .prog-tl の横は、はみ出しを切る：右端の再生位置の三角・目盛りの数字で、スクロールできる幅が増えないように */
+.prog-scroll { flex: 1; min-width: 0; overflow-x: scroll; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #5a6378 #20242c; overscroll-behavior-x: contain; }
+.prog-tl { position: relative; width: 100%; height: 139px; overflow-x: clip; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .lane-heads { flex: 0 0 220px; min-width: 0; padding-top: 18px; display: flex; flex-direction: column; gap: 4px; }
 .lane-head { height: 36px; box-sizing: border-box; border: 1px solid var(--line); border-left: 3px solid #3d4352; border-radius: 6px; padding: 0 5px; background: #171a21; display: flex; flex-direction: column; justify-content: center; }
 .lane-head.active { border-left-color: var(--lit-y-edge); background: #1c2230; }
@@ -600,7 +601,10 @@ body.mobile .aclip { cursor: default; }
 #pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, #textToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
 .ruler { position: absolute; left: 0; right: 0; top: 0; height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
+.ruler span.over { opacity: .5; }
 .prog-track { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; cursor: text; }
+/* 引いているとき：完成動画の終わりより右（何もない所） */
+.tl-over { position: absolute; top: 0; bottom: 0; right: 0; border-left: 1px solid #5a6378; background: repeating-linear-gradient(135deg, #ffffff0a 0 5px, transparent 5px 10px); pointer-events: none; }
 .pclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; border: 1px solid #000; background: #0d0f13; }
 .pclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; }
 .pclip:hover { z-index: 4; }
@@ -717,10 +721,10 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn, .live-recording #gapBtn, .live-recording #otioBtn,
 .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
-body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; }
+body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
 body.mobile .tl-zoom { display: none; } /* スマホ用の画面では、タイムラインの拡大は出さない（指で横にスクロールできないため） */
 body.mobile .prog-tl { width: 100% !important; }
-body.mobile .prog-scroll { margin-bottom: 0; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
+body.mobile .prog-scroll { overflow-x: hidden; } /* 拡大しないので、スクロールバーも出さない */
 .live-recording .site-link { pointer-events: none; } /* 録画中は、ほかのタブを開かない */
 .live-recording .stage { box-shadow: 0 0 0 2px var(--danger); }
 #exportStatus { font-variant-numeric: tabular-nums; }

@@ -66,6 +66,7 @@ dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-n
 .host-bar{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:flex-end}
 .host-bar span{font-size:14px}
 #clipName{font-weight:700;overflow-wrap:anywhere}#cover{color:var(--mute)}
+.one #trackGrp,.one #strip,.one .bar,.one .key{display:none}
 .in-host header{align-items:center}.in-host header p{display:none}
 footer{padding:0 max(3vw,16px) 28px;color:var(--mute);font-size:13px}
 footer a{color:inherit}
@@ -109,14 +110,14 @@ footer a{color:inherit}
       <div class="two"><button class="btn" id="undo" title="Ctrl + Z">1 つ戻す</button><button class="btn" id="clear" title="このフレームのクリックと囲みを、全部消します">指示を消す</button></div>
       <div class="row" style="grid-template-columns:auto minmax(0,1fr) auto"><label for="obj">対象</label><select id="obj"></select><button class="btn" id="addObj" title="2 人目以降を、別の対象として追加します">人物を追加</button></div>
     </div>
-    <div class="grp">
+    <div class="grp" id="trackGrp">
       <h2>2. 追跡する</h2>
       <button class="btn main" id="all">全体を追跡</button>
       <div class="two"><button class="btn" id="bwd">ここより前だけ</button><button class="btn" id="fwd">ここから先だけ</button></div>
       <p class="note">ずれたフレームに移ってクリックで直し、「ここから先だけ」を押すと、そこから追跡し直します。</p>
     </div>
     <div class="grp">
-      <h2>3. 見る・整える</h2>
+      <h2 id="h3">3. 見る・整える</h2>
       <div class="seg" id="modes" role="group" aria-label="表示">
         <button data-v="0" aria-pressed="true">重ねる</button><button data-v="1" aria-pressed="false">人物</button><button data-v="2" aria-pressed="false">背景</button><button data-v="3" aria-pressed="false">白黒</button>
       </div>
