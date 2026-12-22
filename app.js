@@ -256,6 +256,7 @@
       reverse: false,            // 逆再生（後ろから前へ映す。音声は出さない）
       tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
       key: keyDefault(),         // 色抜き（キーイング）：{ on, color, tol, soft }
+      pm: null,                  // 人物マスク：{ id, mode, grow, soft, fit }（中身は person-mask.js の store）
       track: activeTid,          // 入っているトラック（A / B / C）
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
@@ -733,13 +734,23 @@
     g.fillRect(0, 0, W, H);
     g.restore();
   }
-  function drawImageFit(img, vw, vh, clip) {
+  // いま動画が出している絵の、元の動画の中の時刻（人物マスクは、絵と同じフレームのものを重ねる）
+  //   再生中の currentTime は、映っている絵より少し先へ進んでいるので、絵そのものに付いている時刻を読む
+  function shownTime(v) {
+    if (v.isSeq) return v.shownTime(); // PNG 連番・静止画：いま持っている絵の時刻（次の絵の読み込みを待っている間は、前の絵のまま）
+    if (!v.paused && typeof VideoFrame !== 'undefined') {
+      try { const f = new VideoFrame(v), t = f.timestamp / 1e6; f.close(); if (Math.abs(t - v.currentTime) < 1) return t; } catch (e) { /* 下の方法で */ }
+    }
+    return v.currentTime;
+  }
+  const pmOn = (c) => !!(c && c.pm && window.PersonMask && window.PersonMask.active(c.pm));
+  function drawImageFit(img, vw, vh, clip, s) {
     const W = screen.width, H = screen.height;
     sctx.fillStyle = '#000';
     sctx.fillRect(0, 0, W, H);
-    if (clip && clip.key && clip.key.on && !keyPick.clip) {
+    if (clip && ((clip.key && clip.key.on) || pmOn(clip)) && !keyPick.clip) {
       fillChecker(sctx, W, H); // 抜けた所が分かるように
-      [img, vw, vh] = window.ClipJoinerOverlay.keyedImage(clip, img, vw, vh);
+      [img, vw, vh] = window.ClipJoinerOverlay.keyedImage(clip, img, vw, vh, s);
     }
     // コンポジション表示では、クリップの動き（位置・スケール・回転）を入れる
     let tf = null;
@@ -765,17 +776,17 @@
     if (c && c.reverse && c.revSrc && state.mode === 'program' && (state.playing || !arrived)) {
       const rp = revPieceOf(video);
       const f = rp ? revImage(video, rp) : null;
-      if (f) return f;
+      if (f) return f; // 4 つ目は、その絵の時刻
     }
     if (c && c.scrub && !state.exporting && !arrived && !(state.playing && c.reverse)) {
       const target = vTime(video);
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
         const bmp = scrubBitmap(c, target);
-        if (bmp) return [bmp, c.width || bmp.width, c.height || bmp.height];
+        if (bmp) return [bmp, c.width || bmp.width, c.height || bmp.height, bmp._t];
       }
     }
-    return ready ? [drawable(video), video.videoWidth, video.videoHeight] : null;
+    return ready ? [drawable(video), video.videoWidth, video.videoHeight, pmOn(c) ? shownTime(video) : null] : null;
   }
   // 再生の状態表示（?diag）用の数（下の diagTick）
   const diag = { el: null, t0: 0, last: 0, frames: 0, draws: 0, maxGap: 0, drawMs: 0, drawMax: 0, held: 0, frozen: 0, sysPause: 0, errs: {}, leadStall: 0, leadStalls: 0, stalling: false, silent: '', primes: 0, kicks: 0 };
@@ -785,12 +796,12 @@
     if (layerCv.width !== screen.width || layerCv.height !== screen.height) { layerCv.width = screen.width; layerCv.height = screen.height; }
     return layerCv;
   }
-  // 1 本のトラックの絵を、画面の大きさのキャンバスに描く（動き・反転・色抜きを入れる。不透明度とマスクは入れない）
-  function drawTrackLayer(g, c, img, w, h) {
+  // 1 本のトラックの絵を、画面の大きさのキャンバスに描く（動き・反転・色抜き・人物マスクを入れる。不透明度と範囲のマスクは入れない）。s：その絵の、元の動画の中の時刻
+  function drawTrackLayer(g, c, img, w, h, s) {
     const O = window.ClipJoinerOverlay;
     const st = clipStartOut(c);
     const tf = st == null ? null : tfForDraw(c, state.progT - st);
-    const [kimg, kw, kh] = keyPick.clip === c ? [img, w, h] : O.keyedImage(c, img, w, h); // 色抜き（色を拾っている間は元の絵）
+    const [kimg, kw, kh] = keyPick.clip === c ? [img, w, h] : O.keyedImage(c, img, w, h, s); // 色抜き・人物マスク（色を拾っている間は元の絵）
     O.drawLayer(g, screen.width, screen.height, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf);
   }
   /*
@@ -809,7 +820,7 @@
     if (tr.snap.width !== W || tr.snap.height !== H) { tr.snap.width = W; tr.snap.height = H; }
     const g = tr.snap.getContext('2d');
     g.clearRect(0, 0, W, H);
-    drawTrackLayer(g, v._clip, drawable(v), v.videoWidth, v.videoHeight);
+    drawTrackLayer(g, v._clip, drawable(v), v.videoWidth, v.videoHeight, pmOn(v._clip) ? shownTime(v) : null);
     tr.snapAt = performance.now();
   }
   const snapUsable = (tr) => !!tr.snap && !!tr.snapAt && performance.now() - tr.snapAt < 5000 && tr.snap.width === screen.width && tr.snap.height === screen.height;
@@ -831,7 +842,7 @@
     const O = window.ClipJoinerOverlay;
     for (const [tr, c, f] of layers) {
       if (!c) O.compositeLayer(sctx, layerCanvas(), W, H, (g) => g.drawImage(tr.snap, 0, 0), tr.opacity, tr.mask);
-      else O.compositeLayer(sctx, layerCanvas(), W, H, (g) => drawTrackLayer(g, c, f[0], f[1], f[2]), tr.opacity, tr.mask);
+      else O.compositeLayer(sctx, layerCanvas(), W, H, (g) => drawTrackLayer(g, c, f[0], f[1], f[2], f[3]), tr.opacity, tr.mask);
     }
     drawOverlays();
     if (texts.length) drawTexts(sctx, W, H, textTime()); // テキストは、いちばん上（書き出しと同じ順）
@@ -851,11 +862,11 @@
       const shown = video._shownTime != null ? video._shownTime : -1;
       if (Math.abs(target - shown) > c.scrub.interval / 2) {
         const bmp = scrubBitmap(c, target);
-        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height, c); drawOverlays(); drawAnnotations(); return; }
+        if (bmp) { drawImageFit(bmp, c.width || bmp.width, c.height || bmp.height, c, bmp._t); drawOverlays(); drawAnnotations(); return; }
       }
     }
     if (!ready) { if (anno.dirty) drawAnnotations(); return; }
-    drawImageFit(drawable(video), video.videoWidth, video.videoHeight, c);
+    drawImageFit(drawable(video), video.videoWidth, video.videoHeight, c, pmOn(c) ? shownTime(video) : null);
     drawOverlays();
     drawAnnotations();
   }
@@ -1645,10 +1656,10 @@
     const N = Math.max(1, Math.round(totalDur * fps));
     let moved = false;
     drag(e, (ev) => {
-      const df = Math.round(((ev.clientX - x0) / W) * totalDur * fps);
+      const df = Math.round(((ev.clientX - x0) / W) * tlDur() * fps);
       if (!moved) { if (Math.abs(ev.clientX - x0) < 3) return; commit(); moved = true; }
       a.t0 = clamp(f0 + df, 0, N - 1) / fps;
-      block.style.left = pct(a.t0, totalDur);
+      block.style.left = pct(a.t0, tlDur());
       showTip(ev.clientX, ev.clientY, `${Math.round(a.t0 * fps) + 1} フレーム目から（${Math.max(1, Math.round(aclipDur(a) * fps))} フレーム）`);
     }, () => {
       if (moved) sepStopAll();
@@ -1688,10 +1699,10 @@
       const cv = el('canvas', { class: 'awave' });
       const b = el('div', {
         class: 'aclip' + (a.id === state.selAudio ? ' sel' : '') + (st === 'ok' ? '' : ' wait'), 'data-id': a.id,
-        style: `left:${pct(a.t0, totalDur)};width:${pct(d, totalDur)};top:${(r / rows) * 100}%;height:${100 / rows}%`,
+        style: `left:${pct(a.t0, tlDur())};width:${pct(d, tlDur())};top:${(r / rows) * 100}%;height:${100 / rows}%`,
         title: `♪ ${a.name}（分離した音）\n${f1}〜${f1 + n - 1} フレーム目（${n} フレーム）\nドラッグで移動。選んでから b キーで、白い線の位置を切る。Delete で削除。右クリックで、操作のメニュー`,
       }, cv, el('span', { class: 'label' }, '♪ ' + a.name + (st === 'ok' ? '' : st === 'fail' ? '（音を読めません）' : '（読み込み中…）')));
-      if (totalDur > 0) drawAwave(cv, a, (W * d) / totalDur);
+      if (totalDur > 0) drawAwave(cv, a, (W * d) / tlDur());
       b.addEventListener('pointerdown', (e) => startAclipDrag(e, a, b));
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -2006,12 +2017,12 @@
     const N = Math.max(1, Math.round(totalDur * fps));
     let moved = false;
     drag(e, (ev) => {
-      const df = Math.round(((ev.clientX - x0) / W) * totalDur * fps);
+      const df = Math.round(((ev.clientX - x0) / W) * tlDur() * fps);
       if (!moved) { if (Math.abs(ev.clientX - x0) < 3 || mobile) return; commit(); moved = true; textBlurInput(); }
       if (kind === 'move') x.t0 = clamp(f0 + df, 0, N - 1) / fps;
       else x.dur = Math.max(1, n0 + df) / fps;
-      block.style.left = pct(x.t0, totalDur);
-      block.style.width = pct(x.dur, totalDur);
+      block.style.left = pct(x.t0, tlDur());
+      block.style.width = pct(x.dur, tlDur());
       textTool.ver++;
       const a = Math.round(x.t0 * fps) + 1, n = Math.round(x.dur * fps);
       showTip(ev.clientX, ev.clientY, kind === 'move' ? `${a} フレーム目から（${n} フレーム）` : `${n} フレーム（${a}〜${a + n - 1} フレーム目）`);
@@ -2043,7 +2054,7 @@
       const sv = sayOf(x); // 読み上げの声が付いている
       const b = el('div', {
         class: 'tclip' + (x.id === textTool.selId && textTool.on ? ' sel' : '') + (sv ? ' say' : ''), 'data-id': x.id,
-        style: `left:${pct(x.t0, totalDur)};width:${pct(x.dur, totalDur)};top:${(r / rows) * 100}%;height:${100 / rows}%`,
+        style: `left:${pct(x.t0, tlDur())};width:${pct(x.dur, tlDur())};top:${(r / rows) * 100}%;height:${100 / rows}%`,
         title: `${x.text || '（文字なし）'}\n${a}〜${a + n - 1} フレーム目（${n} フレーム）。ドラッグで時間を移動、右端で長さを変更` + (sv ? `\n♪ 読み上げの声 ${sv.buf.duration.toFixed(1)} 秒` : ''),
       }, el('span', { class: 'label' }, (sv ? '♪ ' : '') + (x.text.replace(/\n/g, ' ') || '（文字なし）')), grip);
       b.addEventListener('pointerdown', (e) => startTextBlockDrag(e, x, 'move', b));
@@ -3344,7 +3355,7 @@
     if (!bmp) return null;
     rs.show(bmp);
     v._revPiece = p;
-    return [bmp, c.width || bmp.width, c.height || bmp.height];
+    return [bmp, c.width || bmp.width, c.height || bmp.height, bmp._t];
   }
   // 再生中：逆再生の区間の、時刻 t のフレームを出す
   function revShow(tr, p, t) {
@@ -3987,8 +3998,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zs'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-21 13:41:21'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zv'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-22 23:29:17'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4074,6 +4085,7 @@
     sayTick();
     sepTick();
     drawSeq++;
+    if (window.PersonMask) window.PersonMask.still = !state.playing && !state.exporting; // 止まっている間は、人物マスクの絵を使い回す
     if (DROP_OK) {
       if (dropLoopAt && now - dropLoopAt > 80) dropJank = { at: now, ms: now - dropLoopAt };
       dropLoopAt = now;
@@ -4153,7 +4165,7 @@
       clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
         muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, reverse: !!c.reverse, keys: c.keys.map((k) => ({ ...k })),
-        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), key: { ...c.key }, sep: c.sep || undefined,
+        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), key: { ...c.key }, sep: c.sep || undefined, pm: c.pm ? { ...c.pm } : undefined,
       })),
     });
   }
@@ -4170,6 +4182,7 @@
       Object.assign(c, { in: d.in, out: d.out, startSpeed: d.startSpeed, holdStart: d.holdStart, holdEnd: d.holdEnd, muted: d.muted, volume: d.volume, flipH: !!d.flipH, flipV: !!d.flipV, reverse: !!d.reverse, keys: d.keys });
       c.tf = d.tf ? { ...d.tf } : tfDefault();
       c.key = d.key ? { ...d.key } : keyDefault();
+      c.pm = d.pm ? { ...d.pm } : null;
       c.tfKeys = d.tfKeys || [];
       c.sep = d.sep || null;
       updateClipGain(c);
@@ -4329,7 +4342,7 @@
   document.addEventListener('paste', (e) => {
     const t = e.target, tag = ((t && t.tagName) || '').toLowerCase();
     if (tag === 'textarea' || tag === 'select' || (tag === 'input' && !['button', 'checkbox', 'radio', 'range', 'color', 'file'].includes(t.type)) || (t && t.isContentEditable)) return;
-    if (document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden) return;
+    if (document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden || !$('#pmOverlay').hidden) return;
     const cd = e.clipboardData;
     if (!cd) return;
     const imgs = [];
@@ -4724,6 +4737,7 @@
     if (!(b instanceof Blob) || sc.bitmaps.has(j) || sc.decoding.has(j)) return;
     sc.decoding.add(j);
     createImageBitmap(b).then((bmp) => {
+      bmp._t = j * sc.interval; // 何秒の絵か（人物マスクが、絵と同じフレームのものを選ぶ）
       sc.bitmaps.set(j, bmp);
       while (sc.bitmaps.size > SCRUB_LRU) {
         const [k, old] = sc.bitmaps.entries().next().value;
@@ -4940,7 +4954,7 @@
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, reverse: !!src.reverse, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       tf: { ...src.tf }, tfKeys: src.tfKeys.map((k) => ({ ...k, id: uid() })),
-      frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key },
+      frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key }, pm: src.pm ? { ...src.pm } : null,
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     if (src.handle) c.handle = src.handle;
@@ -5004,7 +5018,7 @@
     Object.assign(s, {
       bin: true, track: null, duration: c.duration, width: c.width, height: c.height,
       in: 0, out: c.duration, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [], flipH: false, flipV: false, reverse: false,
-      tf: tfDefault(), tfKeys: [], key: keyDefault(),
+      tf: tfDefault(), tfKeys: [], key: keyDefault(), pm: null,
     });
     updateClipGain(s);
     bin.push(s);
@@ -5657,6 +5671,7 @@
       // 置き場所：クリップの情報（ファイルの説明）のすぐ下。スライドを使っている間は、その欄の次
       ((tfTool.on && box.querySelector('#tfGroup')) || box.firstElementChild).after(keyEl);
     }
+    if (!c.gap) box.querySelector('#keyingGroup').after(personMaskGroup(c));
     renderTfPanel(true);
     box.append(el('div', { class: 'group' },
       el('div', { class: 'group-title' }, 'クリップ反転'),
@@ -5926,6 +5941,88 @@
     if (!maskTool.drawing) octx.closePath();
     octx.stroke();
     octx.restore();
+  }
+
+  // ====================================================================
+  // 人物マスク（roto-lab.html を画面いっぱいに重ねて開いて作り、クリップに付ける。データと描き方は person-mask.js）
+  //   c.pm = { id, mode, grow, soft, fit }。マスクの中身は、元の動画のフレームの時刻ごとに持つので、切る・伸縮・逆再生をしても、絵とずれない
+  //   PNG 連番は 1 枚ずつの時刻（n ÷ fps 秒）、静止画は 1 枚だけのマスクとして、同じ形で持つ（1210zv から）
+  // ====================================================================
+  const noPmLab = hosted || location.protocol === 'file:'; // マスクを作る画面は、サイトとして開いたときだけ（別のページとワーカーを使うため）
+  const PM_MODES = [['person', '人物だけ', '人物を残して、背景を透明にします（下のタイムラインが見えます）'], ['bg', '背景だけ', '背景を残して、人物を透明にします'], ['off', 'オフ', 'マスクは残したまま、元の絵を表示します']];
+  // クリップが使っているフレームのうち、マスクのない枚数
+  function pmMissing(c) {
+    const d = window.PersonMask.get(c.pm.id), b = srcBounds(c);
+    let n = 0;
+    for (let j = srcFrameAt(c, c.in), end = nearestBound(c, c.out); j < end; j++) if (window.PersonMask.find(d, b[j]) < 0) n++;
+    return n;
+  }
+  function personMaskGroup(c) {
+    const P = window.PersonMask, has = !!(c.pm && P.get(c.pm.id));
+    const g = el('div', { class: 'group', id: 'pmGroup' }, el('div', { class: 'group-title' }, '人物マスク'));
+    const note = (t) => el('p', { class: 'note' }, t);
+    const openBtn = (label, cls) => el('button', { class: 'btn' + cls, id: 'pmOpen', title: c.still ? 'マスクを作る画面を開きます。人物を四角で囲むと、AI がマスクを作ります' : 'マスクを作る画面を開きます。人物を四角で囲むと、AI がクリップの中を追いかけてマスクを作ります', onclick: () => openPersonMask(c) }, label);
+    if (!has) {
+      if (noPmLab) g.append(note('人物マスクを作る画面は、公開サイト（Cloudflare）で開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。'));
+      else g.append(note(c.still ? '人物を囲むと、AI が人物と背景を分けます。絵は外に送りません。' : `人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。${c.seq ? '絵' : '動画'}は外に送りません。`), el('div', { class: 'row' }, openBtn('人物マスクを作る…', '')));
+      return g;
+    }
+    const pm = c.pm;
+    const set = (patch) => { commit(); Object.assign(pm, patch); refreshAll(); };
+    const slider = (label, prop, min, max, title) => {
+      const inp = el('input', { type: 'range', min, max, step: 0.5, value: pm[prop], title, id: 'pm_' + prop });
+      const out = el('span', { style: 'min-width:44px;text-align:right;font-variant-numeric:tabular-nums' }, `${pm[prop]} px`);
+      let committed = false;
+      inp.addEventListener('input', () => { if (!committed) { commit(); committed = true; } pm[prop] = +inp.value; out.textContent = `${inp.value} px`; });
+      inp.addEventListener('change', () => { committed = false; });
+      return el('div', { class: 'row' }, el('span', { class: 'lbl', title }, label), inp, out);
+    };
+    const miss = pmMissing(c);
+    g.append(
+      el('div', { class: 'seg-toggle', id: 'pmModes', role: 'group', 'aria-label': '人物マスクの見せ方' }, PM_MODES.map(([m, label, title]) => el('button', { class: pm.mode === m ? 'active' : '', 'aria-pressed': String(pm.mode === m), title, onclick: () => { if (pm.mode !== m) set({ mode: m }); } }, label))),
+      slider('広げる', 'grow', -10, 10, '輪郭を広げます（マイナスは、縮めます）'),
+      slider('ぼかし', 'soft', 0, 20, '境目のぼかし（大きいほど、境目がやわらかくなります）'),
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: pm.fit !== false, onchange: (e) => set({ fit: e.target.checked }) }), '輪郭を映像の色の境目に合わせる'),
+      miss ? el('p', { class: 'note', id: 'pmMiss', style: 'color:var(--warn, #f0a92c)' }, `マスクのないフレームが ${miss} あります（そのフレームは、元の絵のまま映ります）。「直す・続きを作る」で足せます。`) : '',
+      el('div', { class: 'row' }, noPmLab ? null : openBtn(c.still ? '直す…' : '直す・続きを作る…', ' small'),
+        el('button', { class: 'btn small', id: 'pmRemove', title: 'このクリップから、人物マスクを外します（Ctrl+Z で戻せます）', onclick: () => { commit(); c.pm = null; toast('人物マスクを外しました（Ctrl+Z で戻せます）'); refreshAll(); } }, '外す')));
+    return g;
+  }
+  let pmFrame = null;
+  async function openPersonMask(c) {
+    if (blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中です。終わってから開いてください'); return; }
+    stop();
+    const lab = () => (pmFrame && pmFrame.contentWindow && pmFrame.contentWindow.RotoLab) || null;
+    // ほかのクリップで作ったマスクを、まだ使っていないとき：開くと消えるので、確かめる
+    if (lab() && lab().pending() && lab().pending() !== c.id && !(await askDialog('ほかのクリップで作った人物マスクを、まだ「使う」にしていません。\nこのクリップを開くと、そのマスクは消えます。', '開く'))) return;
+    const info = { key: c.id, file: c.seq || c.file, // PNG 連番・静止画（1 枚の連番）は、連番のまま渡す
+      name: c.name, from: c.in, to: c.out, pm: c.pm ? { ...c.pm } : null, data: c.pm ? window.PersonMask.get(c.pm.id) : null };
+    const ov = $('#pmOverlay');
+    ov.hidden = false;
+    const send = () => { try { lab().open(info); } catch (e) { console.error(e); } };
+    if (!pmFrame) {
+      pmFrame = el('iframe', { src: 'roto-lab.html', title: '人物マスク' });
+      ov.append(pmFrame);
+      pmFrame.addEventListener('load', () => { if (lab()) send(); else pmFrame.contentWindow.addEventListener('rotolab-ready', send, { once: true }); }, { once: true });
+    } else send();
+    pmFrame.focus();
+  }
+  function closePersonMask() {
+    $('#pmOverlay').hidden = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+  // マスクを作る画面の「使う」：できたマスクを、開いたときのクリップに付ける。返り値：新しいマスクの id（クリップがもうないときは null）
+  function usePersonMask(key, data, look) {
+    const c = allClips().find((x) => x.id === key);
+    if (!c || !data) return null;
+    commit();
+    c.pm = { mode: c.pm && c.pm.mode !== 'off' ? c.pm.mode : 'person', ...look, id: window.PersonMask.put(data) };
+    state.selectedId = c.id;
+    closePersonMask();
+    refreshAll();
+    toast(`${c.name}：人物マスクを付けました（右の「人物マスク」で、人物だけ・背景だけを切り替えられます）`, null, 3500);
+    return c.pm.id;
   }
 
   // 色抜き：プレビューを押して、その場所の色を「抜く色」にする
@@ -6292,8 +6389,11 @@
   const progTrack = $('#progTrack');
   /*
    * タイムラインの拡大・縮小（コンポジションタイムライン。寄る・引く）
-   *   #progTl の幅を、倍率のぶん広げる（1 倍 = 全体が見える）。はみ出したぶんは、外側の #progScroll が横にスクロールする。
-   *   タイムラインの中の位置は、どれも #progTl の幅に対する割合（%）で置いてあり、マウスの位置 → 時刻も #progTl の矩形から求めるので、
+   *   寄る（1 倍より上）：#progTl の幅を、倍率のぶん広げる（1 倍 = 全体が見える）。はみ出したぶんは、外側の #progScroll が横にスクロールする。
+   *     スクロールバーは、いつも出しておく（出たり消えたりすると、タイムラインの高さと、映像の大きさが変わるため。1210zu から）
+   *   引く（1 倍より下。1210zu から）：#progTl の幅はそのままで、表示する長さ（tlZoom.view 秒）を、完成動画より長くする。終わりの右に、空きができる。
+   *     長さは秒で持つので、引いたままクリップを伸び縮みさせても、目盛りは動かない。いちばん引くと、完成動画の 10 倍の長さ
+   *   タイムラインの中の位置は、どれも #progTl の幅（= tlDur() 秒）に対する割合（%）で置いてあり、マウスの位置 → 時刻も #progTl の矩形から求めるので、
    *   幅を変えるだけで、クリップ・目盛り・再生位置・ドラッグが、そのまま拡大した大きさで動く。
    *   ・操作：見出しの － ＋（まん中は倍率。押すと全体）、Ctrl + ホイール（マウスの位置を中心に）、キーの - と +
    *   ・－ ＋・キーは、再生位置（白い線）が見えていればそこを中心に、見えていなければ、見えている範囲のまん中を中心に
@@ -6303,25 +6403,15 @@
    *   ・倍率は、表示だけのもの（プロジェクトには保存しない）。スマホ用の画面では使わない
    */
   const progScroll = $('#progScroll');
-  const tlZoom = { z: 1, lastT: null, scrubX: null, soon: 0 };
-  const TL_ZOOM_STEP = 1.5, TL_ZOOM_FRAME_PX = 24;
+  // big：寄っている倍率（1 以上）。view：引いているときに表示する長さ（秒。0 = 引いていない）。z：いまの倍率（1 より下は、引いている）
+  const tlZoom = { big: 1, view: 0, lastT: null, scrubX: null, soon: 0, get z() { return totalDur > 0 && this.view > totalDur + EPS ? totalDur / this.view : this.big; } };
+  const TL_ZOOM_STEP = 1.5, TL_ZOOM_FRAME_PX = 24, TL_ZOOM_MIN = 0.1;
+  // タイムラインの左端から右端までの長さ（秒）。引いているときは、完成動画より長い
+  const tlDur = () => Math.max(totalDur, tlZoom.view);
   const tlZoomOff = () => document.body.classList.contains('mobile');
   function tlZoomMax() {
     const F = Math.max(1, Math.round(totalDur * settings.fps));
     return Math.max(1, (F * TL_ZOOM_FRAME_PX) / (progScroll.clientWidth || 800));
-  }
-  // スクロールバーが出ても、タイムラインの高さが変わらないように、バーが出ていない間は、バーの高さのぶん、下に余白を取っておく
-  //   バーの高さは、このブラウザで測る（Mac やスマホのように、重ねて出るバーは 0。そのときは、余白も取らない）
-  let tlBarH = null;
-  function syncTlScrollPad() {
-    if (tlBarH == null) {
-      const probe = el('div', { class: 'prog-scroll', style: 'position:absolute;left:-9999px;top:0;width:100px;height:60px;overflow-x:scroll;margin:0;flex:none' });
-      document.body.append(probe);
-      tlBarH = Math.max(0, probe.offsetHeight - probe.clientHeight);
-      probe.remove();
-    }
-    const sb = Math.max(0, progScroll.offsetHeight - progScroll.clientHeight);
-    progScroll.style.setProperty('--tl-sb', Math.max(0, tlBarH - sb) + 'px');
   }
   // 拡大して、左へスクロールしているとき：クリップの名前・空のトラックの説明が、見えている範囲に残るように、左からの位置をずらす
   function tlStick() {
@@ -6340,31 +6430,38 @@
   progScroll.addEventListener('scroll', () => { if (!tlStickSoon) tlStickSoon = requestAnimationFrame(() => { tlStickSoon = 0; tlStick(); }); }, { passive: true });
   function syncTlZoomUI() {
     const z = tlZoom.z, max = tlZoomMax();
-    $('#tlZoomOut').disabled = z <= 1 || !totalDur;
+    $('#tlZoomOut').disabled = z <= TL_ZOOM_MIN + 1e-6 || !totalDur;
     $('#tlZoomIn').disabled = z >= max - 1e-6 || !totalDur;
     const fit = $('#tlZoomFit');
-    fit.textContent = z <= 1 ? '全体' : '×' + (z >= 10 ? Math.round(z) : Math.round(z * 10) / 10);
-    fit.disabled = z <= 1;
-    fit.title = z <= 1 ? 'タイムラインの全体を表示します（いまは、全体が見えています）' : `タイムラインの全体を表示します（いまは ${fit.textContent.slice(1)} 倍に拡大しています）`;
-    syncTlScrollPad();
+    fit.textContent = z === 1 ? '全体' : '×' + (z >= 10 ? Math.round(z) : z > 1 ? Math.round(z * 10) / 10 : Math.round(z * 100) / 100);
+    fit.disabled = z === 1;
+    fit.title = z === 1 ? 'タイムラインの全体が、ちょうど収まる大きさにします（いまは、その大きさです）' : `タイムラインの全体が、ちょうど収まる大きさに戻します（いまは ${fit.textContent.slice(1)} 倍）`;
   }
   // anchorX：拡大・縮小の中心にする、画面の上の横の位置（clientX）。省くと、再生位置（見えていなければ、見えている範囲のまん中）
   function setTlZoom(z, anchorX) {
     buildPieces();
-    z = tlZoomOff() || !totalDur ? 1 : clamp(z, 1, tlZoomMax());
-    if (z < 1.02) z = 1;
+    z = tlZoomOff() || !totalDur ? 1 : clamp(z, TL_ZOOM_MIN, tlZoomMax());
+    if (Math.abs(z - 1) < 0.001) z = 1;
+    const D0 = tlDur();
     const sr = progScroll.getBoundingClientRect(), r = progTl.getBoundingClientRect();
     if (anchorX == null) {
-      const px = r.left + (totalDur > 0 ? clamp(state.progT / totalDur, 0, 1) : 0) * r.width;
+      const px = r.left + (totalDur > 0 ? clamp(state.progT / D0, 0, 1) : 0) * r.width;
       anchorX = px >= sr.left - 1 && px <= sr.right + 1 ? px : sr.left + sr.width / 2;
     }
-    const frac = r.width > 0 ? clamp((anchorX - r.left) / r.width, 0, 1) : 0;
-    tlZoom.z = z;
-    progTl.style.width = z === 1 ? '' : (z * 100) + '%';
-    progScroll.scrollLeft = frac * progTl.getBoundingClientRect().width - (anchorX - sr.left);
+    const at = r.width > 0 ? clamp((anchorX - r.left) / r.width, 0, 1) * D0 : 0; // 中心にする時刻（秒）
+    tlZoom.big = Math.max(1, z);
+    tlZoom.view = z < 1 ? totalDur / z : 0;
+    progTl.style.width = z > 1 ? (z * 100) + '%' : '';
+    progScroll.scrollLeft = z <= 1 ? 0 : (at / totalDur) * progTl.getBoundingClientRect().width - (anchorX - sr.left);
     syncTlZoomUI();
     // 目盛りの間隔は幅で決まるので、描き直す（ホイールで続けて変えたときは、1 回にまとめる）
     if (!tlZoom.soon) tlZoom.soon = requestAnimationFrame(() => { tlZoom.soon = 0; renderProgramTimeline(); });
+  }
+  // いまの倍率から f 倍にする。全体がちょうど収まる所（1 倍）をまたぐときは、いったんそこで止める（引きすぎずに、全体の表示に戻せるように）
+  function tlZoomBy(f, anchorX) {
+    buildPieces();
+    const z0 = tlZoom.z, z = z0 * f;
+    setTlZoom((z0 > 1 && z < 1) || (z0 < 1 && z > 1) ? 1 : z, anchorX);
   }
   // 見えている範囲の左右の端（clientX）。拡大していないときは、タイムラインの端と同じ
   function tlViewRect() {
@@ -6396,8 +6493,8 @@
     else if (x < L + m) progScroll.scrollLeft = x - m;
     else if (x > L + V - m) progScroll.scrollLeft = x - V + m;
   }
-  $('#tlZoomOut').addEventListener('click', (e) => { setTlZoom(tlZoom.z / TL_ZOOM_STEP); e.currentTarget.blur(); });
-  $('#tlZoomIn').addEventListener('click', (e) => { setTlZoom(tlZoom.z * TL_ZOOM_STEP); e.currentTarget.blur(); });
+  $('#tlZoomOut').addEventListener('click', (e) => { tlZoomBy(1 / TL_ZOOM_STEP); e.currentTarget.blur(); });
+  $('#tlZoomIn').addEventListener('click', (e) => { tlZoomBy(TL_ZOOM_STEP); e.currentTarget.blur(); });
   $('#tlZoomFit').addEventListener('click', (e) => { setTlZoom(1); e.currentTarget.blur(); });
   // Ctrl + ホイール（トラックパッドのピンチも、ブラウザからは Ctrl + ホイールとして届く）：マウスの位置を中心に拡大・縮小
   progScroll.addEventListener('wheel', (e) => {
@@ -6406,7 +6503,7 @@
     if (tlZoomOff() || document.querySelector('dialog[open]')) return;
     let d = e.deltaY;
     if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 800;
-    if (d) setTlZoom(tlZoom.z * Math.exp(-clamp(d, -300, 300) * 0.0022), e.clientX);
+    if (d) tlZoomBy(Math.exp(-clamp(d, -300, 300) * 0.0022), e.clientX);
   }, { passive: false });
 
   // 表示の順番：上に重なるトラックを上に（重ね順の逆）
@@ -6424,19 +6521,19 @@
 
     // 目盛り
     if (totalDur > 0) {
-      const W = progTl.clientWidth || 800;
+      const W = progTl.clientWidth || 800, D = tlDur(); // D：引いているときは、終わりの右まで（.over = 終わりより右の数字）
       if (settings.rulerUnit === 'sec') {
-        const target = (totalDur / W) * 90;
+        const target = (D / W) * 90;
         const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
         const stepS = steps.find((s) => s >= target) || 1200;
-        for (let t = 0; t <= totalDur + EPS; t += stepS) ruler.append(el('span', { style: `left:${pct(t, totalDur)}` }, fmt(t).replace(/\.00$/, '')));
+        for (let t = 0; t <= D + EPS; t += stepS) ruler.append(el('span', { class: t > totalDur + EPS ? 'over' : '', style: `left:${pct(t, D)}` }, fmt(t).replace(/\.00$/, '')));
       } else {
         // フレーム番号（1 から。N フレーム目の始まりの位置に書く）
-        const fps = settings.fps, F = Math.round(totalDur * fps);
+        const fps = settings.fps, F = Math.round(D * fps), last = Math.round(totalDur * fps);
         const target = (F / W) * 56;
         const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
         const stepF = steps.find((s) => s >= target) || 10000;
-        const tick = (n) => ruler.append(el('span', { style: `left:${pct((n - 1) / fps, totalDur)}`, title: `${n} フレーム目（${fmt((n - 1) / fps)}）` }, String(n)));
+        const tick = (n) => ruler.append(el('span', { class: n > last ? 'over' : '', style: `left:${pct((n - 1) / fps, D)}`, title: `${n} フレーム目（${fmt((n - 1) / fps)}）` }, String(n)));
         tick(1);
         for (let n = stepF; n <= F; n += stepF) if (n > 1) tick(n);
       }
@@ -6446,7 +6543,7 @@
     progTl.classList.toggle('with-text', textLaneOn());
     progTl.classList.toggle('with-audio', audioLaneOn()); // 分離した音の段：いちばん下（分離した音があるときだけ出す）
     // クリップがなくなったら、拡大をやめる。長さが変わったら、ボタン（いちばん寄れる所）を合わせ直す
-    if (tlZoom.z > 1 && (!totalDur || tlZoomOff())) { tlZoom.z = 1; progTl.style.width = ''; }
+    if ((tlZoom.big > 1 || tlZoom.view) && (!totalDur || tlZoomOff())) { tlZoom.big = 1; tlZoom.view = 0; progTl.style.width = ''; }
     syncTlZoomUI();
     if (textLaneOn()) progTrack.append(renderTextLane());
     for (const id of laneOrder()) {
@@ -6461,6 +6558,7 @@
       renderLaneClips(tr, lane, curTf);
     }
     if (audioLaneOn()) { progTrack.append(renderAudioLane()); sepNeed(); }
+    if (tlZoom.z < 1) progTrack.append(el('div', { class: 'tl-over', style: `left:${pct(totalDur, tlDur())}` })); // 引いているとき：完成動画の終わりより右
     syncTlActs();
     tlStick();
   }
@@ -6511,7 +6609,7 @@
       const start = ps[0].outStart;
       const end = ps[ps.length - 1].outStart + ps[ps.length - 1].outDur;
       const ci = list.indexOf(c);
-      const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
+      const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
       const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
@@ -6740,7 +6838,7 @@
   }
   function progTimeFromX(clientX) {
     const r = progTl.getBoundingClientRect();
-    return clamp((clientX - r.left) / r.width, 0, 1) * totalDur;
+    return Math.min(totalDur, clamp((clientX - r.left) / r.width, 0, 1) * tlDur()); // 引いているとき、終わりより右は、終わりの位置
   }
 
   /*
@@ -6756,7 +6854,7 @@
     const c = p.clip;
     selectClip(c.id, { keepTime: true });
     const which = (edge === 'L') !== !!c.reverse ? 'in' : 'out';
-    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX, in0 = c.in, out0 = c.out, sp = p.nominal;
     let moved = false;
     grip.classList.add('active');
@@ -6798,7 +6896,7 @@
       state.selectedSeg = segs.findIndex((s) => Math.abs(s.a - p.srcStart) < EPS);
       state.selectedKeyId = p.seg.startKey ? p.seg.startKey.id : null;
     } else if (p.key) state.selectedKeyId = p.key.id;
-    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX;
     const d0 = p.outDur;
     const srcLen = p.type === 'play' ? p.srcEnd - p.srcStart : 0;
@@ -7102,7 +7200,7 @@
   function startTfKeyDrag(e, c, k, dur) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX, t0 = k.t;
     seekTfTime(c, Math.min(k.t, dur));
     let moved = false, blocked = false;
@@ -7199,7 +7297,7 @@
       if (p) progT = outTimeInPiece(p, srcT);
       else pp.style.display = 'none';
     }
-    pp.style.left = pct(progT, totalDur);
+    pp.style.left = pct(progT, tlDur());
     tlFollow(progT);
 
     let tcFrames = '';
@@ -7225,6 +7323,7 @@
 
   function refreshAll(opts = {}) {
     buildPieces();
+    if (tlZoom.view && totalDur > tlZoom.view + EPS) tlZoom.view = 0; // 引いて表示していた長さより長くなった：全体の表示にする（ドラッグ中は、縮めれば戻れるように、離すまで待つ）
     renderSourceList();
     renderSourceTimeline();
     renderProgramTimeline();
@@ -7645,8 +7744,8 @@
       const f = frameImage(c.video);
       if (!f) return { error: '読み込み中です。少し待ってからもう一度お試しください' };
       if (!c.seq) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); }
-      const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2]);
-      if (c.key.on) g.clearRect(0, 0, W, H); // 色抜きしたクリップは、透明を残す
+      const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2], f[3]);
+      if (c.key.on || pmOn(c)) g.clearRect(0, 0, W, H); // 色抜き・人物マスクのクリップは、透明を残す
       O.drawLayer(g, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, null);
       return { canvas: cv, label: c.name.replace(/\.[^.]+$/, '').replace(/#+/g, '') };
     }
@@ -7664,7 +7763,7 @@
       const c = tr.video._clip;
       const st = clipStartOut(c);
       const tf = st == null ? null : tfForDraw(c, state.progT - st);
-      const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2]);
+      const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2], f[3]);
       O.compositeLayer(g, tmp, W, H, (gg) => O.drawLayer(gg, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), what === 'all' ? tr.opacity : 1, tr.mask);
     }
     return { canvas: cv, label: what === 'all' ? 'コンポジション' : what };
@@ -9567,7 +9666,7 @@
   //   handles: 覚えておくファイルの場所（media の id → ハンドル）／ lost: 場所を覚えられなかったものの名前
   async function projectDoc() {
     buildPieces();
-    const media = [], handles = {}, lost = [], midOf = new Map();
+    const media = [], handles = {}, lost = [], midOf = new Map(), pmIds = new Set();
     const mediaOf = async (c) => {
       if (midOf.has(c.file)) return midOf.get(c.file);
       const mid = 'm' + (media.length + 1) + Math.random().toString(36).slice(2, 7);
@@ -9592,6 +9691,7 @@
         tf: { ...c.tf }, tfKeys: c.tfKeys.map(({ id, ...k }) => k), key: { ...c.key },
       };
       if (c.sep) d.sep = c.sep; // 音を分離している（組の id）
+      if (c.pm && window.PersonMask.get(c.pm.id)) { d.pm = { ...c.pm }; pmIds.add(c.pm.id); } // 人物マスクの設定（中身は doc.personMasks）
       if (c.gap) d.gap = true;
       else {
         d.media = await mediaOf(c);
@@ -9631,6 +9731,8 @@
       }
       if (!sepOpt.on) doc.sepOn = false;
     }
+    // 人物マスクの中身（1210zt から）。同じマスクを使うクリップが複数あっても、1 つだけ入れる。それより前の版では、読み飛ばされる
+    if (pmIds.size) { doc.personMasks = []; for (const id of pmIds) doc.personMasks.push(await window.PersonMask.encode(window.PersonMask.get(id))); }
     return { doc, handles, lost };
   }
   function projectDefaultName() {
@@ -9836,6 +9938,7 @@
       if (c.flipV) m.flipV = true;
       if (clipHasTf(c)) m.slide = true;
       if (c.key && c.key.on) m.keying = c.key.color;
+      if (pmOn(c)) m.person_mask = c.pm.mode === 'bg' ? 'background' : 'person';
       if (!c.still && !c.seq && c.volume !== 1) m.volume = num(c.volume);
       if (rateOf(c) !== R) m.source_fps = rateOf(c);
       if (c.memo) m.memo = c.memo;
@@ -9916,7 +10019,7 @@
     // 入らないもの（知らせるため）
     const placed = allClips().filter((c) => c.ready && !c.gap);
     const cnt = (f) => placed.filter(f).length;
-    const lost = [['左右・上下の反転', cnt((c) => c.flipH || c.flipV)], ['スライド（位置・大きさ・回転）', cnt(clipHasTf)], ['キーイング（色抜き）', cnt((c) => c.key && c.key.on)],
+    const lost = [['左右・上下の反転', cnt((c) => c.flipH || c.flipV)], ['スライド（位置・大きさ・回転）', cnt(clipHasTf)], ['キーイング（色抜き）', cnt((c) => c.key && c.key.on)], ['人物マスク', cnt(pmOn)],
       ['音量', cnt((c) => !c.still && !c.seq && c.volume !== 1)], ['タイムラインの不透明度', tracks.filter((t) => t.pieces.length && t.opacity < 1).length], ['マスク', tracks.filter((t) => t.pieces.length && t.mask && t.mask.on).length]];
     st.lost = lost.filter(([, n]) => n > 0).map(([label, n]) => `${label}（${n}）`);
     st.rateMix = cnt((c) => !c.still && rateOf(c) !== R);
@@ -10465,6 +10568,7 @@
       tfKeys: (Array.isArray(d.tfKeys) ? d.tfKeys : []).map((k) => ({ ...k, id: uid() })),
       tf: { ...tfDefault(), ...(d.tf || {}) }, key: { ...keyDefault(), ...(d.key || {}) },
     });
+    c.pm = d.pm && window.PersonMask.get(d.pm.id) ? { id: d.pm.id, mode: ['person', 'bg'].includes(d.pm.mode) ? d.pm.mode : 'off', grow: clamp(num(d.pm.grow, 0), -10, 10), soft: clamp(num(d.pm.soft, 1.5), 0, 20), fit: d.pm.fit !== false } : null;
     if (c.still || c.gap) return;
     c.sep = !c.seq && !isBin(c) && typeof d.sep === 'string' && d.sep ? d.sep : null; // 音を分離している（組の id）
     // 動画が保存したときより短い（別のファイルに差し替わった）ときは、収まる範囲に直す
@@ -10505,7 +10609,10 @@
       return seq;
     };
     const waits = [];
-    let missing = 0;
+    let missing = 0, pmBad = false;
+    for (const x of Array.isArray(doc.personMasks) ? doc.personMasks : []) { // 人物マスクの中身。壊れているものは、外して開く
+      try { window.PersonMask.put(await window.PersonMask.decode(x)); } catch (e) { console.warn(e); pmBad = true; }
+    }
     for (const td of doc.tracks) {
       const tr = trackById(td.id);
       if (!tr) continue;
@@ -10604,7 +10711,7 @@
     if (o.otio) {
       const more = [missing ? `見つからなかった ${missing} つは、空白にしてあります` : '', otioFixed ? `${otioFixed} つのクリップは、範囲が動画の長さに合わなかったので、収まるように直しました` : ''].filter(Boolean);
       toast(`OTIO「${o.name}」を読み込みました` + (more.length ? `\n${more.join('\n')}` : ''), null, more.length ? 6000 : 2600);
-    } else toast(missing ? `プロジェクト「${o.name}」を開きました（見つからなかった ${missing} つは、空白にしてあります）` : `プロジェクト「${o.name}」を開きました`, null, missing ? 5000 : 2600);
+    } else toast((missing ? `プロジェクト「${o.name}」を開きました（見つからなかった ${missing} つは、空白にしてあります）` : `プロジェクト「${o.name}」を開きました`) + (pmBad ? '\n読み取れなかった人物マスクは、外してあります' : ''), null, missing || pmBad ? 5000 : 2600);
   }
   (function wireProject() {
     $('#fileInput').addEventListener('click', (e) => {
@@ -10681,7 +10788,7 @@
       const save = e.code === 'KeyS', open = e.code === 'KeyO' && !e.shiftKey;
       if (!save && !open) return;
       e.preventDefault();
-      if (e.repeat || document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden) return;
+      if (e.repeat || document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden || !$('#pmOverlay').hidden) return;
       if (save) saveProject(e.shiftKey); else openProjectPick();
     });
     // 保存したプロジェクトに、まだ保存していない変更があるとき：ページを閉じる前に確かめる
@@ -11378,6 +11485,7 @@
     $('#ffSavePngs').hidden = !has;
     $('#ffOverlayNote').hidden = !has;
     if (sepInOutput()) toast('分離した音（♪ の段）は、ffmpeg のコマンドには入りません。\n音を入れるときは、通常レンダリングか、チェック動画の録画をお使いください', null, 6000);
+    else if (allClips().some(pmOn)) toast('人物マスクは、ffmpeg のコマンドには入りません。\n入れるときは、通常レンダリングか、チェック動画の録画をお使いください', null, 6000);
   });
   const b64of = (dataUrl) => dataUrl.slice(dataUrl.indexOf(',') + 1);
   const b64lines = (b64) => b64.match(/.{1,76}/g) || [];
@@ -11592,6 +11700,7 @@
       return;
     }
     direct.confirmed = false;
+    if (allClips().some(pmOn)) toast('人物マスクは、ffmpeg での書き出しには入りません。\n入れるときは、通常レンダリングをお使いください', null, 6000);
     await startDirect(ffPath, src.dir, out);
   }
   async function startDirect(ffPath, dir, out) {
@@ -11812,7 +11921,7 @@
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
     if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
-    if (!$('#lcOverlay').hidden || !$('#subOverlay').hidden) return; // レイアウトカメラ・字幕エディタを開いている間も
+    if (!$('#lcOverlay').hidden || !$('#subOverlay').hidden || !$('#pmOverlay').hidden) return; // レイアウトカメラ・字幕エディタを開いている間も
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     let k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
@@ -11857,9 +11966,9 @@
       case 'k': e.preventDefault(); cmdKey(); break;
       case 'b': e.preventDefault(); if (!e.repeat) cmdCut(); break;
       // タイムラインの拡大・縮小（コンポジション表示のとき）。+ は、日本語キーボードの ; のキー、英語キーボードの = のキーでも
-      case '-': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z / TL_ZOOM_STEP); } break;
-      case '+': case ';': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z * TL_ZOOM_STEP); } break;
-      case '=': if (e.code === 'Equal' && state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z * TL_ZOOM_STEP); } break;
+      case '-': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(1 / TL_ZOOM_STEP); } break;
+      case '+': case ';': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(TL_ZOOM_STEP); } break;
+      case '=': if (e.code === 'Equal' && state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(TL_ZOOM_STEP); } break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
@@ -11918,7 +12027,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
