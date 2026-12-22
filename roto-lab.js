@@ -1,18 +1,23 @@
-/* 人物マスク（試作）の画面。追跡の計算は roto-worker.js、しくみの説明は roto-lab.html の先頭 */
+/* 人物マスクを作る画面。追跡の計算は roto-worker.js、マスクのデータと描き方は person-mask.js、しくみの説明は roto-lab.html の先頭
+   ・MotionCheck Video の中から開いたとき（host）：クリップの、使っている範囲を読み込み、「使う」でクリップに返す
+   ・単独で開いたとき：動画を選んで試すページ（クリップには返さない） */
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
   const X = window.ClipJoinerOffline;
-  const MAX = 600;     // 1 回に読み込むフレーム数
+  const PM = window.PersonMask;
+  const host = (() => { try { return window.parent !== window && window.parent.ClipJoiner && window.parent.ClipJoiner.usePersonMask ? window.parent.ClipJoiner : null; } catch { return null; } })();
+  const MAX = host ? 1200 : 600; // 1 回に読み込むフレーム数
   const SIDE = 1280;   // 表示と追跡に使う絵の長いほうの辺（AI に入る絵は 1024×1024 なので、これで足りる）
   const LOW = 256;     // マスクの大きさ（roto-worker.js と同じ）
   const LOWCONF = 0.6; // AI の自信がこれより低いフレームは、色を変える
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
   let file = null, fps = 30, W = 0, H = 0, cut = null;
+  let clip = null, base = null, dirty = false; // host のとき：開いているクリップ（{ key, name, from, to, id }）・読み込む前からあるマスク・まだ「使う」にしていない変更があるか
   let frames = [];              // [{ blob, t }]
   let cur = 0, playing = false, busyKind = '', stopReq = false, loadNo = 0;
-  let objs = [], objNo = 0, objSel = 0; // [{ id, name, pts: Map(フレーム → 点), masks: Map(フレーム → { mask, iou, seen }) }]
+  let objs = [], objNo = 0, objSel = 0; // [{ id, name, pts: Map(フレーム → 点), masks: Map(フレーム → { box, iou, seen }) }]
   let undoList = [];
   let tool = '1', mode = 0;
   let device = '', gpuName = '', ready = null;
@@ -68,12 +73,12 @@
   }
 
   // ---------------------------------------------------------------- 動画の読み込み（フレームを絵にしておく）
-  async function load(f, from) {
+  async function load(f, from, to = Infinity, auto = false) {
     const no = ++loadNo;
     pause(); showMsg('');
     file = f;
     $('#start').hidden = true;
-    frames = []; objs = []; objNo = 0; undoList = []; cur = 0; cut = null; merged.clear(); dropBitmaps();
+    frames = []; objs = []; objNo = 0; undoList = []; cur = 0; cut = null; W = H = 0; merged.clear(); dropBitmaps();
     stat = { n: 0, wall: 0, encode: 0, attend: 0, decode: 0, remember: 0 };
     addObj();
     busyKind = 'load'; busy('動画を読み込んでいます', 0); ui();
@@ -85,7 +90,12 @@
       if (all.length > 1) fps = (all.length - 1) / (all[all.length - 1] - all[0]);
       let a = all.findIndex((t) => t >= from - 1e-4);
       if (a < 0) a = Math.max(0, all.length - 1);
-      const times = Array.from(all.slice(a, a + MAX));
+      let z = to < Infinity ? all.findIndex((t) => t >= to - 1e-4) : all.length; // to（クリップのアウト点）より前まで
+      if (z < 0) z = all.length;
+      if (z <= a) z = Math.min(all.length, a + 1);
+      const start = (j) => (j ? all[j] : Math.min(0, all[0])), end = (j) => (j + 1 < all.length ? all[j + 1] : 1e9);
+      if (auto && base && z - a > MAX) { const j = Array.from({ length: z - a }, (_, k) => a + k).find((k) => PM.find(base, start(k)) < 0); if (j != null) a = j; } // 1 回で読み込めない長さで、途中までマスクがあるとき：まだない所から
+      const times = Array.from(all.slice(a, Math.min(z, a + MAX))); // 最初のフレームは 0 秒から、最後のフレームは動画の終わりまで映る
       src = await X.openFrameSource(f, times[0]);
       let c = null, g = null;
       for (let i = 0; i < times.length; i++) {
@@ -103,23 +113,25 @@
         X.drawSourceFrame(g, img, src, W, H);
         const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.93 });
         if (no !== loadNo) return;
-        frames.push({ blob, t: times[i] });
-        if (i === 0) { layout(); await show(0); }
+        frames.push({ blob, t: times[i], s: start(a + i), e: end(a + i) });
+        if (i === 0) { fromBase(); layout(); await show(0); } else fromBase(i);
         if (i % 8 === 0) { busy(`動画を読み込んでいます（${i + 1} / ${times.length} フレーム）`, (i + 1) / times.length); strip(); }
       }
       if (!frames.length) throw new Error('フレームを取り出せません');
       $('#from').value = String(Math.round(times[0] * 10) / 10);
-      $('#rangeNote').textContent = all.length > frames.length
+      const first = host && clip ? all.findIndex((t) => t >= clip.from - 1e-4) : 0, whole = z - first;
+      if (host) $('#rangeNote').textContent = `このクリップは ${whole} フレームあります（1 回に読み込めるのは ${MAX} フレームまで）。いまは、${a - first + 1}〜${a - first + frames.length} フレーム目です。続きは、開始の位置を変えて「読み直す」を押します。ここまでに作ったマスクは残ります。`;
+      else $('#rangeNote').textContent = all.length > frames.length
         ? `全 ${all.length} フレームのうち、${a + 1}〜${a + frames.length} フレーム目を読み込みました。`
         : `全 ${all.length} フレームを読み込みました。`;
-      $('#rangeGrp').hidden = false;
+      $('#rangeGrp').hidden = !!host && whole <= MAX;
       busyKind = 'model'; busy('AI を準備しています', 0); ui();
       await prepare();
       await call('reset', { frames: frames.length });
     } catch (e) {
       if (no !== loadNo) return;
       console.error(e);
-      if (!frames.length) { $('#start').hidden = false; showMsg(`この動画を読み込めません：${e.message}\nMP4（H.264）・MOV・WebM でお試しください。`); }
+      if (!frames.length) { $('#start').hidden = !!host; showMsg(`この動画を読み込めません：${e.message}\nMP4（H.264）・MOV・WebM でお試しください。`); }
     } finally {
       if (src) src.close();
       if (no === loadNo) { busyKind = ''; busy(''); ui(); draw(); }
@@ -139,111 +151,12 @@
   }
   const forWorker = (i) => createImageBitmap(frames[i].blob);
 
-  // ---------------------------------------------------------------- 表示（WebGL2）
-  /* 1. マスク（256×256）を、映像の色の境目に合わせながら大きくする（近くて色の似た所の値を、重めに平均する）
-     2・3. ぼかす（横・縦）
-     4. ぼかした値をどこで切るかで広げ・縮め、切り方のゆるさで境目のぼかしを作って、選んだ見え方で描く */
-  const VS = `#version 300 es
-  out vec2 uv; uniform float flip;
-  void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv = p; gl_Position = vec4(p*2.-1.,0.,1.); if(flip>.5) uv.y = 1.-uv.y; }`;
-  const HEAD = `#version 300 es
-  precision highp float; in vec2 uv; out vec4 o;`;
-  const FS1 = `${HEAD}
-  uniform sampler2D img, msk; uniform float fit; uniform vec2 px;
-  float prob(vec2 p){ return 1./(1.+exp(-(texture(msk,p).r*255.-128.5)/8.)); }
-  void main(){
-    if(fit<.5){ o = vec4(prob(uv)); return; }
-    vec3 c0 = textureLod(img, uv, 0.).rgb; float s = 0., n = 0.; vec2 st = vec2(1.25/256.);
-    for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++){
-      vec2 d = vec2(x,y), q = uv + d*st; vec3 c = textureLod(img, q, 1.).rgb - c0;
-      float w = exp(-dot(d,d)/6.) * (exp(-dot(c,c)/.012) + .002);
-      s += w*prob(q); n += w; }
-    o = vec4(s/n);
-  }`;
-  const FS2 = `${HEAD}
-  uniform sampler2D a; uniform vec2 dir; uniform float sg;
-  void main(){ float s = 0., n = 0.; int R = int(ceil(sg*2.6));
-    for(int i=-R;i<=R;i++){ float w = exp(-float(i*i)/(2.*sg*sg)); s += w*texture(a, uv+dir*float(i)).r; n += w; }
-    o = vec4(s/n); }`;
-  const FS3 = `${HEAD}
-  uniform sampler2D img, a; uniform float cutv, gain, has; uniform int mode, back, raw; uniform vec2 size;
-  vec3 bg(){ if(back==1) return vec3(0.,.69,.25); if(back==2) return vec3(0.); if(back==3) return vec3(1.);
-    vec2 k = floor(uv*size/12.); return mix(vec3(.62),vec3(.8),mod(k.x+k.y,2.)); }
-  void main(){
-    vec3 c = texture(img, uv).rgb; float v = texture(a, uv).r;
-    float al = has*clamp(.5+(v-cutv)*gain,0.,1.);
-    if(mode==0){
-      float fw = max(fwidth(al), 1e-4), e = has*(1.-smoothstep(.6,1.8,abs(al-.5)/fw))*step(.02,al)*step(al,.98);
-      vec3 t = mix(c, vec3(.09,.82,.71), al*.42); o = vec4(mix(t, vec3(1.), e*.85), 1.); return; }
-    if(mode==3){ o = vec4(vec3(al),1.); return; }
-    float k = mode==1 ? al : 1.-al;
-    o = raw==1 ? vec4(c,k) : vec4(mix(bg(),c,k),1.);
-  }`;
-  const gl = $('#gl').getContext('webgl2', { alpha: false, preserveDrawingBuffer: true, antialias: false });
-  let P = null, tex = {}, fbo = {};
-  function setupGl() {
-    if (!gl) return;
-    const half = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
-    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-    const prog = (fs) => {
-      const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-      const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
-      return { p, u };
-    };
-    P = { fit: prog(FS1), blur: prog(FS2), out: prog(FS3), half };
-    gl.bindVertexArray(gl.createVertexArray());
-    for (const k of ['img', 'msk', 'a', 'b', 'save']) {
-      tex[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex[k]);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, k === 'img' ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    }
+  // ---------------------------------------------------------------- 表示（描き方は person-mask.js。本体の表示・書き出しと同じ）
+  let R = null;
+  function render(img, mask, read) {
+    return R ? R.draw(img, W, H, mask, { mode, back: +$('#back').value, raw: read ? 1 : 0, ...look(), keep: true, read }) : null;
   }
-  function sizeGl() {
-    const c = $('#gl'); c.width = W; c.height = H;
-    for (const k of ['a', 'b', 'save']) {
-      const hf = P.half && k !== 'save';
-      gl.bindTexture(gl.TEXTURE_2D, tex[k]);
-      gl.texImage2D(gl.TEXTURE_2D, 0, hf ? gl.RGBA16F : gl.RGBA8, W, H, 0, gl.RGBA, hf ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
-      fbo[k] = fbo[k] || gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[k]);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex[k], 0);
-    }
-    shownImg = null;
-  }
-  // 標準正規分布（広げる・縮めるの切る位置を決める）
-  const phi = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
-  const Phi = (x) => { const t = 1 / (1 + 0.2316419 * Math.abs(x)), y = 1 - phi(x) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429)))); return x < 0 ? 1 - y : y; };
-  let shownImg = null;
-  function render(img, mask, save) {
-    if (!P) return;
-    const use = (p, target, flip) => { gl.useProgram(p.p); gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.uniform1f(p.u.flip, flip ? 1 : 0); };
-    const bind = (p, n, t, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(p.u[n], unit); };
-    gl.viewport(0, 0, W, H);
-    gl.activeTexture(gl.TEXTURE0);
-    if (shownImg !== img) {
-      gl.bindTexture(gl.TEXTURE_2D, tex.img); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
-      shownImg = img;
-    }
-    const grow = +$('#grow').value, soft = Math.max(1, +$('#soft').value);
-    const sg = Math.max(0.6, Math.abs(grow), soft * 0.85);
-    if (mask) {
-      gl.bindTexture(gl.TEXTURE_2D, tex.msk); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, LOW, LOW, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
-      use(P.fit, fbo.a); bind(P.fit, 'img', tex.img, 0); bind(P.fit, 'msk', tex.msk, 1); gl.uniform1f(P.fit.u.fit, $('#fit').checked ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
-      for (const [from, to, dx, dy] of [['a', 'b', 1 / W, 0], ['b', 'a', 0, 1 / H]]) {
-        use(P.blur, fbo[to]); bind(P.blur, 'a', tex[from], 0); gl.uniform2f(P.blur.u.dir, dx, dy); gl.uniform1f(P.blur.u.sg, sg); gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-    }
-    const p = P.out;
-    use(p, save ? fbo.save : null, !save);
-    bind(p, 'img', tex.img, 0); bind(p, 'a', tex.a, 1);
-    gl.uniform1f(p.u.cutv, Phi(-grow / sg)); gl.uniform1f(p.u.gain, 1 / ((phi(grow / sg) / sg) * soft)); gl.uniform1f(p.u.has, mask ? 1 : 0);
-    gl.uniform1i(p.u.mode, mode); gl.uniform1i(p.u.back, +$('#back').value); gl.uniform1i(p.u.raw, save ? 1 : 0); gl.uniform2f(p.u.size, W, H);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
+  const look = () => ({ grow: +$('#grow').value, soft: +$('#soft').value, fit: $('#fit').checked });
 
   // 全部の対象のマスクを 1 枚に（大きいほうを取る）
   const merged = new Map();
@@ -253,8 +166,10 @@
     for (const o of objs) {
       const m = o.masks.get(i);
       if (!m) continue;
-      if (!out) out = m.mask; else { const c = Uint8Array.from(out); for (let k = 0; k < c.length; k++) if (m.mask[k] > c[k]) c[k] = m.mask[k]; out = c; }
+      (out = out || []).push(m.box);
     }
+    if (out) out = PM.fill(out);
+    if (merged.size > 60) merged.clear(); // 全部を持つと大きいので、最近のものだけ
     merged.set(i, out);
     return out;
   }
@@ -284,7 +199,6 @@
     const v = $('#view'), k = Math.min(v.clientWidth / W, v.clientHeight / H), w = Math.round(W * k), h = Math.round(H * k);
     box = { x: Math.round((v.clientWidth - w) / 2), y: Math.round((v.clientHeight - h) / 2), w, h };
     for (const c of [$('#gl'), $('#ov')]) Object.assign(c.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${w}px`, height: `${h}px` });
-    if (P && ($('#gl').width !== W || $('#gl').height !== H || !fbo.a)) sizeGl();
     scale = window.devicePixelRatio || 1;
     $('#ov').width = Math.round(w * scale); $('#ov').height = Math.round(h * scale);
   }
@@ -355,7 +269,8 @@
         busyKind = 'seg'; busy('マスクを作っています', 1);
         const r = await call('segment', { frame: f, obj: ob.id, points: ob.pts.get(f) || [], bitmap: await forWorker(f) });
         if (!objs.includes(ob)) continue;
-        if (r.result) ob.masks.set(f, r.result); else ob.masks.delete(f);
+        if (r.result) keep(ob, f, r.result); else ob.masks.delete(f);
+        changed();
         merged.delete(f); await draw();
       }
     } catch (e) { console.error(e); showMsg(`マスクを作れませんでした：${e.message}`); } finally { segBusy = false; busyKind = ''; busy(''); ui(); }
@@ -428,7 +343,8 @@
         const bmp = await (next || forWorker(i));
         next = k + 1 < list.length ? forWorker(list[k + 1][0]) : null;
         const r = await call('step', { frame: i, objs: os.map((o) => o.id), reverse: rev, bitmap: bmp });
-        for (const x of r.results) { const o = os.find((q) => q.id === x.obj); if (o) o.masks.set(i, x); }
+        for (const x of r.results) { const o = os.find((q) => q.id === x.obj); if (o) keep(o, i, x); }
+        changed();
         merged.delete(i);
         await show(i);
         const ms = performance.now() - t0;
@@ -481,11 +397,9 @@
 
   // ---------------------------------------------------------------- 保存
   async function savePng() {
-    if (!frames.length || !P) return;
+    if (!frames.length || !R) return;
     const b = await bitmap(cur);
-    render(b, maskAt(cur), true);
-    const d = new ImageData(W, H);
-    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.data.buffer));
+    const d = render(b, maskAt(cur), true);
     const c = new OffscreenCanvas(W, H); c.getContext('2d').putImageData(d, 0, 0);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await c.convertToBlob({ type: 'image/png' }));
@@ -493,6 +407,54 @@
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     render(b, maskAt(cur));
   }
+
+  // ---------------------------------------------------------------- MotionCheck Video とのやり取り（host のとき）
+  const keep = (o, i, r) => o.masks.set(i, { box: PM.pack(r.mask), iou: r.iou, seen: r.seen });
+  function changed() { if (host) { dirty = true; cover(); } }
+  // 前からあるマスク（base）を、読み込んだフレームに入れる。人物ごとに分けて入れるので、1 人だけ直すこともできる
+  function fromBase(i = 0) {
+    if (!base) return;
+    while (objs.length < base.np) addObj();
+    const k = PM.find(base, frames[i].s);
+    if (k < 0) return;
+    base.m[k].forEach((b, n) => { if (b) objs[n].masks.set(i, { box: b, iou: base.q[k][n] === 1 ? 0 : 1, seen: base.q[k][n] !== 2 }); });
+    if (i === 0) { objSel = 0; objList(); }
+  }
+  // いまの画面のマスクを、前からあるものに重ねて、1 つにまとめる
+  function collect() {
+    return PM.build(base, frames.map((f, i) => {
+      const ms = objs.map((o) => o.masks.get(i));
+      return { t: f.s, e: f.e, m: ms.map((m) => (m ? m.box : null)), q: ms.map((m) => (!m ? 0 : !m.seen ? 2 : m.iou < LOWCONF ? 1 : 0)) };
+    }));
+  }
+  function cover() {
+    const n = frames.length, k = frames.reduce((s, _, i) => s + (objs.some((o) => o.masks.has(i)) ? 1 : 0), 0);
+    $('#cover').textContent = !n ? '' : !k ? '人物を囲んでから「全体を追跡」を押してください' : k < n ? `マスクは ${k} / ${n} フレーム（ないフレームは、元の絵のまま映ります）` : `全 ${n} フレームにマスクがあります`;
+    $('#useIt').disabled = !k || !!busyKind;
+  }
+  /* info：{ key, file, name, from, to, pm（クリップの設定）, data（いまのマスク） } */
+  function open(info) {
+    const same = clip && clip.key === info.key && file === info.file;
+    if (same && clip.from === info.from && clip.to === info.to && clip.id === (info.pm ? info.pm.id : null) && frames.length) { layout(); draw(); cover(); return; } // 前に開いたときの続き
+    base = (same && dirty && frames.length && collect()) || info.data || null; // 範囲を変えて開き直したとき：まだ「使う」にしていないマスクも、残す
+    clip = { key: info.key, name: info.name, from: info.from, to: info.to, id: info.pm ? info.pm.id : null };
+    dirty = false;
+    $('#clipName').textContent = info.name;
+    const pm = info.pm || { grow: 0, soft: 1.5, fit: true };
+    $('#grow').value = String(pm.grow); $('#soft').value = String(pm.soft); $('#fit').checked = pm.fit !== false;
+    for (const [k, id] of [['grow', '#growO'], ['soft', '#softO']]) $(id).textContent = `${$(`#${k}`).value} px`;
+    load(info.file, info.from, info.to, true);
+  }
+  function use() {
+    if (busyKind || !clip) return;
+    pause();
+    const d = collect();
+    if (!d) return;
+    const id = host.usePersonMask(clip.key, d, look());
+    if (!id) { showMsg('このクリップは、もうタイムラインにありません。マスクを付けられませんでした。'); return; }
+    base = d; clip.id = id; dirty = false;
+  }
+  function close() { stopReq = true; pause(); host.closePersonMask(); }
 
   // ---------------------------------------------------------------- ボタン
   function buttons() {
@@ -506,10 +468,10 @@
     $('#fwd').disabled = $('#bwd').disabled = !idle || !any;
     $('#prev').disabled = $('#next').disabled = $('#play').disabled = !has || !idle;
     $('#png').disabled = !has || !idle; $('#copy').disabled = !has;
-    $('#reload').disabled = $('#pick2').disabled = tr;
+    $('#reload').disabled = $('#pick2').disabled = !idle;
     $('#view').classList.toggle('can', has && idle);
   }
-  function ui() { buttons(); stats(); strip(); }
+  function ui() { buttons(); stats(); strip(); if (host) cover(); }
   const press = (sel, v) => { for (const b of document.querySelectorAll(`${sel} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
   function setTool(v) { tool = v; press('#tools', v); }
   $('#tools').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTool(b.dataset.v); });
@@ -533,10 +495,14 @@
   const choose = () => $('#file').click();
   $('#pick').addEventListener('click', choose); $('#pick2').addEventListener('click', choose);
   $('#file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) load(f, 0); });
-  $('#reload').addEventListener('click', () => { if (file) load(file, Math.max(0, +$('#from').value || 0)); });
-  addEventListener('dragover', (e) => { e.preventDefault(); $('#view').classList.add('hot'); });
+  $('#reload').addEventListener('click', () => { if (!file) return;
+    let from = Math.max(0, +$('#from').value || 0);
+    if (host && clip) { from = clamp(from, clip.from, clip.to - 1e-3); base = collect(); } // ここまでに作ったマスクは、とっておく
+    load(file, from, host && clip ? clip.to : Infinity);
+  });
+  addEventListener('dragover', (e) => { e.preventDefault(); if (host) return; $('#view').classList.add('hot'); });
   addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('#view').classList.remove('hot'); });
-  addEventListener('drop', (e) => { e.preventDefault(); $('#view').classList.remove('hot'); const f = e.dataTransfer.files[0]; if (f && busyKind !== 'track') load(f, 0); });
+  addEventListener('drop', (e) => { e.preventDefault(); if (host) return; $('#view').classList.remove('hot'); const f = e.dataTransfer.files[0]; if (f && busyKind !== 'track') load(f, 0); });
   const scrub = (e) => { if (!frames.length || busyKind === 'track') return; const r = $('#strip').getBoundingClientRect(); pause(); show(Math.floor(((e.clientX - r.left) / r.width) * frames.length)); };
   $('#strip').addEventListener('pointerdown', (e) => { $('#strip').setPointerCapture(e.pointerId); scrub(e); });
   $('#strip').addEventListener('pointermove', (e) => { if (e.buttons) scrub(e); });
@@ -550,10 +516,19 @@
   addEventListener('resize', () => { layout(); draw(); strip(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { colCache = null; strip(); });
 
-  try { setupGl(); } catch (e) { console.error(e); P = null; }
-  if (!P) showMsg('このブラウザでは表示に使う機能（WebGL2）が使えません。パソコンの Chrome か Edge で開いてください。');
+  try { R = PM.renderer($('#gl')); } catch (e) { console.error(e); R = null; }
+  if (host) {
+    document.body.classList.add('in-host');
+    document.documentElement.style.colorScheme = 'dark'; colCache = null; // 本体に合わせて、いつも暗い配色
+    document.title = $('h1').textContent = '人物マスク';
+    $('#hostBar').hidden = false; $('#start').hidden = true; $('#statGrp').hidden = true; $('#pick2').hidden = true;
+    $('#useIt').addEventListener('click', use);
+    $('#closeIt').addEventListener('click', close);
+  }
+  if (!R) showMsg('このブラウザでは表示に使う機能（WebGL2）が使えません。パソコンの Chrome か Edge で開いてください。');
   else if (typeof VideoDecoder === 'undefined') showMsg('このブラウザでは動画のフレームを読み取れません。パソコンの Chrome か Edge の新しい版で開いてください。');
   addObj(); ui();
   // 確認用（テストから中の状態を見る）
-  window.RotoLab = { state: () => ({ n: frames.length, cur, busyKind, device, W, H, stat: { ...stat }, objs: objs.map((o) => ({ clicks: clicked(o), masks: Array.from(o.masks.keys()).sort((a, b) => a - b), low: Array.from(o.masks).filter(([, m]) => m.iou < LOWCONF).map(([k]) => k), gone: Array.from(o.masks).filter(([, m]) => !m.seen).map(([k]) => k) })) }), mask: (i) => maskAt(i), show, record };
+  window.RotoLab = { state: () => ({ n: frames.length, cur, busyKind, device, W, H, stat: { ...stat }, objs: objs.map((o) => ({ clicks: clicked(o), masks: Array.from(o.masks.keys()).sort((a, b) => a - b), low: Array.from(o.masks).filter(([, m]) => m.iou < LOWCONF).map(([k]) => k), gone: Array.from(o.masks).filter(([, m]) => !m.seen).map(([k]) => k) })) }), mask: (i) => maskAt(i), show, record, open, pending: () => (host && dirty && clip ? clip.key : null), collect };
+  dispatchEvent(new Event('rotolab-ready'));
 })();
