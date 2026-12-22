@@ -361,6 +361,17 @@ ComfyUI は、ほかのページ（MotionCheck Video）からの接続を、そ�
 - **返してほしいもの**：画像そのもの（`Content-Type: image/png` など）か、JSON `{ "image": "data URL または URL" }`。大きさが違うときは、`width`×`height` に収まるように縮めて使います。
 - 設定画面の「つながるか試す」で、小さな白い絵を送って画像が返ってくるか確かめられます。
 
+## 人物マスク（試作）
+
+動画の中の人物をクリックするか囲むと、AI が以降のフレームを追いかけて、人物と背景を分けるマスクを作ります（After Effects のロトブラシのような道具）。精度と速さを確かめるための**単独の試作ページ**（`roto-lab.html`）で、MotionCheck Video の本体とはつながっていません。検索にも出しません。
+
+- **使い方**：動画を開く → 「囲む」で頭の先から足の先まで囲む（足りない所は「追加」、余分な所は「除外」でクリック）→ 「全体を追跡」→ ずれたフレームで直して「ここから先だけ」。2 人目以降は「人物を追加」。
+- **見る・整える**：重ねる／人物／背景／白黒の表示、輪郭を映像の色の境目に合わせる、広げる・縮める、境目のぼかし。いまのフレームを PNG で保存（人物・背景は透明つき）。マスクの動画や連番の書き出しは、まだありません。
+- **読み込むのは 1 回に 600 フレームまで**（開始の秒を指定できます）。長いほうの辺を 1280px までに縮めて扱います。
+- **動画は外に送りません**。AI モデル（[EdgeTAM](https://github.com/facebookresearch/EdgeTAM)。Apache-2.0。約 69MB）は Hugging Face、実行の部品（[ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1。MIT）は jsDelivr から、版を固定して読み込みます。モデルは中身を SHA-256 で確かめ、ブラウザに残します。
+- **パソコンの Chrome / Edge（WebGPU）向け**です。GPU が使えないと CPU で動き、1 フレームに数秒かかります。
+- 追跡の手順（どのフレームの記憶を使うか）は、元の実装（transformers の `EdgeTamVideoModel`）に合わせています。説明は `roto-worker.js` の先頭にあります。
+
 ## 字幕エディタ
 
 動画を読み込み、音声から字幕を作り、テキストで直して、字幕入りの動画に書き出すツールです（`subtitle.html`）。MotionCheck Video から開くこと（連動）も、単独で開くこともできます。
@@ -860,6 +871,8 @@ OTIO のファイル（`.otio`、JSON の形）を読み込んで、同じ並び
 - `qwen-guide.html` — レイアウトカメラの「Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）」の導入ガイド（図は `manual-img/qwen_*.webp`）
 - `subtitle.html` — 字幕エディタ（音声認識・字幕の編集・字幕入りの動画や SRT / WebVTT の書き出し）
 - `subtitle-worker.js` — 字幕エディタの音声認識（Whisper をワーカーで動かす）
+- `roto-lab.html` / `roto-lab.js` — 人物マスクの試作ページ（動画の読み込み・クリック・追跡の操作・表示。本体とはつながっていない）
+- `roto-worker.js` — 人物マスクの追跡（EdgeTAM をワーカーで動かす）
 - `models/` — レイアウトカメラの AI モデル（Depth Anything V2 Small、int8。2つに分割）とライセンス
 - `vendor/three/`・`vendor/ort/` — three.js と ONNX Runtime Web（レイアウトカメラ用）
 - `image-sequence.js` — PNG 連番を動画のように扱う（連番のまとめ方、必要なフレームだけのデコード、再生）
