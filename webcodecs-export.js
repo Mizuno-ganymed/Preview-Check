@@ -569,6 +569,7 @@
             if (this.cache.has(i)) continue;
             const bmp = await this.toBitmap(f);
             if (this.closed) { bmp.close(); break; }
+            bmp._t = this.pts[i]; // 何秒の絵か（人物マスクが、絵と同じフレームのものを選ぶ）
             this.cache.set(i, bmp);
           }
           this.decoded += s.next - n0;
@@ -994,7 +995,7 @@
           if (img) {
             const [iw, ih] = source.size(img);
             const tf = job.tfAt ? job.tfAt(clip, t - tr.firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
-            const [kimg, kw, kh] = keyedImage(clip, img, iw, ih); // 色抜き
+            const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, source.rotation); // 人物マスク・色抜き
             compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity, tr.mask);
           }
           // このクリップを使い終わったら解放
@@ -1413,8 +1414,13 @@
       return [cv, w, h];
     } catch (e) { return [img, iw, ih]; }
   }
-  // クリップに色抜きの設定があれば、色抜きした絵にする
-  const keyedImage = (clip, img, iw, ih) => (clip && clip.key && clip.key.on ? keyImage(img, iw, ih, clip.key) : [img, iw, ih]);
+  // クリップに人物マスク・色抜きの設定があれば、その分を透明にした絵にする（人物マスクが先）
+  //   s   = その絵の、元の動画の中の時刻（人物マスクは、フレームごとに形が違うため）。渡さなければ、人物マスクは入らない
+  //   rot = 絵のデータの向き（回転の情報がある動画を、書き出しで読むとき）
+  const keyedImage = (clip, img, iw, ih, s, rot) => {
+    if (clip && clip.pm && s != null && window.PersonMask) [img, iw, ih] = window.PersonMask.apply(clip.pm, img, iw, ih, s, rot);
+    return clip && clip.key && clip.key.on ? keyImage(img, iw, ih, clip.key) : [img, iw, ih];
+  };
 
   window.ClipJoinerOverlay = { keyImage, keyedImage, drawBadge, drawFrameNo, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
 

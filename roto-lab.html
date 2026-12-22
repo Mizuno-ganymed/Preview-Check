@@ -7,10 +7,10 @@
 <meta name="robots" content="noindex">
 <title>人物マスク（試作） — MotionCheck Video</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<!-- 人物マスクの試作：人物をクリックすると、AI が以降のフレームを追いかけてマスクを作る（After Effects のロトブラシのような道具）。
-     精度と速さを確かめるための単独のページで、MotionCheck Video の本体（index.html）とはつながっていない。
+<!-- 人物マスク：人物をクリックすると、AI が前後のフレームを追いかけてマスクを作る（After Effects のロトブラシのような道具）。
+     MotionCheck Video（index.html）の「人物マスクを作る」で、画面いっぱいに重ねて開く。単独で開くと、動画を選んで試すページになる。
      追跡：roto-worker.js（EdgeTAM・Apache-2.0 を ONNX Runtime Web でブラウザ内実行。絵は外に送らない）
-     フレームの読み取り：webcodecs-export.js（書き出しと同じ仕組み）。輪郭の調整と表示：このページの WebGL2 -->
+     フレームの読み取り：webcodecs-export.js（書き出しと同じ仕組み）。マスクのデータと描き方：person-mask.js（本体と共通）-->
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f1ec,#141518);--panel:light-dark(#ffffff,#1d1e22);--ink:light-dark(#1b1c1f,#ecebe7);--mute:light-dark(#5f6066,#a2a2a9);--line:light-dark(#d6d2ca,#36373d);--soft:light-dark(#f7f5f1,#26272c);--act:light-dark(#c23420,#ff6b53);--on-act:light-dark(#fff,#1b1010);--mask:#17d1b4;--low:#f0a92c;--gone:#77787f}
 *{box-sizing:border-box;min-width:0}
@@ -63,6 +63,10 @@ select,input[type=number]{min-height:40px;font-size:16px;border:1px solid var(--
 dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px}
 dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .msg{border:1px solid var(--act);border-radius:6px;padding:10px 14px;background:var(--panel);font-size:14px;white-space:pre-wrap}
+.host-bar{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:flex-end}
+.host-bar span{font-size:14px}
+#clipName{font-weight:700;overflow-wrap:anywhere}#cover{color:var(--mute)}
+.in-host header{align-items:center}.in-host header p{display:none}
 footer{padding:0 max(3vw,16px) 28px;color:var(--mute);font-size:13px}
 footer a{color:inherit}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}.view{height:clamp(240px,52vh,520px)}.pos{margin-left:0}}
@@ -72,6 +76,7 @@ footer a{color:inherit}
 <header>
   <h1>人物マスク（試作）</h1>
   <p>人物をクリックすると、AI が動画の中を追いかけてマスクを作ります。動画は外に送りません。</p>
+  <div class="host-bar" id="hostBar" hidden><span id="clipName"></span><span id="cover" role="status"></span><button class="btn main" id="useIt" title="できたマスクを、クリップに付けて戻ります">クリップに使う</button><button class="btn" id="closeIt" title="クリップには付けずに戻ります。もう一度開くと、続きから始められます">閉じる</button></div>
 </header>
 <main>
   <div class="left">
@@ -121,7 +126,7 @@ footer a{color:inherit}
       <div class="row"><label for="soft">境目のぼかし</label><input type="range" id="soft" min="0" max="20" step="0.5" value="1.5"><output id="softO">1.5 px</output></div>
       <button class="btn" id="png">このフレームを PNG で保存</button>
     </div>
-    <div class="grp">
+    <div class="grp" id="statGrp">
       <h2>速さの記録</h2>
       <dl id="stat"><dt>動かし方</dt><dd id="sDev">準備前</dd><dt>追跡</dt><dd id="sMs">まだ</dd><dt>内訳</dt><dd id="sParts">まだ</dd></dl>
       <button class="btn" id="copy">記録をコピー</button>
@@ -137,6 +142,7 @@ footer a{color:inherit}
 <footer>AI モデル：<a href="https://github.com/facebookresearch/EdgeTAM" target="_blank" rel="noopener">EdgeTAM</a>（Meta・Apache-2.0。ONNX 版は <a href="https://huggingface.co/clickup/edgetam-video-onnx" target="_blank" rel="noopener">Hugging Face</a>）　実行：<a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a>（MIT）　動画の読み取り：mp4box.js（BSD-3-Clause）</footer>
 <input type="file" id="file" accept="video/*,.mov,.mkv" hidden>
 <script src="vendor/mp4box.all.min.js"></script>
+<script src="person-mask.js"></script>
 <script src="webcodecs-export.js"></script>
 <script src="roto-lab.js"></script>
 </body>

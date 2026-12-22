@@ -813,6 +813,7 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
         <li><b>ONNX Runtime Web</b>（MIT）— レイアウトカメラの奥行き推定（AI モデルの実行）。<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>transformers.js</b>（Apache-2.0）— 字幕エディタの音声認識（AI モデルの実行）。使うときに jsDelivr から読み込みます。<a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">GitHub</a></li>
         <li><b>Depth Anything V2 Small</b>（AI モデル、Apache-2.0）— レイアウトカメラの奥行き推定。このパソコンのブラウザの中で動かします。<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>EdgeTAM</b>（AI モデル、Apache-2.0）— 人物マスクの追跡。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします（実行の部品の ONNX Runtime Web は、jsDelivr から読み込みます）。<a href="https://github.com/facebookresearch/EdgeTAM" target="_blank" rel="noopener">GitHub</a></li>
         <li><b>Whisper</b>（AI モデル、MIT）— 字幕エディタの音声認識。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします。</li>
       </ul>
     </div>
@@ -865,6 +866,7 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
 </dialog>
 <div class="lc-overlay" id="lcOverlay" hidden></div>
 <div class="lc-overlay" id="subOverlay" hidden></div>
+<div class="lc-overlay" id="pmOverlay" hidden></div>
 <dialog id="refDialog">
   <h3>参考画を置く</h3>
   <p class="dlg-text muted">修正参考の絵を、タイムラインのいまの位置に静止画として置きます。前にすき間があるときは、透明の「空白」でうめます。</p>
@@ -950,6 +952,7 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
 <script src="vendor/mp4box.all.min.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
 <script src="image-sequence.js"></script>
+<script src="person-mask.js"></script>
 <script src="webcodecs-export.js"></script>
 <script src="guides.js"></script>
 <script src="app.js"></script>
