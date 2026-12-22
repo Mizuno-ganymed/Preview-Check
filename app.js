@@ -1655,10 +1655,10 @@
     const N = Math.max(1, Math.round(totalDur * fps));
     let moved = false;
     drag(e, (ev) => {
-      const df = Math.round(((ev.clientX - x0) / W) * totalDur * fps);
+      const df = Math.round(((ev.clientX - x0) / W) * tlDur() * fps);
       if (!moved) { if (Math.abs(ev.clientX - x0) < 3) return; commit(); moved = true; }
       a.t0 = clamp(f0 + df, 0, N - 1) / fps;
-      block.style.left = pct(a.t0, totalDur);
+      block.style.left = pct(a.t0, tlDur());
       showTip(ev.clientX, ev.clientY, `${Math.round(a.t0 * fps) + 1} フレーム目から（${Math.max(1, Math.round(aclipDur(a) * fps))} フレーム）`);
     }, () => {
       if (moved) sepStopAll();
@@ -1698,10 +1698,10 @@
       const cv = el('canvas', { class: 'awave' });
       const b = el('div', {
         class: 'aclip' + (a.id === state.selAudio ? ' sel' : '') + (st === 'ok' ? '' : ' wait'), 'data-id': a.id,
-        style: `left:${pct(a.t0, totalDur)};width:${pct(d, totalDur)};top:${(r / rows) * 100}%;height:${100 / rows}%`,
+        style: `left:${pct(a.t0, tlDur())};width:${pct(d, tlDur())};top:${(r / rows) * 100}%;height:${100 / rows}%`,
         title: `♪ ${a.name}（分離した音）\n${f1}〜${f1 + n - 1} フレーム目（${n} フレーム）\nドラッグで移動。選んでから b キーで、白い線の位置を切る。Delete で削除。右クリックで、操作のメニュー`,
       }, cv, el('span', { class: 'label' }, '♪ ' + a.name + (st === 'ok' ? '' : st === 'fail' ? '（音を読めません）' : '（読み込み中…）')));
-      if (totalDur > 0) drawAwave(cv, a, (W * d) / totalDur);
+      if (totalDur > 0) drawAwave(cv, a, (W * d) / tlDur());
       b.addEventListener('pointerdown', (e) => startAclipDrag(e, a, b));
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -2016,12 +2016,12 @@
     const N = Math.max(1, Math.round(totalDur * fps));
     let moved = false;
     drag(e, (ev) => {
-      const df = Math.round(((ev.clientX - x0) / W) * totalDur * fps);
+      const df = Math.round(((ev.clientX - x0) / W) * tlDur() * fps);
       if (!moved) { if (Math.abs(ev.clientX - x0) < 3 || mobile) return; commit(); moved = true; textBlurInput(); }
       if (kind === 'move') x.t0 = clamp(f0 + df, 0, N - 1) / fps;
       else x.dur = Math.max(1, n0 + df) / fps;
-      block.style.left = pct(x.t0, totalDur);
-      block.style.width = pct(x.dur, totalDur);
+      block.style.left = pct(x.t0, tlDur());
+      block.style.width = pct(x.dur, tlDur());
       textTool.ver++;
       const a = Math.round(x.t0 * fps) + 1, n = Math.round(x.dur * fps);
       showTip(ev.clientX, ev.clientY, kind === 'move' ? `${a} フレーム目から（${n} フレーム）` : `${n} フレーム（${a}〜${a + n - 1} フレーム目）`);
@@ -2053,7 +2053,7 @@
       const sv = sayOf(x); // 読み上げの声が付いている
       const b = el('div', {
         class: 'tclip' + (x.id === textTool.selId && textTool.on ? ' sel' : '') + (sv ? ' say' : ''), 'data-id': x.id,
-        style: `left:${pct(x.t0, totalDur)};width:${pct(x.dur, totalDur)};top:${(r / rows) * 100}%;height:${100 / rows}%`,
+        style: `left:${pct(x.t0, tlDur())};width:${pct(x.dur, tlDur())};top:${(r / rows) * 100}%;height:${100 / rows}%`,
         title: `${x.text || '（文字なし）'}\n${a}〜${a + n - 1} フレーム目（${n} フレーム）。ドラッグで時間を移動、右端で長さを変更` + (sv ? `\n♪ 読み上げの声 ${sv.buf.duration.toFixed(1)} 秒` : ''),
       }, el('span', { class: 'label' }, (sv ? '♪ ' : '') + (x.text.replace(/\n/g, ' ') || '（文字なし）')), grip);
       b.addEventListener('pointerdown', (e) => startTextBlockDrag(e, x, 'move', b));
@@ -3997,8 +3997,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zt'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-22 21:15:10'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zu'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-22 23:19:45'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5962,8 +5962,8 @@
     if (!has && (c.still || c.seq)) { g.append(note('人物マスクは、動画のクリップに付けられます（静止画・PNG 連番には付けられません）。')); return g; }
     const openBtn = (label, cls) => el('button', { class: 'btn' + cls, id: 'pmOpen', title: 'マスクを作る画面を開きます。人物を四角で囲むと、AI がクリップの中を追いかけてマスクを作ります', onclick: () => openPersonMask(c) }, label);
     if (!has) {
-      g.append(noPmLab ? note('人物マスクを作る画面は、公開サイト（Cloudflare）で開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。')
-        : note('人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。動画は外に送りません。'), noPmLab ? null : el('div', { class: 'row' }, openBtn('人物マスクを作る…', '')));
+      if (noPmLab) g.append(note('人物マスクを作る画面は、公開サイト（Cloudflare）で開いたときに使えます（AI モデルのダウンロードが必要なため、このページでは使えません）。'));
+      else g.append(note('人物を囲むと、AI がクリップの中を追いかけて、人物と背景を分けます。動画は外に送りません。'), el('div', { class: 'row' }, openBtn('人物マスクを作る…', '')));
       return g;
     }
     const pm = c.pm;
@@ -6387,8 +6387,11 @@
   const progTrack = $('#progTrack');
   /*
    * タイムラインの拡大・縮小（コンポジションタイムライン。寄る・引く）
-   *   #progTl の幅を、倍率のぶん広げる（1 倍 = 全体が見える）。はみ出したぶんは、外側の #progScroll が横にスクロールする。
-   *   タイムラインの中の位置は、どれも #progTl の幅に対する割合（%）で置いてあり、マウスの位置 → 時刻も #progTl の矩形から求めるので、
+   *   寄る（1 倍より上）：#progTl の幅を、倍率のぶん広げる（1 倍 = 全体が見える）。はみ出したぶんは、外側の #progScroll が横にスクロールする。
+   *     スクロールバーは、いつも出しておく（出たり消えたりすると、タイムラインの高さと、映像の大きさが変わるため。1210zu から）
+   *   引く（1 倍より下。1210zu から）：#progTl の幅はそのままで、表示する長さ（tlZoom.view 秒）を、完成動画より長くする。終わりの右に、空きができる。
+   *     長さは秒で持つので、引いたままクリップを伸び縮みさせても、目盛りは動かない。いちばん引くと、完成動画の 10 倍の長さ
+   *   タイムラインの中の位置は、どれも #progTl の幅（= tlDur() 秒）に対する割合（%）で置いてあり、マウスの位置 → 時刻も #progTl の矩形から求めるので、
    *   幅を変えるだけで、クリップ・目盛り・再生位置・ドラッグが、そのまま拡大した大きさで動く。
    *   ・操作：見出しの － ＋（まん中は倍率。押すと全体）、Ctrl + ホイール（マウスの位置を中心に）、キーの - と +
    *   ・－ ＋・キーは、再生位置（白い線）が見えていればそこを中心に、見えていなければ、見えている範囲のまん中を中心に
@@ -6398,25 +6401,15 @@
    *   ・倍率は、表示だけのもの（プロジェクトには保存しない）。スマホ用の画面では使わない
    */
   const progScroll = $('#progScroll');
-  const tlZoom = { z: 1, lastT: null, scrubX: null, soon: 0 };
-  const TL_ZOOM_STEP = 1.5, TL_ZOOM_FRAME_PX = 24;
+  // big：寄っている倍率（1 以上）。view：引いているときに表示する長さ（秒。0 = 引いていない）。z：いまの倍率（1 より下は、引いている）
+  const tlZoom = { big: 1, view: 0, lastT: null, scrubX: null, soon: 0, get z() { return totalDur > 0 && this.view > totalDur + EPS ? totalDur / this.view : this.big; } };
+  const TL_ZOOM_STEP = 1.5, TL_ZOOM_FRAME_PX = 24, TL_ZOOM_MIN = 0.1;
+  // タイムラインの左端から右端までの長さ（秒）。引いているときは、完成動画より長い
+  const tlDur = () => Math.max(totalDur, tlZoom.view);
   const tlZoomOff = () => document.body.classList.contains('mobile');
   function tlZoomMax() {
     const F = Math.max(1, Math.round(totalDur * settings.fps));
     return Math.max(1, (F * TL_ZOOM_FRAME_PX) / (progScroll.clientWidth || 800));
-  }
-  // スクロールバーが出ても、タイムラインの高さが変わらないように、バーが出ていない間は、バーの高さのぶん、下に余白を取っておく
-  //   バーの高さは、このブラウザで測る（Mac やスマホのように、重ねて出るバーは 0。そのときは、余白も取らない）
-  let tlBarH = null;
-  function syncTlScrollPad() {
-    if (tlBarH == null) {
-      const probe = el('div', { class: 'prog-scroll', style: 'position:absolute;left:-9999px;top:0;width:100px;height:60px;overflow-x:scroll;margin:0;flex:none' });
-      document.body.append(probe);
-      tlBarH = Math.max(0, probe.offsetHeight - probe.clientHeight);
-      probe.remove();
-    }
-    const sb = Math.max(0, progScroll.offsetHeight - progScroll.clientHeight);
-    progScroll.style.setProperty('--tl-sb', Math.max(0, tlBarH - sb) + 'px');
   }
   // 拡大して、左へスクロールしているとき：クリップの名前・空のトラックの説明が、見えている範囲に残るように、左からの位置をずらす
   function tlStick() {
@@ -6435,31 +6428,38 @@
   progScroll.addEventListener('scroll', () => { if (!tlStickSoon) tlStickSoon = requestAnimationFrame(() => { tlStickSoon = 0; tlStick(); }); }, { passive: true });
   function syncTlZoomUI() {
     const z = tlZoom.z, max = tlZoomMax();
-    $('#tlZoomOut').disabled = z <= 1 || !totalDur;
+    $('#tlZoomOut').disabled = z <= TL_ZOOM_MIN + 1e-6 || !totalDur;
     $('#tlZoomIn').disabled = z >= max - 1e-6 || !totalDur;
     const fit = $('#tlZoomFit');
-    fit.textContent = z <= 1 ? '全体' : '×' + (z >= 10 ? Math.round(z) : Math.round(z * 10) / 10);
-    fit.disabled = z <= 1;
-    fit.title = z <= 1 ? 'タイムラインの全体を表示します（いまは、全体が見えています）' : `タイムラインの全体を表示します（いまは ${fit.textContent.slice(1)} 倍に拡大しています）`;
-    syncTlScrollPad();
+    fit.textContent = z === 1 ? '全体' : '×' + (z >= 10 ? Math.round(z) : z > 1 ? Math.round(z * 10) / 10 : Math.round(z * 100) / 100);
+    fit.disabled = z === 1;
+    fit.title = z === 1 ? 'タイムラインの全体が、ちょうど収まる大きさにします（いまは、その大きさです）' : `タイムラインの全体が、ちょうど収まる大きさに戻します（いまは ${fit.textContent.slice(1)} 倍）`;
   }
   // anchorX：拡大・縮小の中心にする、画面の上の横の位置（clientX）。省くと、再生位置（見えていなければ、見えている範囲のまん中）
   function setTlZoom(z, anchorX) {
     buildPieces();
-    z = tlZoomOff() || !totalDur ? 1 : clamp(z, 1, tlZoomMax());
-    if (z < 1.02) z = 1;
+    z = tlZoomOff() || !totalDur ? 1 : clamp(z, TL_ZOOM_MIN, tlZoomMax());
+    if (Math.abs(z - 1) < 0.001) z = 1;
+    const D0 = tlDur();
     const sr = progScroll.getBoundingClientRect(), r = progTl.getBoundingClientRect();
     if (anchorX == null) {
-      const px = r.left + (totalDur > 0 ? clamp(state.progT / totalDur, 0, 1) : 0) * r.width;
+      const px = r.left + (totalDur > 0 ? clamp(state.progT / D0, 0, 1) : 0) * r.width;
       anchorX = px >= sr.left - 1 && px <= sr.right + 1 ? px : sr.left + sr.width / 2;
     }
-    const frac = r.width > 0 ? clamp((anchorX - r.left) / r.width, 0, 1) : 0;
-    tlZoom.z = z;
-    progTl.style.width = z === 1 ? '' : (z * 100) + '%';
-    progScroll.scrollLeft = frac * progTl.getBoundingClientRect().width - (anchorX - sr.left);
+    const at = r.width > 0 ? clamp((anchorX - r.left) / r.width, 0, 1) * D0 : 0; // 中心にする時刻（秒）
+    tlZoom.big = Math.max(1, z);
+    tlZoom.view = z < 1 ? totalDur / z : 0;
+    progTl.style.width = z > 1 ? (z * 100) + '%' : '';
+    progScroll.scrollLeft = z <= 1 ? 0 : (at / totalDur) * progTl.getBoundingClientRect().width - (anchorX - sr.left);
     syncTlZoomUI();
     // 目盛りの間隔は幅で決まるので、描き直す（ホイールで続けて変えたときは、1 回にまとめる）
     if (!tlZoom.soon) tlZoom.soon = requestAnimationFrame(() => { tlZoom.soon = 0; renderProgramTimeline(); });
+  }
+  // いまの倍率から f 倍にする。全体がちょうど収まる所（1 倍）をまたぐときは、いったんそこで止める（引きすぎずに、全体の表示に戻せるように）
+  function tlZoomBy(f, anchorX) {
+    buildPieces();
+    const z0 = tlZoom.z, z = z0 * f;
+    setTlZoom((z0 > 1 && z < 1) || (z0 < 1 && z > 1) ? 1 : z, anchorX);
   }
   // 見えている範囲の左右の端（clientX）。拡大していないときは、タイムラインの端と同じ
   function tlViewRect() {
@@ -6491,8 +6491,8 @@
     else if (x < L + m) progScroll.scrollLeft = x - m;
     else if (x > L + V - m) progScroll.scrollLeft = x - V + m;
   }
-  $('#tlZoomOut').addEventListener('click', (e) => { setTlZoom(tlZoom.z / TL_ZOOM_STEP); e.currentTarget.blur(); });
-  $('#tlZoomIn').addEventListener('click', (e) => { setTlZoom(tlZoom.z * TL_ZOOM_STEP); e.currentTarget.blur(); });
+  $('#tlZoomOut').addEventListener('click', (e) => { tlZoomBy(1 / TL_ZOOM_STEP); e.currentTarget.blur(); });
+  $('#tlZoomIn').addEventListener('click', (e) => { tlZoomBy(TL_ZOOM_STEP); e.currentTarget.blur(); });
   $('#tlZoomFit').addEventListener('click', (e) => { setTlZoom(1); e.currentTarget.blur(); });
   // Ctrl + ホイール（トラックパッドのピンチも、ブラウザからは Ctrl + ホイールとして届く）：マウスの位置を中心に拡大・縮小
   progScroll.addEventListener('wheel', (e) => {
@@ -6501,7 +6501,7 @@
     if (tlZoomOff() || document.querySelector('dialog[open]')) return;
     let d = e.deltaY;
     if (e.deltaMode === 1) d *= 40; else if (e.deltaMode === 2) d *= 800;
-    if (d) setTlZoom(tlZoom.z * Math.exp(-clamp(d, -300, 300) * 0.0022), e.clientX);
+    if (d) tlZoomBy(Math.exp(-clamp(d, -300, 300) * 0.0022), e.clientX);
   }, { passive: false });
 
   // 表示の順番：上に重なるトラックを上に（重ね順の逆）
@@ -6519,19 +6519,19 @@
 
     // 目盛り
     if (totalDur > 0) {
-      const W = progTl.clientWidth || 800;
+      const W = progTl.clientWidth || 800, D = tlDur(); // D：引いているときは、終わりの右まで（.over = 終わりより右の数字）
       if (settings.rulerUnit === 'sec') {
-        const target = (totalDur / W) * 90;
+        const target = (D / W) * 90;
         const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
         const stepS = steps.find((s) => s >= target) || 1200;
-        for (let t = 0; t <= totalDur + EPS; t += stepS) ruler.append(el('span', { style: `left:${pct(t, totalDur)}` }, fmt(t).replace(/\.00$/, '')));
+        for (let t = 0; t <= D + EPS; t += stepS) ruler.append(el('span', { class: t > totalDur + EPS ? 'over' : '', style: `left:${pct(t, D)}` }, fmt(t).replace(/\.00$/, '')));
       } else {
         // フレーム番号（1 から。N フレーム目の始まりの位置に書く）
-        const fps = settings.fps, F = Math.round(totalDur * fps);
+        const fps = settings.fps, F = Math.round(D * fps), last = Math.round(totalDur * fps);
         const target = (F / W) * 56;
         const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
         const stepF = steps.find((s) => s >= target) || 10000;
-        const tick = (n) => ruler.append(el('span', { style: `left:${pct((n - 1) / fps, totalDur)}`, title: `${n} フレーム目（${fmt((n - 1) / fps)}）` }, String(n)));
+        const tick = (n) => ruler.append(el('span', { class: n > last ? 'over' : '', style: `left:${pct((n - 1) / fps, D)}`, title: `${n} フレーム目（${fmt((n - 1) / fps)}）` }, String(n)));
         tick(1);
         for (let n = stepF; n <= F; n += stepF) if (n > 1) tick(n);
       }
@@ -6541,7 +6541,7 @@
     progTl.classList.toggle('with-text', textLaneOn());
     progTl.classList.toggle('with-audio', audioLaneOn()); // 分離した音の段：いちばん下（分離した音があるときだけ出す）
     // クリップがなくなったら、拡大をやめる。長さが変わったら、ボタン（いちばん寄れる所）を合わせ直す
-    if (tlZoom.z > 1 && (!totalDur || tlZoomOff())) { tlZoom.z = 1; progTl.style.width = ''; }
+    if ((tlZoom.big > 1 || tlZoom.view) && (!totalDur || tlZoomOff())) { tlZoom.big = 1; tlZoom.view = 0; progTl.style.width = ''; }
     syncTlZoomUI();
     if (textLaneOn()) progTrack.append(renderTextLane());
     for (const id of laneOrder()) {
@@ -6556,6 +6556,7 @@
       renderLaneClips(tr, lane, curTf);
     }
     if (audioLaneOn()) { progTrack.append(renderAudioLane()); sepNeed(); }
+    if (tlZoom.z < 1) progTrack.append(el('div', { class: 'tl-over', style: `left:${pct(totalDur, tlDur())}` })); // 引いているとき：完成動画の終わりより右
     syncTlActs();
     tlStick();
   }
@@ -6606,7 +6607,7 @@
       const start = ps[0].outStart;
       const end = ps[ps.length - 1].outStart + ps[ps.length - 1].outDur;
       const ci = list.indexOf(c);
-      const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, totalDur)};width:${pct(end - start, totalDur)}` });
+      const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
       const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック A / B / C。クリックでその位置へ移動）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
@@ -6835,7 +6836,7 @@
   }
   function progTimeFromX(clientX) {
     const r = progTl.getBoundingClientRect();
-    return clamp((clientX - r.left) / r.width, 0, 1) * totalDur;
+    return Math.min(totalDur, clamp((clientX - r.left) / r.width, 0, 1) * tlDur()); // 引いているとき、終わりより右は、終わりの位置
   }
 
   /*
@@ -6851,7 +6852,7 @@
     const c = p.clip;
     selectClip(c.id, { keepTime: true });
     const which = (edge === 'L') !== !!c.reverse ? 'in' : 'out';
-    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX, in0 = c.in, out0 = c.out, sp = p.nominal;
     let moved = false;
     grip.classList.add('active');
@@ -6893,7 +6894,7 @@
       state.selectedSeg = segs.findIndex((s) => Math.abs(s.a - p.srcStart) < EPS);
       state.selectedKeyId = p.seg.startKey ? p.seg.startKey.id : null;
     } else if (p.key) state.selectedKeyId = p.key.id;
-    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX;
     const d0 = p.outDur;
     const srcLen = p.type === 'play' ? p.srcEnd - p.srcStart : 0;
@@ -7197,7 +7198,7 @@
   function startTfKeyDrag(e, c, k, dur) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    const pxPerSec = progTl.getBoundingClientRect().width / totalDur;
+    const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX, t0 = k.t;
     seekTfTime(c, Math.min(k.t, dur));
     let moved = false, blocked = false;
@@ -7294,7 +7295,7 @@
       if (p) progT = outTimeInPiece(p, srcT);
       else pp.style.display = 'none';
     }
-    pp.style.left = pct(progT, totalDur);
+    pp.style.left = pct(progT, tlDur());
     tlFollow(progT);
 
     let tcFrames = '';
@@ -7320,6 +7321,7 @@
 
   function refreshAll(opts = {}) {
     buildPieces();
+    if (tlZoom.view && totalDur > tlZoom.view + EPS) tlZoom.view = 0; // 引いて表示していた長さより長くなった：全体の表示にする（ドラッグ中は、縮めれば戻れるように、離すまで待つ）
     renderSourceList();
     renderSourceTimeline();
     renderProgramTimeline();
@@ -11962,9 +11964,9 @@
       case 'k': e.preventDefault(); cmdKey(); break;
       case 'b': e.preventDefault(); if (!e.repeat) cmdCut(); break;
       // タイムラインの拡大・縮小（コンポジション表示のとき）。+ は、日本語キーボードの ; のキー、英語キーボードの = のキーでも
-      case '-': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z / TL_ZOOM_STEP); } break;
-      case '+': case ';': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z * TL_ZOOM_STEP); } break;
-      case '=': if (e.code === 'Equal' && state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); setTlZoom(tlZoom.z * TL_ZOOM_STEP); } break;
+      case '-': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(1 / TL_ZOOM_STEP); } break;
+      case '+': case ';': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(TL_ZOOM_STEP); } break;
+      case '=': if (e.code === 'Equal' && state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(TL_ZOOM_STEP); } break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
       case 'p': e.preventDefault(); setPencil(!anno.on); break;
