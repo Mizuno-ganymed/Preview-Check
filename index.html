@@ -151,7 +151,7 @@
       <!-- 鉛筆・マスク・動き：幅が足りないときは、3 つまとめて次の段へ送る。パソコン用の画面では、上のバーへ移す（placeTopTools） -->
       <div class="tool-bars" id="toolBars">
       <div class="pencil-bar" id="pencilBar">
-        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画の録画」の動画に入ります（「通常レンダリング」には入りません）">✎ 鉛筆</button>
+        <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画の録画」の動画に入ります（「通常レンダリング」には入りません）。メニューの「静止画として置く」で、タイムラインに残せます">✎ 鉛筆</button>
         <div class="pencil-tools" id="pencilTools" hidden>
           <div class="trow"><span class="lbl">道具</span>
           <div class="seg-toggle tool-toggle">
@@ -176,6 +176,11 @@
           <button class="btn small" id="penUndo" title="1つ前に戻す（鉛筆がオンのとき Ctrl+Z）">↶</button>
           <button class="btn small" id="penRedo" title="やり直す（鉛筆がオンのとき Ctrl+Shift+Z）">↷</button>
           <button class="btn small" id="penClear" title="書き込みを全部消す（c）">全部消す</button></div>
+          <div class="trow pen-place"><span class="lbl">残す</span>
+          <button class="btn small" id="penPlace" title="書き込みを、線だけの透明な静止画にして、いまの位置からタイムラインに置きます。通常レンダリングにも入ります（画面の書き込みは消えます。Ctrl+Z で戻せます）" disabled>静止画として置く</button></div>
+          <div class="trow pen-place"><span class="lbl">置く先</span>
+          <select id="penTrack" title="置く先のトラック。「自動」は、いまの位置が空いていて、映像の手前に出るトラックを選びます" aria-label="置く先のトラック"><option value="auto" selected>自動</option><option value="A">A</option><option value="B">B</option><option value="C">C</option></select>
+          <input type="number" class="num" id="penLen" min="1" step="1" title="置く長さ（フレーム）。置いたあとも、クリップの右端のドラッグで変えられます" aria-label="置く長さ（フレーム）"><span class="unit">フレーム</span></div>
         </div>
       </div>
       <div class="tf-bar">
@@ -257,7 +262,7 @@
       <div class="group prop-tool" id="propPencil" hidden>
         <div class="group-title">✎ 鉛筆<button class="btn small" data-tool-end="pencil" title="鉛筆を終了 (p)">終了</button></div>
         <div id="propPencilSlot"></div>
-        <p class="note">プレビューをドラッグして書き込みます。書いた線は「チェック動画の録画」の動画に入ります。</p>
+        <p class="note">プレビューをドラッグして書き込みます。書いた線は、画面に出ているだけです（「チェック動画の録画」には入ります）。<b>静止画として置く</b> を押すと、いまの位置からタイムラインに残り、通常レンダリングにも入ります。</p>
       </div>
       <div class="group prop-tool" id="propMask" hidden>
         <div class="group-title"><span class="with-ico"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</span><button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
@@ -570,6 +575,14 @@
     <h4>素材の読み込み</h4>
     <label class="chk" title="オンのとき、読み込んだ動画は、左の「ソース」の一覧に入るのと同時に、編集中のトラックの最後にも並びます"><input type="checkbox" id="autoPlacePref"> 読み込んだ素材を、タイムライン（編集中のトラックの最後）にも並べる</label>
     <p class="note">off のとき：読み込んだ動画は、左の「ソース」の一覧に入るだけです。コンポジションのタイムラインへドラッグして、並べます。on のとき：読み込むのと同時に、編集中のトラックの最後にも並びます。スマホ用の画面は、はじめから on です（指では、ドラッグで置きにくいため）。これから読み込むものに効きます。このブラウザに覚えておきます。</p>
+  </section>
+  <section class="prefs-sec">
+    <h4>動画ビューのドラッグ</h4>
+    <div class="row">
+      <label class="lbl" for="viewDragPref">進むフレーム数</label>
+      <input type="number" class="num" id="viewDragPref" min="1" max="100" step="1" value="1"><span class="unit">フレームずつ</span>
+    </div>
+    <p class="note">動画ビューを左右にドラッグしたとき、マウスを 20px 動かすごとに進む（左へは戻る）フレーム数です。はじめは 1 です。大きくすると、同じ動きで遠くまで進みます。このブラウザに覚えておきます。</p>
   </section>
   <section class="prefs-sec">
     <h4>画像保存</h4>

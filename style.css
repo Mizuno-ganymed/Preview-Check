@@ -187,6 +187,8 @@ body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
 .prop-tool .tf-hint { display: block; white-space: normal; font-size: 12px; margin: 4px 0 6px; }
 .prop-tool .tf-hint[hidden] { display: none; }
 .prop-tool #maskFeather { width: 150px; }
+#penLen { width: 62px; }
+.pen-place .unit { font-size: 12px; color: var(--muted); }
 .swatches { display: flex; gap: 4px; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #0000; background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 0 0 1px #0008 inset; }
 .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
@@ -720,7 +722,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 .live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording .aclip, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
 .live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn, .live-recording #gapBtn, .live-recording #otioBtn,
-.live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
+.live-recording .pen-place, .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
 body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
 body.mobile .tl-zoom { display: none; } /* スマホ用の画面では、タイムラインの拡大は出さない（指で横にスクロールできないため） */
 body.mobile .prog-tl { width: 100% !important; }
