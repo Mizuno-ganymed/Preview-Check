@@ -561,7 +561,7 @@
 
   function outputSize() {
     if (settings.res === 'auto') {
-      const c = allClips().find((x) => x.ready && !x.gap) || bin.find((x) => x.ready); // A → B → C の順で最初のクリップ（空白は除く）。タイムラインが空のときは、最初の素材
+      const c = allClips().find((x) => x.ready && !x.gap && !x.ink) || bin.find((x) => x.ready); // A → B → C の順で最初のクリップ（空白は除く）。タイムラインが空のときは、最初の素材
       if (c && c.width && c.height) return [c.width & ~1, c.height & ~1];
       return [1920, 1080];
     }
@@ -2356,6 +2356,7 @@
   const anno = {
     canvas: document.createElement('canvas'), on: false, tool: 'pen', color: '#ff3b30', width: 6,
     actions: [], redo: [], dirty: false, hasInk: false,
+    len: 0, placing: false, // len：静止画として置く長さ（フレーム。0 = 決めていない）
   };
   anno.ctx = anno.canvas.getContext('2d');
   const ERASER_SCALE = 4; // 消しゴムはペンより太く
@@ -2409,7 +2410,8 @@
   function updatePencilButtons() {
     $('#penUndo').disabled = !anno.actions.length;
     $('#penRedo').disabled = !anno.redo.length;
-    $('#penClear').disabled = !anno.hasInk;
+    $('#penClear').disabled = $('#penPlace').disabled = !anno.hasInk;
+    if (document.activeElement !== $('#penLen')) $('#penLen').value = anno.len || Math.max(1, toFrames(STILL_SEC));
     $('#toolPen').classList.toggle('on', anno.tool === 'pen');
     $('#toolEraser').classList.toggle('on', anno.tool === 'eraser');
     stage.classList.toggle('eraser', anno.on && anno.tool === 'eraser');
@@ -2443,13 +2445,26 @@
     refreshScreen();
   }
   function undoAnno() {
-    if (!anno.actions.length) return;
+    if (!anno.actions.length || anno.placing) return;
+    const a = topOf(anno.actions);
+    if (a.placed && onTimeline(a.placed)) { // 静止画として置いたところまで戻った：配置も、いっしょに戻す
+      if (blockedWhileRec()) return;
+      if (topOf(undoStack) === a.before) undo();
+      else toast('置いたあとに、タイムラインを編集しています。\n鉛筆を終了してから、Ctrl+Z で順に戻してください');
+      return;
+    }
     anno.redo.push(anno.actions.pop());
     redrawAnno();
     refreshScreen();
   }
   function redoAnno() {
-    if (!anno.redo.length) return;
+    if (!anno.redo.length || anno.placing) return;
+    const a = topOf(anno.redo);
+    if (a.placed && !onTimeline(a.placed)) { // 静止画として置いたところ：配置も、いっしょにやり直す
+      if (blockedWhileRec()) return;
+      if (a.after && topOf(redoStack) === a.after) redo(); else { anno.redo.length = 0; updatePencilButtons(); }
+      return;
+    }
     anno.actions.push(anno.redo.pop());
     redrawAnno();
     refreshScreen();
@@ -2476,6 +2491,130 @@
       if (st.tool === 'eraser') redrawAnno(); // 消し切ったかどうか（hasInk）を正しくする
       updatePencilButtons();
     });
+  }
+
+  /*
+   * 書き込みを、静止画としてタイムラインに置く（1210zw から）
+   *   線だけの透明な PNG（出力の大きさ）を、いまの位置から anno.len フレームの静止画のクリップにする。画面の書き込みは消す（二重に見えないように）。
+   *   置く先（#penTrack）：
+   *     ・自動：いまの位置が空いていて、映像より手前に出るトラック。ないときは、何も入っていないトラックを、いちばん手前に出して使う
+   *     ・A / B / C：そのトラック。いまの位置にほかのクリップがあるときは、置かない（位置がずれるため）
+   *   ほかのクリップの時刻は変えない：空白の中に置き、足りないときは長さのほうを縮める。完成動画の終わりも、越えない
+   *   いまの位置に、前に置いた書き込みがあるとき：見えているとおりに、前の書き込みと重ねた 1 枚にする
+   *     （同じ位置から始まるなら置き換え、途中なら、そこで前の書き込みを切って、残りの長さで置く）
+   *   元に戻す：配置と、画面の書き込みは、いっしょに戻す（anno.actions の placed。before・after は、編集の履歴のどこで置いたかの目印）
+   */
+  const topOf = (a) => a[a.length - 1];
+  const onTimeline = (id) => allClips().some((c) => c.id === id);
+  const inkPlain = (c) => c.ink && !clipHasTf(c) && !c.flipH && !c.flipV && !c.key.on && !c.pm && !c.holdStart;
+  // トラック tr の k フレーム目に置けるか。{ kind: 'end' | 'gap' | 'ink' | 'busy', i, acc, clip, free（置ける長さ） }
+  function inkSpot(tr, k) {
+    const list = tr.clips;
+    let acc = 0;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], n = clipOutFrames(c);
+      if (k < acc + n) {
+        if (!c.gap) return { kind: inkPlain(c) ? 'ink' : 'busy', i, acc, clip: c, free: acc + n - k };
+        let j = i, end = acc;
+        while (j < list.length && list[j].gap) end += clipOutFrames(list[j++]);
+        return { kind: 'gap', i, j, acc, end, free: j < list.length ? end - k : Infinity };
+      }
+      acc += n;
+    }
+    return { kind: 'end', i: list.length, acc, free: Infinity };
+  }
+  // 自動のときの置く先。{ tr, raise（いちばん手前に出す） } か null
+  function inkTrack(k) {
+    const order = stackOrder.slice().reverse().map(trackById), used = (tr) => tr.clips.some((c) => !c.gap);
+    const fit = (tr) => tr.opacity >= 1 && !(tr.mask.on && tr.mask.pts.length) && (tr.visible || !used(tr));
+    for (const tr of order) {
+      const s = inkSpot(tr, k);
+      if (fit(tr) && s.kind !== 'busy') return { tr };
+      if (tr.visible && (s.kind === 'busy' || s.kind === 'ink')) break; // ここより奥に置くと、隠れる
+    }
+    const tr = order.find((t) => !used(t) && fit(t));
+    return tr ? { tr, raise: true } : null;
+  }
+  async function inkBlob(under) {
+    const W = anno.canvas.width, H = anno.canvas.height;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(anno.canvas, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data;
+    let any = false;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) { any = true; break; }
+    if (!any) return null; // 消しゴムで、全部消してある
+    if (under) {
+      const b = await createImageBitmap(under.file);
+      g.clearRect(0, 0, W, H);
+      window.ClipJoinerOverlay.drawLayer(g, W, H, b, b.width, b.height, 0, settings.fit, false, false, null);
+      g.drawImage(anno.canvas, 0, 0);
+      b.close();
+    }
+    return new Promise((res) => cv.toBlob(res, 'image/png'));
+  }
+  async function placeInk(anchor) {
+    if (blockedWhileRec() || anno.placing) return null;
+    if (state.exporting) { toast('書き出し中です。終わってから置いてください', anchor); return null; }
+    if (!anno.hasInk) { toast('先に、鉛筆で書き込んでください', anchor); return null; }
+    anno.placing = true;
+    try {
+      stop();
+      syncAnnoSize();
+      const fps = settings.fps, blank = await blankFile();
+      buildPieces();
+      const F = Math.round(totalDur * fps);
+      let k = Math.max(0, Math.round(snapOut(refStartTime()) * fps));
+      if (F && k >= F) k = F - 1; // 終わりの位置では、最後のフレームが映っている
+      const want = $('#penTrack').value;
+      const to = want === 'auto' ? inkTrack(k) : { tr: trackById(want) };
+      if (!to) { toast('いまの位置では、どのトラックにもクリップがあるため、映像の手前に置けません。\nトラックを空けるか、置く先を選んでください（書き込みは残っています）', anchor, 5000); return null; }
+      const tr = to.tr, s = inkSpot(tr, k);
+      if (s.kind === 'busy') { toast(`トラック ${tr.id} の、いまの位置には「${s.clip.name}」があるため、置けません。\nほかのトラックか、「自動」を選んでください（書き込みは残っています）`, anchor, 5000); return null; }
+      const blob = await inkBlob(s.kind === 'ink' ? s.clip : null);
+      if (!blob) { toast('書き込みが残っていません（消しゴムで消えています）', anchor); return null; }
+      const len = anno.len || Math.max(1, toFrames(STILL_SEC));
+      const N = s.kind === 'ink' ? s.free : Math.max(1, Math.min(len, s.free, F ? F - k : len));
+      const used = new Set(everyClip().map((c) => String(c.name).toLowerCase()));
+      const sec = Math.floor(k / fps), p2 = (n) => String(n).padStart(2, '0');
+      const base = `pencil_${p2(Math.floor(sec / 60))}-${p2(sec % 60)}-${p2(Math.floor(k - sec * fps + 1e-6))}`;
+      let name = base + '.png';
+      for (let n = 2; used.has(name); n++) name = `${base}_${n}.png`;
+      const c = makeStillClip(new File([blob], name, { type: 'image/png', lastModified: Date.now() }), N / fps, tr, false);
+      c.ink = true;
+      if (!c.video.readyState) await new Promise((res) => { for (const ev of ['loadedmetadata', 'error']) c.video.addEventListener(ev, res, { once: true }); }); // 絵の用意ができてから、書き込みと入れ替える
+      commit();
+      const before = topOf(undoStack), list = tr.clips;
+      const mk = (n) => makeStillClip(blank, n / fps, tr, true);
+      if (s.kind === 'ink') {
+        if (k > s.acc) { setStillDuration(s.clip, (k - s.acc) / fps); list.splice(s.i + 1, 0, c); } else list.splice(s.i, 1, c);
+      } else if (s.kind === 'gap') {
+        const rest = s.end - k - N;
+        list.splice(s.i, s.j - s.i, ...(k > s.acc ? [mk(k - s.acc)] : []), c, ...(rest > 0 ? [mk(rest)] : []));
+      } else list.push(...(k > s.acc ? [mk(k - s.acc)] : []), c);
+      tr.visible = true;
+      const up = to.raise && topOf(stackOrder) !== tr.id;
+      if (up) { stackOrder.splice(stackOrder.indexOf(tr.id), 1); stackOrder.push(tr.id); }
+      pushAction({ clear: true, placed: c.id, before, after: null });
+      redrawAnno();
+      refreshAll();
+      if (state.mode !== 'program') setMode('program');
+      seekProgram(k / fps);
+      refreshScreen();
+      const over = stackOrder.slice(stackOrder.indexOf(tr.id) + 1).some((id) => { const t = trackById(id), q = inkSpot(t, k); return t.visible && (q.kind === 'busy' || q.kind === 'ink'); });
+      const why = [];
+      if (s.kind === 'ink') why.push('前の書き込みと、1 枚にまとめました');
+      else if (N < len) why.push(N === s.free ? '後ろのクリップにかからない長さにしました' : '完成動画の終わりまでの長さにしました');
+      if (up) why.push(`トラック ${tr.id} を、いちばん手前に重ねました`);
+      if (over) why.push('手前のトラックの映像に、隠れています（トラックの ▲ で手前に出せます）');
+      toast(`書き込みを、トラック ${tr.id} の ${k + 1} フレーム目から ${N} フレームの静止画として置きました${why.length ? '\n' + why.join('\n') : ''}`, anchor, why.length ? 4500 : 3000);
+      return c;
+    } catch (e) {
+      console.error(e);
+      toast('書き込みを、静止画にできませんでした（書き込みは残っています）', anchor, 4000);
+      return null;
+    } finally { anno.placing = false; }
   }
 
   // ====================================================================
@@ -3998,8 +4137,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zv'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-22 23:29:17'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zw'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-23 22:03:29'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4219,13 +4358,17 @@
   }
   function undo() {
     if (!undoStack.length) return;
+    const ink = topOf(anno.actions), back = ink && ink.placed && onTimeline(ink.placed) && topOf(undoStack) === ink.before; // 書き込みを静止画として置いた操作：画面の書き込みも戻す
     redoStack.push(snapshot());
+    if (back) { ink.after = topOf(redoStack); anno.redo.push(anno.actions.pop()); redrawAnno(); updatePencilButtons(); }
     restore(undoStack.pop());
     toast('元に戻しました');
   }
   function redo() {
     if (!redoStack.length) return;
+    const ink = topOf(anno.redo), again = ink && ink.placed && ink.after && topOf(redoStack) === ink.after;
     undoStack.push(snapshot());
+    if (again) { ink.before = topOf(undoStack); anno.actions.push(anno.redo.pop()); redrawAnno(); updatePencilButtons(); }
     restore(redoStack.pop());
     toast('やり直しました');
   }
@@ -4961,6 +5104,7 @@
     // 静止画・空白：その印も写す（写さないと、1 フレームの連番になってしまう）。絵は 1 枚だけなので、読み込みを待たずに使える
     if (src.still || src.gap) Object.assign(c, { still: !!src.still, gap: !!src.gap, duration: src.duration, width: src.width, height: src.height, ready: !!src.ready });
     if (src.memo) c.memo = src.memo;
+    if (src.ink) c.ink = true;
     c.video.addEventListener('loadedmetadata', () => {
       c.duration = isFinite(c.video.duration) && c.video.duration > 0 ? c.video.duration : src.duration;
       c.width = c.video.videoWidth; c.height = c.video.videoHeight; c.ready = true;
@@ -5510,7 +5654,7 @@
       el('div', { class: 'group-title' }, el('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, c.name), isSrc ? el('span', { class: 'src-tag', title: '左の一覧の素材です。タイムラインに置くと、クリップになります' }, '素材') : null),
       // 静止画：元の長さ・使用範囲はない（絵が 1 枚あるだけ）
       c.still ? el('dl', { class: 'kv' },
-        el('dt', {}, '種類'), el('dd', {}, '静止画'),
+        el('dt', {}, '種類'), el('dd', {}, c.ink ? '静止画（鉛筆の書き込み）' : '静止画'),
         el('dt', {}, '解像度'), el('dd', {}, `${c.width} × ${c.height}`),
         el('dt', {}, '完成時の長さ'), el('dd', {}, `${clipOutFrames(c)} フレーム（${fmt(clipOutDuration(c))}・${settings.fps}fps）`),
       ) : el('dl', { class: 'kv' },
@@ -9699,6 +9843,7 @@
         if (c.still) d.still = true;
         if (c.memo) d.memo = c.memo;
         if (c.mc3d) d.mc3d = true;
+        if (c.ink) d.ink = true; // 鉛筆の書き込みを、静止画として置いたもの
       }
       return d;
     };
@@ -10046,6 +10191,8 @@
     const fx = [s.speed ? `速さを変えた区間 ${s.speed}` : '', s.freeze ? `静止 ${s.freeze}` : '', s.reverse ? `逆再生 ${s.reverse}` : ''].filter(Boolean);
     if (fx.length) list.append(li(`${fx.join('、')}（速さ・静止・逆再生は、読み込むツールによっては、再現されないことがあります）`));
     if (s.rateMix) list.append(li(`フレームレートが、コンポジション（${settings.fps}fps）と違う素材 ${s.rateMix}（元の動画のフレーム番号で、書きます）`));
+    const ink = allClips().filter((c) => c.ink).length; // 鉛筆の書き込みを静止画として置いたもの：元のファイルが無い
+    if (ink) list.append(li(`鉛筆の書き込みの静止画 ${ink}（画像ファイルは付きません。使うときは、「フレームの保存」で、そのタイムラインだけの絵を PNG で保存してください）`));
     const note = $('#otioLost');
     note.hidden = !s.lost.length && !texts.length;
     note.textContent = s.lost.length || texts.length
@@ -10633,6 +10780,7 @@
           c = makeStillClip(r.file, cd.dur, tr, false);
           applyClipDoc(c, cd);
           if (cd.memo) c.memo = cd.memo;
+          if (cd.ink) c.ink = true;
         } else {
           const seq = m.kind === 'seq' ? seqFor(m, r.files) : null;
           c = createClip(seq ? seq.files[0] : r.file, seq);
@@ -11451,6 +11599,8 @@
   $('#maskFeather').addEventListener('change', () => { featherCommitted = false; });
   $('#maskClear').addEventListener('click', () => maskEdit((m) => { m.pts = []; m.on = false; toast(`トラック ${activeTid} のマスクを消しました`); }));
   $('#penClear').addEventListener('click', clearAnnotations);
+  $('#penPlace').addEventListener('click', (e) => placeInk(e.currentTarget));
+  $('#penLen').addEventListener('change', (e) => { const n = Math.round(+e.target.value); anno.len = n >= 1 ? Math.min(n, 100000) : 0; e.target.value = anno.len || Math.max(1, toFrames(STILL_SEC)); });
   $('#penUndo').addEventListener('click', undoAnno);
   $('#penRedo').addEventListener('click', redoAnno);
   $('#toolPen').addEventListener('click', () => setTool('pen'));
@@ -12027,7 +12177,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { placeInk, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
