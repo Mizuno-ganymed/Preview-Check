@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1210zw の画面で説明しています</span>
+    <span class="ver">版 1210zx の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -477,7 +477,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>←</kbd> <kbd>→</kbd>（フレーム送りのボタン）</td><td>1 フレーム戻る／進む。押し続けると繰り返します。<kbd>Shift</kbd> を押しながらで 1 秒。</td></tr>
     <tr><td>マウスホイール</td><td>動画ビューやタイムラインの上で、下へ回すと 1 フレーム進み、上へ回すと戻ります。</td></tr>
     <tr><td><kbd>-</kbd> <kbd>+</kbd>（<span class="ui">－</span> <span class="ui">＋</span> ボタン）</td><td>コンポジションタイムラインを引く／寄る（縮小／拡大）。タイムラインの上で <kbd>Ctrl</kbd> ＋ ホイールでも。</td></tr>
-    <tr><td>動画ビューを左右にドラッグ</td><td>5 フレーム単位で大きく動かします（スクラブ）。</td></tr>
+    <tr><td>動画ビューを左右にドラッグ</td><td>1 フレームずつ動かします（スクラブ。右へ進む・左へ戻る）。進むフレーム数は、<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> の <b>動画ビューのドラッグ</b> で変えられます（1〜100）。</td></tr>
     <tr><td>タイムラインをクリック・ドラッグ</td><td>その位置へ移動します。</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd>（先頭へ・末尾へのボタン）</td><td>先頭／末尾へ。</td></tr>
     <tr><td><kbd>l</kbd>（輪になった矢印のボタン）</td><td>繰り返し再生のオン／オフ。オンの間は、最後まで再生すると、先頭に戻って再生を続けます（コンポジション表示は全体、ソース表示は選んでいるクリップの元の動画）。オン／オフは、次に開いた時も覚えています。</td></tr>
@@ -805,7 +805,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>画面に書いた線は、そのままでは再生しても動かず、プロジェクトにも保存されません。<b>静止画として置く</b>と、線だけの透明な絵のクリップになり、決めたフレームの間だけ、映像の上に出ます。</p>
   <ol class="steps">
     <li><p>書き込みを出したいフレームに合わせて、鉛筆で書きます。</p></li>
-    <li><p>鉛筆のメニューの <span class="ui">置く先</span> で、トラックと、長さ（フレーム）を決めます。トラックは、ふつうは <b>自動</b> のままで構いません（いまの位置が空いていて、映像の手前に出るトラックを選びます）。</p></li>
+    <li><p>鉛筆のメニューの <span class="ui">置く先</span> で、トラックと、長さ（フレーム）を決めます。トラックは、ふつうは <b>自動</b> のままで構いません（いまの位置が空いていて、映像の手前に出るトラックを選びます）。長さは、はじめは 1 秒分です。</p></li>
     <li><p><span class="ui">静止画として置く</span> を押します。いまの位置から、静止画のクリップ（<code>pencil_00-05-12.png</code> のような名前）が入り、画面の書き込みは消えます。</p></li>
   </ol>
   <ul>
@@ -1118,13 +1118,13 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h2><span class="no">13</span>環境設定</h2>
   <div class="split">
     <figure>
-      <img src="manual-img/prefs_general.webp" width="520" height="982" alt="環境設定の一般のタブ。画面の種類、画像保存の形式と保存先フォルダのパス、キャッシュ、キーボードショートカットの欄がある">
+      <img src="manual-img/prefs_general.webp" width="520" height="1128" alt="環境設定の一般のタブ。画面の種類、素材の読み込み、動画ビューのドラッグ、画像保存の形式と保存先フォルダのパス、キャッシュ、キーボードショートカットの欄がある">
       <figcaption>⚙ 環境設定 → 一般</figcaption>
     </figure>
     <div class="split-text">
       <p>上のバーの <span class="ui">⚙ 環境設定</span> で開きます。4 つのタブがあります。<span class="ui">閉じる</span> を押すか、ウインドウの外（暗くなっている所）を押すと閉じます（<kbd>Esc</kbd> でも閉じます）。</p>
       <div class="tbl"><table class="wrap">
-        <tr><td>一般</td><td><b>画面の種類</b>（自動・パソコン用・スマホ用）、<b>素材の読み込み</b>（読み込んだ素材を、タイムラインにも並べる → <a href="#place">タイムラインに置く</a>）、<b>画像保存</b>の形式（PNG・JPG）と、「フォルダのパスをコピー」でコピーする<b>保存先フォルダのパス</b>（→ <a href="#imgsave">絵を保存する</a>）、<b>キャッシュ</b>の解放、<b>キーボードショートカット</b>の一覧。</td></tr>
+        <tr><td>一般</td><td><b>画面の種類</b>（自動・パソコン用・スマホ用）、<b>素材の読み込み</b>（読み込んだ素材を、タイムラインにも並べる → <a href="#place">タイムラインに置く</a>）、<b>動画ビューのドラッグ</b>で進むフレーム数（はじめは 1）、<b>画像保存</b>の形式（PNG・JPG）と、「フォルダのパスをコピー」でコピーする<b>保存先フォルダのパス</b>（→ <a href="#imgsave">絵を保存する</a>）、<b>キャッシュ</b>の解放、<b>キーボードショートカット</b>の一覧。</td></tr>
         <tr><td>重ねて表示</td><td>倍率表示・フレーム番号・サムネイル表示を出す位置。→ <a href="#view">9 章</a></td></tr>
         <tr><td>コンポジション設定</td><td>録画・レンダリングの設定と保存先。→ <a href="#recprefs">11 章</a></td></tr>
         <tr><td>このツールについて</td><td>版・お問い合わせ先・<b>環境の情報をコピー</b>・使用許諾・使っているライブラリ。</td></tr>
@@ -1298,7 +1298,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1210zw）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1210zx）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

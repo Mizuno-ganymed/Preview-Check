@@ -577,6 +577,14 @@
     <p class="note">off のとき：読み込んだ動画は、左の「ソース」の一覧に入るだけです。コンポジションのタイムラインへドラッグして、並べます。on のとき：読み込むのと同時に、編集中のトラックの最後にも並びます。スマホ用の画面は、はじめから on です（指では、ドラッグで置きにくいため）。これから読み込むものに効きます。このブラウザに覚えておきます。</p>
   </section>
   <section class="prefs-sec">
+    <h4>動画ビューのドラッグ</h4>
+    <div class="row">
+      <label class="lbl" for="viewDragPref">進むフレーム数</label>
+      <input type="number" class="num" id="viewDragPref" min="1" max="100" step="1" value="1"><span class="unit">フレームずつ</span>
+    </div>
+    <p class="note">動画ビューを左右にドラッグしたとき、マウスを 20px 動かすごとに進む（左へは戻る）フレーム数です。はじめは 1 です。大きくすると、同じ動きで遠くまで進みます。このブラウザに覚えておきます。</p>
+  </section>
+  <section class="prefs-sec">
     <h4>画像保存</h4>
     <div class="row">
       <span class="lbl">保存する形式</span>

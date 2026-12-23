@@ -189,6 +189,7 @@
   const recPrefs = (() => {
     try { const v = JSON.parse(localStorage.getItem(REC_PREFS_KEY) || 'null'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
   })();
+  const viewDragOk = (v) => { const n = Math.round(+v); return n >= 1 ? Math.min(n, 100) : 1; };
   const settings = {
     res: RES_PRESETS.includes(recPrefs.res) ? recPrefs.res : 'auto',
     customW: recPrefs.customW >= 16 ? Math.round(recPrefs.customW) : 1920, customH: recPrefs.customH >= 16 ? Math.round(recPrefs.customH) : 1080,
@@ -198,6 +199,7 @@
     // 読み込んだ素材を、タイムライン（編集中のトラックの最後）にも並べるか（環境設定の「一般」）。null = 決めていない：スマホ用の画面のときだけ並べる（autoPlaceOn）
     autoPlace: (() => { try { const v = localStorage.getItem('checkEditor.autoPlace'); return v === '1' ? true : v === '0' ? false : null; } catch { return null; } })(),
     imgFormat: (() => { try { return localStorage.getItem('checkEditor.imgFormat') === 'jpg' ? 'jpg' : 'png'; } catch { return 'png'; } })(), // 「画像保存」の形式（環境設定の「一般」で選ぶ）
+    viewDrag: (() => { try { return viewDragOk(localStorage.getItem('checkEditor.viewDrag')); } catch { return 1; } })(), // 動画ビューを左右にドラッグしたとき、20px ごとに進むフレーム数（環境設定の「一般」）
     badge: true,               // クリップ尺の倍率を表示（最初は右上）
     frameNo: true,             // クリップのフレーム番号を表示（最初は左下）
     // 重ねて表示を置く隅（'tl' 左上 / 'tr' 右上 / 'bl' 左下 / 'br' 右下）。環境設定の「重ねて表示」で選び、このブラウザに覚えておく
@@ -2359,6 +2361,7 @@
     len: 0, placing: false, // len：静止画として置く長さ（フレーム。0 = 決めていない）
   };
   anno.ctx = anno.canvas.getContext('2d');
+  const INK_SEC = 1; // 書き込みを静止画として置くときの長さ（はじめの値）
   const ERASER_SCALE = 4; // 消しゴムはペンより太く
   function syncAnnoSize() {
     if (anno.canvas.width !== screen.width || anno.canvas.height !== screen.height) {
@@ -2411,7 +2414,7 @@
     $('#penUndo').disabled = !anno.actions.length;
     $('#penRedo').disabled = !anno.redo.length;
     $('#penClear').disabled = $('#penPlace').disabled = !anno.hasInk;
-    if (document.activeElement !== $('#penLen')) $('#penLen').value = anno.len || Math.max(1, toFrames(STILL_SEC));
+    if (document.activeElement !== $('#penLen')) $('#penLen').value = anno.len || Math.max(1, toFrames(INK_SEC));
     $('#toolPen').classList.toggle('on', anno.tool === 'pen');
     $('#toolEraser').classList.toggle('on', anno.tool === 'eraser');
     stage.classList.toggle('eraser', anno.on && anno.tool === 'eraser');
@@ -2574,7 +2577,7 @@
       if (s.kind === 'busy') { toast(`トラック ${tr.id} の、いまの位置には「${s.clip.name}」があるため、置けません。\nほかのトラックか、「自動」を選んでください（書き込みは残っています）`, anchor, 5000); return null; }
       const blob = await inkBlob(s.kind === 'ink' ? s.clip : null);
       if (!blob) { toast('書き込みが残っていません（消しゴムで消えています）', anchor); return null; }
-      const len = anno.len || Math.max(1, toFrames(STILL_SEC));
+      const len = anno.len || Math.max(1, toFrames(INK_SEC));
       const N = s.kind === 'ink' ? s.free : Math.max(1, Math.min(len, s.free, F ? F - k : len));
       const used = new Set(everyClip().map((c) => String(c.name).toLowerCase()));
       const sec = Math.floor(k / fps), p2 = (n) => String(n).padStart(2, '0');
@@ -4137,8 +4140,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zw'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-23 22:03:29'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zx'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-24 05:06:45'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7366,10 +7369,9 @@
     }, () => { if (moved) tfChanged(); });
   }
 
-  // プレビュー画面を左ボタン（指）で左右にドラッグ：5 フレーム単位でスクラブ（1 フレームずつはフレーム送りボタンで）
-  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに STAGE_SCRUB_FRAMES フレーム進む（右）/ 戻る（左）
+  // プレビュー画面を左ボタン（指）で左右にドラッグ：スクラブ（進むフレーム数は、環境設定の「一般」で変えられる。はじめは 1）
+  //   押した位置からの横移動 STAGE_SCRUB_PX ごとに settings.viewDrag フレーム進む（右）/ 戻る（左）
   //   ソース表示：そのクリップの実際のフレーム（フレーム送りと同じ数え方）。コンポジション表示：完成動画のフレーム（出力の fps）
-  const STAGE_SCRUB_FRAMES = 5;
   const STAGE_SCRUB_PX = 20;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && keyPick.clip) { e.preventDefault(); pickKeyColor(e); return; }
@@ -7401,11 +7403,11 @@
         const c = selectedClip();
         const b = srcBounds(c);
         n = b.length - 1;
-        f = clamp(base + steps * STAGE_SCRUB_FRAMES, 0, n - 1);
+        f = clamp(base + steps * settings.viewDrag, 0, n - 1);
         seekSource(b[f]);
       } else {
         n = Math.max(1, Math.round(totalDur * settings.fps));
-        f = clamp(base + steps * STAGE_SCRUB_FRAMES, 0, n - 1);
+        f = clamp(base + steps * settings.viewDrag, 0, n - 1);
         seekProgram(f / settings.fps);
         const p = pieces[state.pieceIdx];
         if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
@@ -11359,6 +11361,14 @@
     toast(settings.autoPlace ? 'これから読み込む素材：タイムラインにも並べます' : 'これから読み込む素材：左の一覧に入れるだけにします（タイムラインへは、ドラッグで置きます）');
   });
   syncAutoPlaceUI();
+  // 動画ビューの左右ドラッグで進むフレーム数
+  $('#viewDragPref').value = settings.viewDrag;
+  $('#viewDragPref').addEventListener('change', (e) => {
+    settings.viewDrag = viewDragOk(e.target.value);
+    e.target.value = settings.viewDrag;
+    try { localStorage.setItem('checkEditor.viewDrag', String(settings.viewDrag)); } catch { /* 覚えられない環境 */ }
+    toast(`動画ビューのドラッグ：${settings.viewDrag} フレームずつ進みます`);
+  });
   // これから読み込むクリップの音声の、はじめの状態（いま並んでいるクリップは変えない）
   $('#clipMutedPref').addEventListener('change', (e) => {
     settings.clipMuted = e.target.checked;
@@ -11600,7 +11610,7 @@
   $('#maskClear').addEventListener('click', () => maskEdit((m) => { m.pts = []; m.on = false; toast(`トラック ${activeTid} のマスクを消しました`); }));
   $('#penClear').addEventListener('click', clearAnnotations);
   $('#penPlace').addEventListener('click', (e) => placeInk(e.currentTarget));
-  $('#penLen').addEventListener('change', (e) => { const n = Math.round(+e.target.value); anno.len = n >= 1 ? Math.min(n, 100000) : 0; e.target.value = anno.len || Math.max(1, toFrames(STILL_SEC)); });
+  $('#penLen').addEventListener('change', (e) => { const n = Math.round(+e.target.value); anno.len = n >= 1 ? Math.min(n, 100000) : 0; e.target.value = anno.len || Math.max(1, toFrames(INK_SEC)); });
   $('#penUndo').addEventListener('click', undoAnno);
   $('#penRedo').addEventListener('click', redoAnno);
   $('#toolPen').addEventListener('click', () => setTool('pen'));
