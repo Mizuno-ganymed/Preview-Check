@@ -141,7 +141,7 @@ body.src-wide:not(.mobile) .clips-panel .panel-title { justify-content: flex-sta
 body.src-wide:not(.mobile) .src-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 200px), 100%), 1fr)); gap: 10px; align-items: start; padding: 4px 12px 12px; }
 body.src-wide:not(.mobile) .src-item { grid-template-columns: auto minmax(0, 1fr); gap: 6px; margin: 0; align-items: start; }
 body.src-wide:not(.mobile) .src-item .thumb { grid-column: 1 / -1; grid-row: 1; width: 100%; height: auto; aspect-ratio: 16 / 9; background-size: contain; }
-body.src-wide:not(.mobile) .src-item .badge-seq.still { display: none; } /* 「静止画」のタグが出ている */
+body.src-wide:not(.mobile) .src-item .badge-seq.still, body.src-wide:not(.mobile) .src-item .badge-seq.snd { display: none; } /* 「静止画」「音声」のタグが出ている */
 
 /* ---------- clip list ---------- */
 .clip-list { list-style: none; margin: 0; padding: 0 8px 8px; counter-reset: clip; }
@@ -931,6 +931,7 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 #refMsg:empty { display: none; }
 #placeRefBtn { margin-top: 6px; }
 .badge-seq.still { border-color: #7fb8ff; color: #a9cfff; }
+.badge-seq.snd { border-color: #3f9a7d; color: #a8ecd0; }
 .badge-seq.gap { border-color: #5c6373; color: #8a93a6; }
 .pclip.gap .pc-head { background: #1b1e25; }
 .pclip.gap .piece { background: repeating-linear-gradient(135deg, #15181e 0 6px, #1b1f27 6px 12px); }
