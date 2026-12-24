@@ -101,6 +101,48 @@ a.btn { color: var(--text); text-decoration: none; }
 .panel-title { padding: 10px 12px 6px; font-weight: 600; position: sticky; top: 0; background: var(--panel); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .panel-title .btn { font-weight: 600; }
 
+/* ---------- ソースの一覧：検索・タグ・広げた表示（1210zy） ---------- */
+.src-head { position: sticky; top: 0; z-index: 3; background: var(--panel); padding-bottom: 6px; }
+.src-head .panel-title { position: static; }
+.src-tools { padding: 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.src-tools-row { display: flex; align-items: center; gap: 6px; }
+#srcSearch { flex: 1 1 0; min-width: 0; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); font-size: 12px; }
+#srcSearch:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+#srcWideBtn { flex: none; }
+.src-size { display: none; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.tag { display: inline-flex; align-items: center; max-width: 100%; padding: 0 7px; border-radius: 9px; border: 1px solid #4a5a86; background: #26304a; color: #c3d3ff; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag.auto { border-color: var(--line); background: var(--panel-2); color: var(--muted); }
+.tag small { font-size: 10px; opacity: .75; white-space: pre; }
+button.tag { cursor: pointer; line-height: 18px; }
+button.tag:hover { border-color: #6b7488; color: var(--text); }
+button.tag.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
+button.tag.clear { background: none; color: var(--text); }
+#srcTagBar { max-height: 64px; overflow-y: auto; }
+.src-none { margin: 0; padding: 12px; text-align: center; }
+.clip-item .meta .tag-row { margin-top: 3px; max-height: 40px; overflow: hidden; }
+.clip-item.picked { border-color: var(--accent); background: #232d42; }
+#tagGroup .tag { font-size: 12px; line-height: 20px; }
+#tagGroup .tag button { margin: 0 -4px 0 4px; padding: 0 3px; border: 0; background: none; color: inherit; opacity: .7; cursor: pointer; font-size: 11px; line-height: 18px; }
+#tagGroup .tag button:hover { opacity: 1; color: var(--danger); }
+.tag-add { margin-top: 8px; flex-wrap: nowrap; }
+.tag-add input { flex: 1; min-width: 0; }
+.src-ghost b { flex: none; font-size: 11px; color: #9fd0ff; }
+/* 広げた表示：動画ビューの所まで（タイムラインとプロパティは、そのまま） */
+body.src-wide:not(.mobile) .clips-panel { grid-row: 1; grid-column: 1 / 3; z-index: 20; }
+body.src-wide:not(.mobile) .center { visibility: hidden; }
+body.src-wide:not(.mobile) .src-size { display: flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 12px; white-space: nowrap; }
+body.src-wide:not(.mobile) .src-size input { width: 120px; }
+body.src-wide:not(.mobile) #srcSearch { flex: 0 1 360px; }
+body.src-wide:not(.mobile) #srcWideBtn { margin-left: auto; }
+body.src-wide:not(.mobile) #srcTagBar { max-height: 86px; }
+body.src-wide:not(.mobile) .clips-panel .add-btns { flex: none; }
+body.src-wide:not(.mobile) .clips-panel .panel-title { justify-content: flex-start; gap: 16px; }
+body.src-wide:not(.mobile) .src-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 200px), 100%), 1fr)); gap: 10px; align-items: start; padding: 4px 12px 12px; }
+body.src-wide:not(.mobile) .src-item { grid-template-columns: auto minmax(0, 1fr); gap: 6px; margin: 0; align-items: start; }
+body.src-wide:not(.mobile) .src-item .thumb { grid-column: 1 / -1; grid-row: 1; width: 100%; height: auto; aspect-ratio: 16 / 9; background-size: contain; }
+body.src-wide:not(.mobile) .src-item .badge-seq.still { display: none; } /* 「静止画」のタグが出ている */
+
 /* ---------- clip list ---------- */
 .clip-list { list-style: none; margin: 0; padding: 0 8px 8px; counter-reset: clip; }
 .clip-item {
@@ -695,6 +737,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
     grid-template-areas: "clips" "center" "tl" "inspector";
   }
   .clips-panel { max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
+  body.src-wide:not(.mobile) .clips-panel { grid-row: 1 / 3; grid-column: 1; max-height: calc(60vh + 220px); }
+  .src-tools { padding-left: 16px; padding-right: 16px; }
   .inspector { border-left: 0; }
   .topbar, .mode-bar, .transport, .timelines, .tab-body, .panel-title { padding-left: 16px; padding-right: 16px; }
   .clip-list { padding-left: 16px; padding-right: 16px; }
@@ -893,6 +937,7 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 .badge-seq { display: inline-block; font-size: 10px; line-height: 14px; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid #b08cff; color: #c9b3ff; }
 /* 透明のあるサムネイル（PNG 連番）はチェック柄の上に */
 .clip-item .thumb.alpha { background-color: #555; background-image: var(--thumb), conic-gradient(#777 25%, #555 0 50%, #777 0 75%, #555 0); background-size: cover, 10px 10px; }
+body.src-wide:not(.mobile) .src-item .thumb.alpha { background-size: contain, 10px 10px; background-repeat: no-repeat, repeat; }
 .browser-note { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #4a3a12; color: #ffe7a3; font-size: 12px; border-bottom: 1px solid #6b5418; }
 .browser-note[hidden] { display: none; }
 .browser-note span { flex: 1; }
@@ -1115,6 +1160,8 @@ body.mobile.fit-view .mem-btns { margin-top: 0; }
 
 /* クリップ：タイムラインの切り替えと追加、横に並べた一覧 */
 body.mobile .clips-panel { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+body.mobile .src-tools { display: none; }
+body.mobile .src-head { padding: 0; }
 body.mobile .clips-panel .panel-title { display: none; } /* 見出し（クリップ・本数）は、タブに出す */
 body.mobile #seqDirInput, body.mobile label:has(#seqDirInput) { display: none; }
 body.mobile .clip-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; scroll-snap-type: x proximity; }

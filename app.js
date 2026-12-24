@@ -163,6 +163,23 @@
    */
   let bin = [];
   const isBin = (c) => !!c && c.bin === true;
+  /*
+   * 素材のタグと、絞り込み（1210zy から）
+   *   ・自動のタグ：素材の種類から決まる（動画・静止画・連番。MP4 の動画には「MP4」も）。保存しない。外せない
+   *   ・自分で付けたタグ：c.tags（文字の配列）。プロジェクトに保存する。元に戻す（Ctrl+Z）も効く
+   *   ・絞り込み（srcFilter）：検索の言葉（名前とタグ。空白で区切ると、全部を含むもの）と、押したタグ。
+   *     種類のタグ（動画・静止画・連番）どうしは「どれか」、ほかのタグは「全部付いているもの」。並び・保存・再生には関わらない
+   *   ・srcPick：一覧で一緒に選んでいる素材（Ctrl・Shift を押しながらのクリック）。まとめてタグを付ける・まとめて置く
+   */
+  const SRC_KINDS = ['動画', '静止画', '連番'], AUTO_TAGS = [...SRC_KINDS, 'MP4'];
+  const srcFilter = { q: '', tags: new Set() };
+  const srcPick = { ids: new Set(), anchor: null };
+  const tagNorm = (t) => String(t).normalize('NFKC').toLowerCase();
+  const isMp4 = (c) => !!c.file && (/\.mp4$/i.test(c.file.name || '') || c.file.type === 'video/mp4');
+  const autoTags = (c) => (c.still ? ['静止画'] : c.seq ? ['連番'] : isMp4(c) ? ['動画', 'MP4'] : ['動画']);
+  const srcTags = (c) => [...autoTags(c), ...(c.tags || [])];
+  // 入力した文字を、タグに分ける（空白・読点・コンマで区切る。先頭の # は取る）
+  const parseTags = (text) => [...new Set(String(text).normalize('NFC').split(/[\s,，、]+/).map((t) => t.replace(/^[#＃]+/, '').slice(0, 40)).filter(Boolean))];
   const everyClip = () => [...allClips(), ...bin];
   const anyMedia = () => bin.length > 0 || tracks.some((t) => t.clips.length > 0);
   const trackOf = (c) => (c && trackById(c.track)) || activeTrack();
@@ -1917,6 +1934,7 @@
   function setTextTool(on, quiet) {
     if (on && blockedWhileRec()) return;
     if (on && state.exporting) { toast('書き出し中は使えません'); return; }
+    if (on) setSrcWide(false);
     if (on && anno.on) setPencil(false);
     if (on && maskTool.on) setMaskTool(false, true);
     if (on && tfTool.on) setTfTool(false, true);
@@ -2420,6 +2438,7 @@
     stage.classList.toggle('eraser', anno.on && anno.tool === 'eraser');
   }
   function setPencil(on) {
+    if (on) setSrcWide(false);
     if (on && tfTool.on) setTfTool(false, true);
     if (on && maskTool.on) setMaskTool(false, true);
     if (on && textTool.on) setTextTool(false, true);
@@ -3302,6 +3321,7 @@
   }
   function play() {
     if (state.exporting && !state.exporting.running) return;
+    setSrcWide(false);
     cancelPrimes();
     for (const c of everyClip()) if (c.denied) { c.denied = false; applyElMute(c); }
     if (silentFallback && everyClip().length !== silentClipCount) resetSilent();
@@ -4140,8 +4160,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1210zx'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-24 05:06:45'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1210zy'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-24 17:53:10'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4298,7 +4318,7 @@
   // withBin = false：タイムラインの中身だけ（キャッシュ再生の作り置きが、まだ使えるかを見るとき。素材の一覧を変えても、作り直さない）
   function snapshot(withBin = true) {
     return JSON.stringify({
-      bin: withBin ? bin.map((c) => ({ id: c.id, in: c.in, out: c.out, muted: c.muted, volume: c.volume, hold: c.still ? c.holdEnd : undefined })) : undefined,
+      bin: withBin ? bin.map((c) => ({ id: c.id, in: c.in, out: c.out, muted: c.muted, volume: c.volume, hold: c.still ? c.holdEnd : undefined, tags: c.tags && c.tags.length ? c.tags.slice() : undefined })) : undefined,
       active: activeTid,
       stack: stackOrder.slice(),
       texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible, say: { ...sayOpt },
@@ -4315,7 +4335,7 @@
     const s = JSON.parse(snap);
     bin = (s.bin || []).map((d) => {
       const c = clipById.get(d.id);
-      if (c) { Object.assign(c, { in: d.in, out: d.out, muted: d.muted, volume: d.volume }); if (c.still && d.hold != null) c.holdEnd = d.hold; updateClipGain(c); }
+      if (c) { Object.assign(c, { in: d.in, out: d.out, muted: d.muted, volume: d.volume }); if (c.still && d.hold != null) c.holdEnd = d.hold; c.tags = Array.isArray(d.tags) ? d.tags : []; updateClipGain(c); }
       return c;
     }).filter(Boolean);
     for (const d of s.clips) {
@@ -4425,15 +4445,18 @@
     const auto = place || autoPlaceOn();
     const D = Math.max(1, toFrames(STILL_SEC)) / settings.fps;
     let first = true;
+    const added = [];
     for (const f of files) {
       const s = makeStillSource(f, D);
       bin.push(s);
       let c = s;
+      added.push(s);
       if (auto) { c = makeStillClip(f, D, activeTrack(), false); clips.push(c); }
       if (first && !selectedClip()) state.selectedId = c.id;
       first = false;
     }
     applyOutputSize();
+    showAdded(added);
     refreshAll();
     toast(`静止画 ${files.length} 枚を読み込みました${auto ? '' : '（左の「ソース」から、タイムラインに置きます）'}`);
   }
@@ -4579,12 +4602,12 @@
     for (const [f, seq] of items) {
       const c = createClip(f, seq);
       if (auto) clips.push(c);
-      else { c.bin = true; c.track = null; bin.push(c); }
+      else { c.bin = true; c.track = null; bin.push(c); showAdded([c]); }
       if (first && !selectedClip()) state.selectedId = c.id;
       first = false;
       const done = hookClip(c);
       // 素材の一覧には、読み込んだ順に入れる（読み込みが返ってこない動画があっても、30 秒で次へ）
-      if (auto) chain = chain.then(() => Promise.race([done, new Promise((r) => setTimeout(r, 30000))])).then(() => { if (c.ready && allClips().includes(c)) { addSourceFrom(c); renderSourceList(); } });
+      if (auto) chain = chain.then(() => Promise.race([done, new Promise((r) => setTimeout(r, 30000))])).then(() => { if (c.ready && allClips().includes(c)) { showAdded([addSourceFrom(c)]); renderSourceList(); } });
     }
     refreshAll();
   }
@@ -4671,7 +4694,8 @@
     thumbBusy = true;
     while (thumbQueue.length) {
       // 選択中のクリップ（ソースタイムラインに出すもの）を先に作る
-      const si = thumbQueue.findIndex((x) => x.id === state.selectedId);
+      let si = thumbQueue.findIndex((x) => x.id === state.selectedId);
+      if (si < 0) si = thumbQueue.findIndex((x) => x.still); // 静止画はすぐできるので、動画より先に
       const c = thumbQueue.splice(si > 0 ? si : 0, 1)[0];
       try { await genThumbs(c); } catch (e) { console.warn(e); }
       // 同じ動画ファイルを開いている、ほかのもの（素材と、そこから置いたクリップ）で、まだ絵がないものにも渡す
@@ -4893,6 +4917,7 @@
     }).catch(() => {}).finally(() => sc.decoding.delete(j));
   }
   const THUMB_N = 14; // ソースタイムラインのフレーム数
+  const THUMB_H = 144; // サムネイルの高さ（px）。広げたソースの一覧でも、ぼやけないように（1210zx までは 72）
   // できたサムネイルを、表示中のソースタイムラインにすぐ入れる
   function showFilmThumb(c, i) {
     const film = $('#filmstrip');
@@ -4907,8 +4932,8 @@
     const N = THUMB_N;
     const times = Array.from({ length: N }, (_, i) => Math.min(c.duration - 0.05, (c.duration * (i + 0.5)) / N));
     const cv = document.createElement('canvas');
-    cv.height = 72;
-    cv.width = Math.round(72 * (c.width / c.height));
+    cv.height = THUMB_H;
+    cv.width = Math.round(THUMB_H * (c.width / c.height));
     const g = cv.getContext('2d');
     try {
       await O.keyframeImages(c.file, times, (j, f, src) => {
@@ -4927,8 +4952,8 @@
     const S = window.ImageSequence;
     const N = THUMB_N;
     const cv = document.createElement('canvas');
-    cv.height = 72;
-    cv.width = Math.round(72 * ((c.width || 16) / (c.height || 9)));
+    cv.height = THUMB_H;
+    cv.width = Math.round(THUMB_H * ((c.width || 16) / (c.height || 9)));
     const g = cv.getContext('2d');
     for (let i = 0; i < N; i++) {
       const t = Math.min(c.duration - 0.001, (c.duration * (i + 0.5)) / N);
@@ -4936,7 +4961,8 @@
         const b = await S.decodeFrame(c.seq, S.frameIndex(c.seq, t));
         g.clearRect(0, 0, cv.width, cv.height);
         g.drawImage(b, 0, 0, cv.width, cv.height);
-        c.thumbs[i] = cv.toDataURL('image/png'); // 透明はそのまま（チェック柄の上に表示）
+        c.thumbs[i] = cv.toDataURL('image/webp', 0.8); // 透明はそのまま（チェック柄の上に表示）
+        if (c.still) { c.thumbs = Array(N).fill(c.thumbs[i]); c.thumb = c.thumbs[i]; for (let j = 0; j < N; j++) showFilmThumb(c, j); break; } // 静止画は、どこも同じ絵
         if (i === Math.floor(N / 5)) c.thumb = c.thumbs[i];
         showFilmThumb(c, i);
       } catch { /* 読めないフレームは飛ばす */ }
@@ -4952,8 +4978,8 @@
       const N = THUMB_N;
       const cv = document.createElement('canvas');
       const ar = (c.width || 16) / (c.height || 9);
-      cv.height = 72;
-      cv.width = Math.round(72 * ar);
+      cv.height = THUMB_H;
+      cv.width = Math.round(THUMB_H * ar);
       const cx = cv.getContext('2d');
       let i = 0;
       let timer = setTimeout(done, 15000);
@@ -5133,7 +5159,7 @@
     tr = tr || activeTrack();
     const at = index == null ? tr.clips.length : clamp(index, 0, tr.clips.length);
     stop();
-    commit();
+    if (!opt.noCommit) commit(); // noCommit：何本かをまとめて置くときの、2 本目から（1 回の Ctrl+Z で、全部戻る）
     const c = cloneClip(src, (n) => {
       applyOutputSize();
       if (!n.frameTimes && !n.frameTimesFailed) loadFrameTimes(n); // 素材のフレームの時刻が、まだ分かっていなかったとき：自分で調べる
@@ -5178,12 +5204,14 @@
     if (i < 0 || blockedWhileRec()) return;
     if (state.selectedId === id) stop();
     commit();
+    const vis = visibleSources(), vi = vis.indexOf(c); // 絞り込んでいるときは、見えている中の次の素材を選ぶ
     bin.splice(i, 1);
+    if (vi >= 0) vis.splice(vi, 1);
     c.video.pause();
     const used = allClips().some((x) => sameMedia(x, c));
     toast(`${c.name}：素材の一覧から外しました（${used ? 'タイムラインに置いたクリップは、そのままです。' : ''}Ctrl+Z で戻せます）`, anchor);
     if (state.selectedId === id) {
-      const next = bin[Math.min(i, bin.length - 1)] || clips[0] || null;
+      const next = vis[Math.min(Math.max(vi, 0), vis.length - 1)] || bin[Math.min(i, bin.length - 1)] || clips[0] || null;
       state.selectedId = next ? next.id : null;
       if (state.mode === 'source') { activeVideo = next ? next.video : null; pauseAllExcept(activeVideo); if (!next) drawFrame(null); }
     }
@@ -5344,17 +5372,182 @@
    *   ・スマホ用の画面：指ではドラッグで置けないので、選んでから、下の「＋ A に置く」で置く（renderMobileSrcActs）
    */
   const srcListEl = $('#srcList');
+  // ---- 絞り込み（スマホ用の画面には、検索の欄がないので、いつも全部を出す）
+  const srcFilterOn = () => !document.body.classList.contains('mobile') && (!!srcFilter.q.trim() || srcFilter.tags.size > 0);
+  function srcMatches(c) {
+    if (!srcFilterOn()) return true;
+    const tags = srcTags(c), hay = [c.name, ...tags].map(tagNorm).join('\n');
+    if (!tagNorm(srcFilter.q).split(/[\s,、]+/).filter(Boolean).every((w) => hay.includes(w.replace(/^#+(?=.)/, '')))) return false;
+    const want = [...srcFilter.tags], kinds = want.filter((t) => SRC_KINDS.includes(t));
+    if (kinds.length && !kinds.some((t) => tags.includes(t))) return false;
+    return want.every((t) => SRC_KINDS.includes(t) || tags.includes(t));
+  }
+  const visibleSources = () => bin.filter(srcMatches);
+  function clearSrcFilter(quiet) {
+    srcFilter.q = ''; srcFilter.tags.clear();
+    $('#srcSearch').value = '';
+    if (!quiet) renderSourceList();
+  }
+  // 読み込んだ素材が、いまの絞り込みで見えないときは、絞り込みを解除する（読み込めていないように見えるため）
+  function showAdded(list) {
+    if (!srcFilterOn() || list.every(srcMatches)) return;
+    clearSrcFilter(true);
+    toast('読み込んだ素材を出すため、絞り込みを解除しました');
+  }
+  // 付いているタグの全部（自動のタグ → 自分で付けたタグ）と、それぞれの本数
+  function allSrcTags() {
+    const n = new Map();
+    for (const c of bin) for (const t of srcTags(c)) n.set(t, (n.get(t) || 0) + 1);
+    const own = [...n.keys()].filter((t) => !AUTO_TAGS.includes(t)).sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
+    return [...AUTO_TAGS.filter((t) => n.has(t)), ...own].map((t) => [t, n.get(t)]);
+  }
+  // 一緒に選んでいる素材（一覧の順）。1 つだけのときは、その 1 つ。絞り込みで見えなくなったものは、入れない
+  function pickedSources() {
+    const sel = selectedClip();
+    if (!isBin(sel) || !bin.includes(sel)) return [];
+    if (srcPick.ids.size < 2 || !srcPick.ids.has(sel.id) || !srcMatches(sel)) return [sel];
+    return bin.filter((c) => srcPick.ids.has(c.id) && srcMatches(c));
+  }
+  function clickSource(c, e) {
+    const multi = !document.body.classList.contains('mobile');
+    let next = c.id;
+    if (multi && e.shiftKey) {
+      const vis = visibleSources(), a = Math.max(0, vis.findIndex((x) => x.id === srcPick.anchor)), b = vis.indexOf(c);
+      srcPick.ids = new Set(vis.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id));
+    } else if (multi && (e.ctrlKey || e.metaKey)) {
+      const ids = new Set(pickedSources().map((x) => x.id));
+      if (ids.has(c.id) && ids.size > 1) { ids.delete(c.id); next = ids.has(state.selectedId) ? state.selectedId : [...ids].pop(); } else ids.add(c.id);
+      srcPick.ids = ids;
+      srcPick.anchor = c.id;
+    } else {
+      srcPick.ids = new Set([c.id]);
+      srcPick.anchor = c.id;
+    }
+    selectClip(next);
+    setTab('clip'); // プロパティに、この素材の情報を出す
+  }
+  // ---- タグを付ける・外す
+  function addTags(list, text) {
+    const known = allSrcTags().map(([t]) => t);
+    // 大文字・小文字、全角・半角だけが違うタグは、先にあるほうの書き方にそろえる
+    const names = [...new Set(parseTags(text).map((t) => known.find((k) => tagNorm(k) === tagNorm(t)) || AUTO_TAGS.find((k) => tagNorm(k) === tagNorm(t)) || t))];
+    const own = names.filter((t) => !AUTO_TAGS.includes(t));
+    if (!names.length || blockedWhileRec()) return false;
+    if (!own.length) { toast(`「${names.join('・')}」は、素材の種類から自動で付くタグです`); return false; }
+    if (list.every((c) => own.every((t) => (c.tags || []).includes(t)))) { toast(`「${own.join('・')}」は、もう付いています`); return false; }
+    commit();
+    for (const c of list) c.tags = [...new Set([...(c.tags || []), ...own])];
+    refreshAll();
+    toast(`${list.length > 1 ? `${list.length} 個の素材に、` : ''}タグ「${own.join('・')}」を付けました`);
+    return true;
+  }
+  function removeTag(list, t) {
+    if (blockedWhileRec()) return;
+    commit();
+    for (const c of list) c.tags = (c.tags || []).filter((x) => x !== t);
+    refreshAll();
+  }
+  // プロパティの「タグ」の欄。何個かを一緒に選んでいるときは、全部に付ける・外す
+  function tagGroup() {
+    const list = pickedSources(), n = list.length;
+    const count = new Map();
+    for (const c of list) for (const t of srcTags(c)) count.set(t, (count.get(t) || 0) + 1);
+    const part = (t) => (count.get(t) < n ? el('small', {}, ` ${count.get(t)}/${n}`) : null);
+    const inp = el('input', { type: 'text', id: 'tagInput', list: 'tagKnown', maxlength: 200, autocomplete: 'off', placeholder: 'タグ（例：S01 レイアウト）', 'aria-label': '付けるタグ' });
+    const go = () => { if (addTags(list, inp.value)) { const f = $('#tagInput'); if (f) f.focus(); } else inp.select(); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });
+    const own = [...count.keys()].filter((t) => !AUTO_TAGS.includes(t)).sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
+    return el('div', { class: 'group', id: 'tagGroup' },
+      el('div', { class: 'group-title' }, n > 1 ? `選んだ ${n} 個の素材のタグ` : 'タグ'),
+      el('div', { class: 'tag-row' },
+        ...AUTO_TAGS.filter((t) => count.has(t)).map((t) => el('span', { class: 'tag auto', title: '素材の種類から、自動で付くタグです（外せません）' }, t, part(t))),
+        ...own.map((t) => el('span', { class: 'tag' }, t, part(t), el('button', { type: 'button', title: `「${t}」を外す`, 'aria-label': `「${t}」を外す`, onclick: () => removeTag(list, t) }, '✕')))),
+      el('div', { class: 'row tag-add' }, inp, el('button', { class: 'btn small', id: 'tagAddBtn', type: 'button', onclick: go }, '付ける'),
+        el('datalist', { id: 'tagKnown' }, ...allSrcTags().filter(([t]) => !AUTO_TAGS.includes(t)).map(([t]) => el('option', { value: t })))),
+      el('p', { class: 'note' }, '空白で区切ると、いくつかをまとめて付けられます。' + (document.body.classList.contains('mobile') ? '' : '左の一覧で、Ctrl（Mac は ⌘）か Shift を押しながら押すと、何個かの素材を一緒に選べます。')));
+  }
+  /*
+   * ソースの一覧を、動画ビューの所まで広げる（パソコン用の画面）。もう一度押すか、Esc・W で戻る
+   *   タイムラインとプロパティは、そのまま出ているので、広げたままタイムラインへドラッグして置ける。
+   *   動画ビューが隠れるので、再生・録画・書き出しを始めたとき、動画ビューの上で使うツールをオンにしたときは、元の幅に戻す
+   */
+  const srcWideOn = () => document.body.classList.contains('src-wide') && !document.body.classList.contains('mobile');
+  function setSrcWide(on) {
+    if (on === document.body.classList.contains('src-wide')) return;
+    if (on) {
+      if (document.body.classList.contains('mobile') || blockedWhileRec()) return;
+      if (state.exporting) { toast('書き出し中は使えません'); return; }
+      stop();
+      if (anno.on) setPencil(false);
+      if (tfTool.on) setTfTool(false, true);
+      if (maskTool.on) setMaskTool(false, true);
+      if (textTool.on) setTextTool(false, true);
+      if (fitViewOn()) setFitView(false);
+    }
+    document.body.classList.toggle('src-wide', on);
+    const b = $('#srcWideBtn');
+    b.textContent = on ? '元の幅に戻す' : '広げる';
+    b.title = on ? '一覧を、元の幅に戻します（W / Esc）' : '一覧を、動画ビューの所まで広げて、ソースをたくさん出します（W）';
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    renderSourceList();
+    const li = srcListEl.querySelector('.src-item.selected');
+    if (li) li.scrollIntoView({ block: 'nearest' });
+  }
+  // 素材を、動画ビューで見る（一覧を元の幅に戻して、ソース表示で再生する）
+  function viewSource(c) {
+    if (!c.ready || blockedWhileRec()) return;
+    setSrcWide(false);
+    selectClip(c.id);
+    setMode('source');
+    setTab('clip');
+    play();
+  }
+  // 広げた一覧の絵：マウスを左右に動かすと、その素材の始めから終わりまでの絵を出す（ソースタイムラインと同じ、作り置きの 14 枚）
+  function hoverThumb(box, c) {
+    const show = (url) => { if (url) { if (c.seq) box.style.setProperty('--thumb', `url(${url})`); else box.style.backgroundImage = `url(${url})`; } };
+    box.addEventListener('pointermove', (e) => {
+      if (!srcWideOn() || c.still || e.pointerType === 'touch' || e.buttons) return;
+      const r = box.getBoundingClientRect();
+      show(c.thumbs[clamp(Math.floor(((e.clientX - r.left) / r.width) * THUMB_N), 0, THUMB_N - 1)]);
+    });
+    box.addEventListener('pointerleave', () => show(c.thumb));
+  }
+  function renderSrcTools(shown) {
+    for (const t of srcFilter.tags) if (!bin.some((c) => srcTags(c).includes(t))) srcFilter.tags.delete(t);
+    const on = srcFilterOn();
+    $('#srcTools').hidden = !bin.length && !srcWideOn();
+    $('#srcTagBar').replaceChildren(
+      ...allSrcTags().map(([t, n]) => el('button', { type: 'button', class: 'tag' + (srcFilter.tags.has(t) ? ' on' : '') + (AUTO_TAGS.includes(t) ? ' auto' : ''), 'aria-pressed': String(srcFilter.tags.has(t)), 'data-tag': t,
+        title: srcFilter.tags.has(t) ? `「${t}」での絞り込みをやめる` : `「${t}」の付いた素材だけを出す`,
+        onclick: () => { if (!srcFilter.tags.delete(t)) srcFilter.tags.add(t); renderSourceList(); } }, t, el('small', {}, ` ${n}`))),
+      on ? el('button', { type: 'button', class: 'tag clear', id: 'srcFilterClear', title: '検索の言葉と、押したタグを消して、全部の素材を出します', onclick: () => clearSrcFilter() }, '✕ 解除') : '');
+    $('#srcNone').hidden = !(on && bin.length && !shown);
+  }
+  $('#srcSearch').addEventListener('input', (e) => { srcFilter.q = e.target.value; renderSourceList(); });
+  $('#srcSearch').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) { if (e.target.value) { e.preventDefault(); e.target.value = srcFilter.q = ''; renderSourceList(); } else e.target.blur(); } });
+  $('#srcWideBtn').addEventListener('click', () => setSrcWide(!srcWideOn()));
+  {
+    const size = $('#srcSize'), set = () => srcListEl.style.setProperty('--card', size.value + 'px');
+    try { const v = parseInt(localStorage.getItem('checkEditor.srcSize'), 10); if (v >= +size.min && v <= +size.max) size.value = v; } catch { /* 記憶できない環境 */ }
+    set();
+    size.addEventListener('input', () => { set(); try { localStorage.setItem('checkEditor.srcSize', size.value); } catch { /* 記憶できない環境 */ } });
+  }
   function renderSourceList() {
     srcListEl.innerHTML = '';
     const mobile = document.body.classList.contains('mobile');
+    const wide = srcWideOn(), shown = bin.filter(srcMatches).length, picks = pickedSources();
+    renderSrcTools(shown);
     $('#emptyHint').style.display = bin.length ? 'none' : '';
-    $('#srcCount').textContent = bin.length ? `(${bin.length})` : '';
+    $('#srcCount').textContent = bin.length ? (srcFilterOn() ? `(${shown} / ${bin.length})` : `(${bin.length})`) : '';
     $('#mobileSrcCount').textContent = $('#srcCount').textContent; // スマホ用の画面のタブ「ソース」にも、本数を出す
     bin.forEach((c, i) => {
+      if (!srcMatches(c)) return;
       const n = c.ready ? clipOutFrames(c) : 0;
+      const tags = wide ? srcTags(c) : c.tags || []; // 狭い一覧には、自分で付けたタグだけ（種類は、印で分かる）
       const trimmed = c.ready && !c.still && (c.in > 0.001 || c.out < c.duration - 0.001);
       const uses = sourceUses(c);
-      const li = el('li', { class: 'clip-item src-item' + (c.id === state.selectedId ? ' selected' : '') + (clipMenu && clipMenu.id === c.id ? ' menu-open' : ''), 'data-id': c.id,
+      const li = el('li', { class: 'clip-item src-item' + (c.id === state.selectedId ? ' selected' : '') + (picks.length > 1 && picks.includes(c) ? ' picked' : '') + (clipMenu && clipMenu.id === c.id ? ' menu-open' : ''), 'data-id': c.id,
         title: mobile ? '長押しでメニュー' : 'ドラッグで、コンポジションのタイムラインに置きます（ダブルクリックで、編集中のトラックの最後に置く）\n右クリックでメニュー' },
         el('div', { class: 'idx' }, String(i + 1)),
         el('div', { class: 'thumb' + (c.seq ? ' alpha' : ''), style: c.thumb ? (c.seq ? `--thumb:url(${c.thumb});` : `background-image:url(${c.thumb});`) : '' },
@@ -5371,9 +5564,11 @@
               : c.seq ? el('span', { class: 'badge-seq', title: `PNG 連番 ${c.seq.files.length} 枚・${c.seq.fps}fps` }, `連番 ${c.seq.fps}fps`) : null,
             trimmed ? el('span', { class: 'badge-flip', title: `置く範囲：${nearestBound(c, c.in) + 1}〜${nearestBound(c, c.out)} フレーム目（元は ${srcFrameCount(c)} フレーム）` }, 'in-out') : null,
             uses ? el('span', { class: 'badge-used', title: `タイムラインの ${uses} か所で使っています` }, `使用 ${uses}`) : null),
+          tags.length ? el('div', { class: 'tag-row', title: `タグ：${tags.join('・')}` }, ...tags.map((t) => el('span', { class: 'tag' + (AUTO_TAGS.includes(t) ? ' auto' : '') }, t))) : null,
         ),
         el('div', { class: 'acts' },
           el('div', { class: 'acts-row' },
+            wide ? el('button', { class: 'src-view', title: '動画ビューで見る（一覧を元の幅に戻して、再生します）', disabled: !c.ready, onclick: (e) => { e.stopPropagation(); viewSource(c); } }, '▶') : null,
             el('button', { class: 'src-add', title: `タイムライン ${activeTid} の最後に置く`, disabled: !c.ready, onclick: (e) => { e.stopPropagation(); placeSource(c, null, null, { anchor: e.currentTarget }); } }, '＋'),
             c.still ? null : c.hasAudio === false
               ? el('button', { class: 'audio-off', disabled: true, title: '音声none（この動画には音声が入っていません）' }, '♪')
@@ -5382,10 +5577,8 @@
         ),
       );
       attachClipMenu(li, c.id);
-      li.addEventListener('click', () => {
-        selectClip(c.id);
-        setTab('clip'); // プロパティに、この素材の情報を出す
-      });
+      hoverThumb(li.querySelector('.thumb'), c);
+      li.addEventListener('click', (e) => clickSource(c, e));
       // ダブルクリックで置くのは、パソコン用の画面だけ（スマホ用は、続けて 2 回押しただけで増えてしまうので、下の「＋ A に置く」で置く）
       li.addEventListener('dblclick', (e) => { if (!e.target.closest('.acts') && !document.body.classList.contains('mobile')) placeSource(c, null, null, {}); });
       li.addEventListener('pointerdown', (e) => { if (!e.target.closest('.acts')) startSourceDrag(e, c); });
@@ -5403,7 +5596,9 @@
     if (e.button !== 0 || e.pointerType === 'touch' || document.body.classList.contains('mobile')) return;
     const x0 = e.clientX, y0 = e.clientY;
     let on = false, dead = false, target = null;
-    const ghost = el('div', { class: 'src-ghost' }, c.thumb && !c.seq ? el('i', { style: `background-image:url(${c.thumb})` }) : null, el('span', {}, c.name));
+    // 一緒に選んでいる素材をドラッグしたときは、全部を、一覧の順に続けて置く
+    const picks = pickedSources(), list = picks.length > 1 && picks.includes(c) ? picks : [c];
+    const ghost = el('div', { class: 'src-ghost' }, c.thumb && !c.seq ? el('i', { style: `background-image:url(${c.thumb})` }) : null, el('span', {}, c.name), list.length > 1 ? el('b', {}, `ほか ${list.length - 1} 個`) : null);
     const mark = el('div', { class: 'drop-mark' });
     const clear = () => { mark.remove(); for (const l of progTrack.querySelectorAll('.lane.drop-lane')) l.classList.remove('drop-lane'); };
     window.addEventListener('pointermove', function mv(ev) {
@@ -5447,8 +5642,12 @@
       hideTip();
       document.body.classList.remove('src-dragging');
       if (!was || !t || ev.type === 'pointercancel') return;
-      const at = t.before ? t.track.clips.indexOf(t.before) : t.track.clips.length;
-      placeSource(c, t.track, at < 0 ? null : at, { go: true });
+      let at = t.before ? t.track.clips.indexOf(t.before) : t.track.clips.length;
+      if (at < 0) at = t.track.clips.length;
+      const ready = list.filter((x) => x.ready);
+      let done = 0;
+      for (const x of ready) if (placeSource(x, t.track, at + done, { go: done === ready.length - 1, noCommit: done > 0 })) done++;
+      if (list.length > 1) toast(`${done} 個の素材を、タイムライン ${t.track.id} に置きました` + (ready.length < list.length ? `（読み込めていない ${list.length - ready.length} 個は、置いていません）` : ''));
     };
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
@@ -5489,6 +5688,7 @@
       c.still ? null : c.hasAudio === false
         ? item('♪', '音声', 'なし', () => {}, { disabled: true })
         : item('♪', '音声', c.muted ? 'off' : 'on', () => { toggleClipAudio(c); renderClipMenu(); }, { on: !c.muted }),
+      document.body.classList.contains('mobile') ? null : item('#', 'タグを付ける', '', () => { closeClipMenu(); if (!srcPick.ids.has(id)) srcPick.ids.clear(); selectClip(id); setTab('clip'); const f = $('#tagInput'); if (f) f.focus(); }, { disabled: !c.ready }),
       el('div', { class: 'cm-sep' }),
       item('✕', '素材の一覧から外す', '', () => { closeClipMenu(); removeSource(id); }, { danger: true }),
     ].filter(Boolean));
@@ -5639,6 +5839,7 @@
             el('dt', {}, '種類'), el('dd', {}, '静止画'),
             el('dt', {}, '解像度'), el('dd', {}, `${c.width} × ${c.height}`),
             el('dt', {}, '置いたときの長さ'), el('dd', {}, `${clipOutFrames(c)} フレーム（${fmt(clipOutDuration(c))}・${settings.fps}fps）`))),
+        tagGroup(),
         stillLenGroup(),
         el('div', { class: 'group' },
           el('div', { class: 'group-title' }, 'タイムラインに置く'),
@@ -5668,6 +5869,7 @@
       ),
     ));
 
+    if (isSrc) box.append(tagGroup());
     if (c.still) box.append(stillLenGroup());
     // トリム
     const trim = el('div', { class: 'group' },
@@ -6026,6 +6228,7 @@
     if (on && blockedWhileRec()) return;
     if (on && anno.on) setPencil(false);
     if (on && tfTool.on) setTfTool(false, true);
+    if (on) setSrcWide(false);
     maskTool.on = on;
     if (on && state.mode !== 'program') setMode('program');
     $('#maskToolBtn').classList.toggle('on', on);
@@ -6226,6 +6429,7 @@
     if (on && anno.on) setPencil(false);
     if (on && maskTool.on) setMaskTool(false, true);
     if (on && textTool.on) setTextTool(false, true);
+    if (on) setSrcWide(false);
     tfTool.on = on;
     if (on && state.mode !== 'program') setMode('program');
     $('#tfToolBtn').classList.toggle('on', on);
@@ -8603,6 +8807,7 @@
     applyOutputSize();
     const [W, H] = outputSize();
     const controller = new AbortController();
+    setSrcWide(false);
     state.exporting = { offline: true, controller, running: false };
     $('#exportProgress').classList.remove('hidden');
     clearExportResult();
@@ -8676,6 +8881,7 @@
     applyOutputSize();
     const [W, H] = outputSize();
     const controller = new AbortController();
+    setSrcWide(false);
     state.exporting = { offline: true, controller, running: false };
     $('#exportProgress').classList.remove('hidden');
     clearExportResult();
@@ -8862,6 +9068,7 @@
     }
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    setSrcWide(false);
     state.exporting = { rec, chunks, mime: rec.mimeType || mime, running: false, cancelled: false, target, drop0: { ...dropTotal } };
     monitorGain.gain.value = $('#exportMonitor').checked ? 1 : 0;
     $('#exportProgress').classList.remove('hidden');
@@ -9864,10 +10071,11 @@
     }
     // 素材の一覧（1210zf から）。置く範囲（イン点・アウト点）と、音声の on / off
     doc.sources = [];
+    const tagsDoc = (c) => (c.tags && c.tags.length ? { tags: c.tags.slice() } : {}); // 自分で付けたタグ（1210zy から）。それより前の版では、読み飛ばされる
     //   静止画の素材（1210zj から）：still と、置いたときの長さ dur。それより前の版では、読み飛ばされる（画像の素材は、一覧に入れない作りだった）
     for (const c of bin) if (c.ready) doc.sources.push(c.still
-      ? { media: await mediaOf(c), still: true, dur: c.holdEnd }
-      : { media: await mediaOf(c), duration: c.duration, in: c.in, out: c.out, muted: !!c.muted, volume: c.volume });
+      ? { media: await mediaOf(c), still: true, dur: c.holdEnd, ...tagsDoc(c) }
+      : { media: await mediaOf(c), duration: c.duration, in: c.in, out: c.out, muted: !!c.muted, volume: c.volume, ...tagsDoc(c) });
     // 分離した音（1210zg から）。音の中身は入れない（開くときに、動画ファイルから読み直す）
     if (aclips.length || allClips().some((c) => c.ready && c.sep)) {
       doc.format = 2;
@@ -10796,6 +11004,7 @@
     }
     // 素材の一覧。見つからなかった動画は、一覧に入れない
     const hasSources = Array.isArray(doc.sources);
+    const tagsOf = (sd) => (Array.isArray(sd.tags) ? parseTags(sd.tags.filter((t) => typeof t === 'string').join(' ')).filter((t) => !AUTO_TAGS.some((a) => tagNorm(a) === tagNorm(t))) : []);
     for (const sd of hasSources ? doc.sources : []) {
       const m = sd && doc.media.find((x) => x.id === sd.media);
       const r = m ? res.get(m.id) : null;
@@ -10803,6 +11012,7 @@
       if (m.kind === 'image') { // 静止画の素材
         if (!sd.still) continue;
         const c = makeStillSource(r.file, sd.dur > 0 ? Math.max(1, toFrames(sd.dur)) / settings.fps : STILL_SEC);
+        c.tags = tagsOf(sd);
         bin.push(c);
         waits.push(c._done);
         continue;
@@ -10810,6 +11020,7 @@
       const seq = m.kind === 'seq' ? seqFor(m, r.files) : null;
       const c = createClip(seq ? seq.files[0] : r.file, seq);
       c.bin = true; c.track = null;
+      c.tags = tagsOf(sd);
       bin.push(c);
       waits.push(hookClip(c, sd));
     }
@@ -10966,6 +11177,8 @@
     for (const c of everyClip()) { c.sep = null; revRelease(c); }
     for (const c of bin) c.video.pause();
     bin = [];
+    clearSrcFilter(true); // 絞り込みは、前のプロジェクトのもの
+    srcPick.ids.clear();
     for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false, mask: newMask() });
     for (const tr of tracks) releaseTrack(tr);
     stackOrder = TRACK_IDS.slice();
@@ -11188,6 +11401,7 @@
   onTap($('#playBtn'), togglePlay);
   // 再生画面を画面にフィット（プレビューの欄をウインドウいっぱいに。もう一度押すか Esc で戻る）
   function setFitView(on) {
+    if (on) setSrcWide(false);
     document.body.classList.toggle('fit-view', on);
     const b = $('#fitBtn');
     b.classList.toggle('on', on);
@@ -12076,7 +12290,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', KeyL: 'l', KeyR: 'r', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', KeyL: 'l', KeyR: 'r', KeyW: 'w', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -12092,6 +12306,16 @@
     if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
+    // 広げたソースの一覧では、Ctrl+A で、見えている素材を全部選ぶ
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA' && srcWideOn()) {
+      e.preventDefault();
+      const vis = visibleSources();
+      if (!vis.length) return;
+      srcPick.ids = new Set(vis.map((c) => c.id));
+      selectClip(srcPick.ids.has(state.selectedId) ? state.selectedId : vis[0].id);
+      setTab('clip');
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fps = settings.fps;
     if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'l', 'Escape'].includes(k)) {
@@ -12113,10 +12337,12 @@
       case 'ArrowUp': case 'ArrowDown': {
         e.preventDefault();
         // 素材を選んでいるとき（タイムラインが空のときも）は、素材の一覧の中で。そうでなければ、編集中のトラックのクリップの中で
-        const list = isBin(selectedClip()) || !clips.length ? bin : clips;
+        const list = isBin(selectedClip()) || !clips.length ? visibleSources() : clips;
         const i = list.findIndex((c) => c.id === state.selectedId);
         const ni = clamp(i + (k === 'ArrowUp' ? -1 : 1), 0, list.length - 1);
-        if (list[ni]) selectClip(list[ni].id);
+        srcPick.ids.clear();
+        if (list[ni]) { srcPick.anchor = list[ni].id; selectClip(list[ni].id); }
+        if (isBin(list[ni])) { const li = srcListEl.querySelector('.src-item.selected'); if (li) li.scrollIntoView({ block: 'nearest' }); }
         break;
       }
       case 'Home': e.preventDefault(); $('#toStartBtn').click(); break;
@@ -12139,9 +12365,10 @@
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
       case 'l': e.preventDefault(); if (!e.repeat) setLoop(!loopOn); break;
       case 'r': e.preventDefault(); if (!e.repeat && !document.body.classList.contains('mobile')) setCacheMode(!pcache.on); break;
+      case 'w': e.preventDefault(); if (!e.repeat) setSrcWide(!srcWideOn()); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
-      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -12187,7 +12414,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { placeInk, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
