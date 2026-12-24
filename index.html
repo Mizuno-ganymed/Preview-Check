@@ -75,6 +75,7 @@
 <main class="layout">
   <!-- 左: 素材（ソース）の一覧。読み込んだ動画・PNG 連番・静止画の置き場。コンポジションのタイムラインへドラッグして並べる -->
   <aside class="panel clips-panel">
+    <div class="src-head">
     <div class="panel-title">
       <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
       <!-- 1210zs：ボタンの名前を短くして、3 つを 1 行に並べる（＋ 動画・＋ 連番・＋ 貼り付け） -->
@@ -90,7 +91,18 @@
         <button class="btn small add" id="pasteBtn" type="button" title="クリップボードの画像を、静止画の素材として読み込みます（Ctrl+V でも貼り付けられます。Mac は ⌘V）。プロジェクトを保存すると、画像ファイルとして、プロジェクトファイルと同じ場所にも保存します">＋ 貼り付け</button>
       </span>
     </div>
+    <!-- 検索・タグでの絞り込みと、一覧を動画ビューの所まで広げるボタン（1210zy から。パソコン用の画面だけ） -->
+    <div class="src-tools" id="srcTools" hidden>
+      <div class="src-tools-row">
+        <input type="search" id="srcSearch" placeholder="名前・タグで検索" autocomplete="off" spellcheck="false" aria-label="ソースを、名前・タグで検索" title="名前かタグに、この言葉を含むソースだけを出します（空白で区切ると、全部を含むもの）">
+        <label class="src-size" title="絵の大きさ"><span class="muted">絵の大きさ</span><input type="range" id="srcSize" min="120" max="360" step="10" value="200" aria-label="絵の大きさ"></label>
+        <button class="btn small" id="srcWideBtn" type="button" aria-pressed="false" title="一覧を、動画ビューの所まで広げて、ソースをたくさん出します（W）">広げる</button>
+      </div>
+      <div class="tag-row" id="srcTagBar" role="group" aria-label="タグで絞り込む"></div>
+    </div>
+    </div>
     <ol id="srcList" class="clip-list src-list" aria-label="素材の一覧"></ol>
+    <p class="muted src-none" id="srcNone" hidden>条件に合うソースはありません</p>
     <div class="mobile-clip-acts" id="mobileSrcActs"></div>
     <div id="emptyHint" class="empty-hint">
       動画ファイルをここにドロップ<br>または「＋ 動画」
