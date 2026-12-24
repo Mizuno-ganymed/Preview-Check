@@ -73,16 +73,16 @@
 </div>
 
 <main class="layout">
-  <!-- 左: 素材（ソース）の一覧。読み込んだ動画・PNG 連番・静止画の置き場。コンポジションのタイムラインへドラッグして並べる -->
+  <!-- 左: 素材（ソース）の一覧。読み込んだ動画・PNG 連番・静止画・音声ファイルの置き場。コンポジションのタイムラインへドラッグして並べる -->
   <aside class="panel clips-panel">
     <div class="src-head">
     <div class="panel-title">
       <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
       <!-- 1210zs：ボタンの名前を短くして、3 つを 1 行に並べる（＋ 動画・＋ 連番・＋ 貼り付け） -->
       <span class="add-btns">
-        <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
+        <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）、音声（mp3・wav）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
           ＋ 動画
-          <input type="file" id="fileInput" accept="video/*,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp" multiple hidden>
+          <input type="file" id="fileInput" accept="video/*,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" multiple hidden>
         </label>
         <label class="btn small add" title="PNG 連番の入ったフォルダを選んで追加（アルファチャンネル付きも可）">
           ＋ 連番
@@ -105,7 +105,7 @@
     <p class="muted src-none" id="srcNone" hidden>条件に合うソースはありません</p>
     <div class="mobile-clip-acts" id="mobileSrcActs"></div>
     <div id="emptyHint" class="empty-hint">
-      動画ファイルをここにドロップ<br>または「＋ 動画」
+      動画・静止画・音声（mp3・wav）を<br>ここにドロップ、または「＋ 動画」
       <span class="eh-sub pc-only">読み込んだ素材は、ここに並びます。<br>コンポジションのタイムラインへドラッグして、並べます</span>
     </div>
     <!-- スマホ・タブレット用：クリップボードの画像を、静止画の素材として読み込む（パソコン用の画面では、上の「＋ 貼り付け」ボタン・Ctrl+V） -->
@@ -126,7 +126,7 @@
     <!-- ソース／コンポジションの段：スマホ用の画面と、再生画面を広げたときだけ出す。パソコン用の画面では、切り替えはタイムラインの見出し、ボタンは上のバーにある -->
     <div class="mode-bar">
       <!-- スマホ・タブレット用：動画の読み込みは左端、ソース／コンポジションは右端 -->
-      <label class="btn add mobile-add" for="fileInput" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）を追加">＋ 動画</label>
+      <label class="btn add mobile-add" for="fileInput" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）、音声（mp3・wav）を追加">＋ 動画</label>
       <!-- スマホ・タブレット用：録画・レンダリングのボタンは、コンポジション表示のとき、ここに出す（app.js の placeExportBtns が、上のバーから移す） -->
       <span class="mobile-export" id="mobileExport"></span>
       <div class="seg-toggle" role="tablist">
