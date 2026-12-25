@@ -10,6 +10,7 @@
   --in: #f5c542;
   --key: #ff6b9a;
   --tf: #4fd1c5;
+  --vol: #ffd166;
   /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示のボタンと、タイムラインの表示（目）・音声は緑、道具（鉛筆・マスク・スライド）と、タイムラインのマスクは赤。
      「チェック動画の録画」「通常レンダリング」「動画を追加」（青）と同じ調子の色違い：地は暗め、輪郭は明るく、文字は白 */
   --lit-y: #5a4710; --lit-y-edge: #e6b422; --lit-y-ink: #fff;
@@ -619,6 +620,17 @@ body:not(.mobile) .timelines .alane { box-shadow: inset 0 1px 3px #000c, 0 1px 0
 .aclip .awave { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: .55; pointer-events: none; }
 .aclip .label { position: absolute; left: 6px; right: 6px; top: 1px; font-size: 10px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000, 0 0 3px #000; pointer-events: none; }
 body.mobile .aclip { cursor: default; }
+/* 音量のアニメーション（線と点） */
+.aclip .avol { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.aclip .avol polyline { fill: none; stroke: var(--vol); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.aclip .avk { position: absolute; width: 8px; height: 8px; margin: -5px 0 0 -5px; box-sizing: content-box; background: var(--vol); border: 1px solid #000; border-radius: 50%; cursor: move; z-index: 2; }
+.aclip .avk::after { content: ''; position: absolute; inset: -4px; } /* つかみやすいように、少し広く */
+.aclip .avk:hover { background: #fff0c2; }
+.aclip .avk.sel { background: #fff; box-shadow: 0 0 0 2px var(--vol); }
+body.mobile .aclip .avk { pointer-events: none; }
+.vol-row input[type=range] { flex: 1; min-width: 60px; }
+.vol-fade { gap: 6px; white-space: nowrap; }
+.vol-fade .lbl { width: auto; min-width: 0; }
 .lane-head.audio-head { border-left-color: #2f8a6c; }
 .lane-head.audio-head .lh-name:disabled { opacity: 1; color: #a8ecd0; cursor: default; }
 .lane-head .lh-sep { width: auto; min-width: 30px; padding: 0 5px; font-size: 11px; }
