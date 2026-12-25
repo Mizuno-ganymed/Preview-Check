@@ -725,7 +725,7 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 .opl svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .opl polyline { fill: none; stroke: var(--op); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .opk { position: absolute; width: 7px; height: 7px; margin: -4.5px 0 0 -4.5px; box-sizing: content-box; background: var(--op); border: 1px solid #000; border-radius: 50%; cursor: move; pointer-events: auto; }
-.opk::after { content: ''; position: absolute; inset: -4px; } /* つかみやすいように、少し広く */
+.opl .opk::after { content: ''; position: absolute; inset: -4px; } /* つかみやすいように、少し広く */
 .opk:hover { background: #ffd9ea; }
 .opk.sel { background: #fff; box-shadow: 0 0 0 2px var(--op); }
 body.mobile .opk, .live-recording .opk { pointer-events: none; }
