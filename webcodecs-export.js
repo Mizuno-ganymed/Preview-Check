@@ -1006,7 +1006,7 @@
             const [iw, ih] = source.size(img);
             const tf = job.tfAt ? job.tfAt(clip, t - tr.firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
             const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, source.rotation); // 人物マスク・色抜き
-            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity, tr.mask);
+            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, t - tr.firstOut.get(clip)) : 1), tr.mask); // 不透明度：トラック × クリップ
           }
           // このクリップを使い終わったら解放
           if (tr.lastIndexOf.get(clip) === tr.pi && (f + 1) / fps >= p.outStart + p.outDur) { source.close(); tr.source = null; tr.sourceClip = null; }
@@ -1033,7 +1033,8 @@
             if (img) {
               const [iw, ih] = s2.size(img);
               const tf = job.tfAt ? job.tfAt(qc, t - pipT.firstOut.get(qc)) : null;
-              draw = (gg, bw, bh) => drawLayer(gg, bw, bh, img, iw, ih, s2.rotation, job.fit, qc.flipH, qc.flipV, tf);
+              const op = job.opAt ? job.opAt(qc, t - pipT.firstOut.get(qc)) : 1;
+              draw = (gg, bw, bh) => { gg.save(); gg.globalAlpha = op; drawLayer(gg, bw, bh, img, iw, ih, s2.rotation, job.fit, qc.flipH, qc.flipV, tf); gg.restore(); };
             }
           } else if (pipT.source) { pipT.source.close(); pipT.source = null; pipT.sourceClip = null; }
           drawPipTimeline(g, W, H, ov.pipScale || 0.5, ov.pipCaption, draw, ov.pipPos);

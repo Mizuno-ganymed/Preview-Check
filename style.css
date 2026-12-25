@@ -11,6 +11,7 @@
   --key: #ff6b9a;
   --tf: #4fd1c5;
   --vol: #ffd166;
+  --op: #ff9ecb;
   /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示のボタンと、タイムラインの表示（目）・音声は緑、道具（鉛筆・マスク・スライド）と、タイムラインのマスクは赤。
      「チェック動画の録画」「通常レンダリング」「動画を追加」（青）と同じ調子の色違い：地は暗め、輪郭は明るく、文字は白 */
   --lit-y: #5a4710; --lit-y-edge: #e6b422; --lit-y-ink: #fff;
@@ -718,6 +719,17 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 }
 .tfk:hover { background: #a8fff5; }
 .tfk.sel { background: #fff; box-shadow: 0 0 0 2px var(--tf); }
+/* クリップの不透明度の線と点 */
+.opl { position: absolute; left: 0; right: 0; top: 19px; bottom: 4px; z-index: 4; pointer-events: none; }
+.opl.up { bottom: 7px; } /* スライドのキー（下の端）と重ならないように */
+.opl svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.opl polyline { fill: none; stroke: var(--op); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.opk { position: absolute; width: 7px; height: 7px; margin: -4.5px 0 0 -4.5px; box-sizing: content-box; background: var(--op); border: 1px solid #000; border-radius: 50%; cursor: move; pointer-events: auto; }
+.opl .opk::after { content: ''; position: absolute; inset: -4px; } /* つかみやすいように、少し広く */
+.opk:hover { background: #ffd9ea; }
+.opk.sel { background: #fff; box-shadow: 0 0 0 2px var(--op); }
+body.mobile .opk, .live-recording .opk { pointer-events: none; }
+.lg.opk { position: static; display: inline-block; width: 8px; height: 8px; margin: 0 2px 0 6px; cursor: default; }
 .lg.tfk { position: static; display: inline-block; width: 8px; height: 8px; margin: 0 2px 0 6px; cursor: default; }
 .piece { position: absolute; top: 0; bottom: 0; background: #3a4050; border-right: 1px solid #0007; }
 .piece.slow { background: #23476f; }
