@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211b の画面で説明しています</span>
+    <span class="ver">版 1211c の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -436,14 +436,15 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="tbl"><table class="wrap">
     <tr><th>ドラッグするクリップ</th><th>どうなるか</th></tr>
     <tr><td>そのタイムラインの、最後（いちばん右）のクリップ</td><td>右へドラッグすると、<b>前に空白が入って</b>、その分だけ後ろから始まります。右へは、いくらでも動かせます。</td></tr>
-    <tr><td>となりに空白のあるクリップ</td><td>動かした側の空白が縮み、反対側の空白が延びます。その先のクリップは、動きません。<b>0 フレームになった空白は、消えます</b>（となりのクリップのところで止まります）。</td></tr>
+    <tr><td>となりに空白のあるクリップ</td><td>動かした側の空白が縮み、反対側の空白が延びます。<b>その先のクリップは、動きません</b>。どれだけ動かしても、となりのクリップのところで止まり、順番は変わりません。0 フレームになった空白は、消えます。</td></tr>
     <tr><td>となりに空白のない、途中のクリップ・空白そのもの</td><td>これまでどおり、順番の入れ替えです。</td></tr>
   </table></div>
   <ul>
     <li><b>つかむ場所</b>：パソコンでは、クリップ名の帯（「1. ファイル名」と書かれた部分）を、左右にドラッグします。クリップの絵の部分を左右にドラッグすると、再生位置が動きます。スマホ・タブレットでは、クリップを長押ししてから、左右に動かします。</li>
     <li>動かしている間は、「右へ 12 フレーム（前の空白 12 フレーム）」のように、動かすフレーム数と、空白の長さが出ます。</li>
     <li>前にだけ空白があるクリップを左へ動かすと、後ろに空白ができます（後ろのクリップを、動かさないためです）。</li>
-    <li>となりのクリップ（空白でないもの）の真ん中を越えるまで動かすと、これまでどおり、順番の入れ替えになります。上下の段へ動かすと、ほかのタイムラインへ移ります。</li>
+    <li><b>順番を入れ替えるとき</b>：となりに空白のあるクリップは、<kbd>Alt</kbd> を押しながらドラッグします（右クリックで出る <span class="ui">←</span>・<span class="ui">→</span> でも）。空白のとなりにないクリップは、<kbd>Alt</kbd> なしで、となりのクリップの真ん中を越えるまで動かします。</li>
+    <li>上下の段へ動かすと、ほかのタイムラインへ移ります（少しぶれただけでは、移りません）。</li>
     <li><kbd>Ctrl</kbd>+<kbd>z</kbd> で、元に戻せます。</li>
   </ul>
 
@@ -1383,7 +1384,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211b）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211c）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

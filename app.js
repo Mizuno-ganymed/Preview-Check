@@ -4587,8 +4587,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211b'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-25 00:45:32'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211c'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-25 10:43:09'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7978,7 +7978,10 @@
    * 左右にずらす（1210zn から）：同じ段の中で左右に動かすと、順番は変えずに、クリップの始まる時刻をずらす。
    *   ・ずらせるのは、トラックの最後のクリップ（右へ。前に空白が入る）と、となりに空白のあるクリップ（空白の分だけ）
    *   ・前の空白と後ろの空白が、動かした分だけ伸び縮みする（その先のクリップは動かない）。0 フレームになった空白は消す
-   *   ・となりのクリップ（空白でないもの）の真ん中を越えるまで動かすと、これまでどおり、順番の入れ替えになる
+   *   ・となりに空白のあるクリップは、どれだけ動かしても、となりのクリップのところで止まる（1211c から。前後のクリップの位置を変えないため。
+   *     それまでは、となりのクリップの真ん中を越えると、順番の入れ替えになった）。順番を入れ替えるときは、Alt を押しながら
+   *     少し上下にぶれただけで、ほかの段へ移らないように、段の高さの半分までは、元の段のままにする
+   *   ・となりに空白のない最後のクリップは、これまでどおり、前のクリップの真ん中を越えると、順番の入れ替え
    *   ・空白そのもの・となりに空白のない途中のクリップは、これまでどおり（順番の入れ替えだけ）
    */
   // クリップ c を、d フレームずらす（＋ 右、－ 左）。動かせる範囲に丸める。動いたフレーム数を返す
@@ -8021,7 +8024,7 @@
       const min = gl ? -clipOutFrames(gl) : 0, max = !next ? Infinity : gr ? clipOutFrames(gr) : 0;
       if (!(min < 0 || max > 0)) return null;
       const frames = Math.max(1, clipOutFrames(c));
-      return { min, max, prev, next, glF: gl ? clipOutFrames(gl) : 0, grF: gr ? clipOutFrames(gr) : 0, hasGr: !!gr, pxF: block.getBoundingClientRect().width / frames };
+      return { min, max, prev, next, glF: gl ? clipOutFrames(gl) : 0, grF: gr ? clipOutFrames(gr) : 0, hasGr: !!gr, lock: !!(gl || gr), pxF: block.getBoundingClientRect().width / frames };
     })();
     const tr = progTrack.getBoundingClientRect();
     const srcTop = block.parentElement.getBoundingClientRect().top;
@@ -8045,19 +8048,22 @@
       }
       // 指・マウスのある段。段の外（上・下）へ出たら、いちばん近い段
       const sy = progScroll.scrollTop - sy0;
-      const ln = lanes.find((l) => ev.clientY < l.bottom + 2 - sy) || lanes[lanes.length - 1];
-      // 同じ段の中で、となりのクリップ（空白でないもの）の真ん中を越えていない間は、左右にずらす
+      let ln = lanes.find((l) => ev.clientY < l.bottom + 2 - sy) || lanes[lanes.length - 1];
+      const own = lanes.find((l) => l.track === srcTr), lock = !!sl && sl.lock && !ev.altKey;
+      if (lock && own) { const m = (own.bottom - own.top) / 2; if (ev.clientY > own.top - sy - m && ev.clientY < own.bottom - sy + m) ln = own; }
+      // 同じ段の中で、左右にずらす。となりに空白のない最後のクリップは、となりのクリップの真ん中を越えていない間だけ
       if (sl && ln.track === srcTr && sl.pxF > 0) {
         const L = sl.prev && ln.others.find((o) => o.clip === sl.prev), Rr = sl.next && ln.others.find((o) => o.clip === sl.next);
-        if (!(L && ev.clientX < L.mid) && !(Rr && ev.clientX > Rr.mid)) {
-          const d = clamp(Math.round((ev.clientX - x0) / sl.pxF), sl.min, sl.max);
+        if (lock || (!sl.lock && !(L && ev.clientX < L.mid) && !(Rr && ev.clientX > Rr.mid))) {
+          const want = Math.round((ev.clientX - x0) / sl.pxF), d = clamp(want, sl.min, sl.max);
+          const over = sl.lock && want !== d ? '。ここで止まります（順番を入れ替えるときは、Alt を押しながら）' : '';
           target = { slide: d };
           block.style.transform = `translate(${d * sl.pxF}px, 0px)`;
           for (const l of lanes) l.lane.classList.remove('drop-lane');
           mark.remove();
           const nl = Math.max(0, sl.glF + d), nr = sl.next ? (sl.hasGr ? sl.grF - d : Math.max(0, -d)) : null;
-          showTip(ev.clientX, tr.top, !d ? (ev.clientX < x0 && !sl.min ? 'これより左へは、ずらせません' : ev.clientX > x0 && !sl.max ? 'これより右へは、ずらせません' : 'そのまま')
-            : `${d > 0 ? '右' : '左'}へ ${Math.abs(d)} フレーム（前の空白 ${nl} フレーム${nr != null ? `・後ろの空白 ${nr} フレーム` : ''}）`);
+          showTip(ev.clientX, tr.top, !d ? (ev.clientX < x0 && !sl.min ? 'これより左へは、ずらせません' + over : ev.clientX > x0 && !sl.max ? 'これより右へは、ずらせません' + over : 'そのまま')
+            : `${d > 0 ? '右' : '左'}へ ${Math.abs(d)} フレーム（前の空白 ${nl} フレーム${nr != null ? `・後ろの空白 ${nr} フレーム` : ''}）${over}`);
           return;
         }
       }
