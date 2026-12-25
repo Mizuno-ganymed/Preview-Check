@@ -4623,8 +4623,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211h'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-26 00:31:39'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-26 01:19:05'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7798,8 +7798,8 @@
       const ci = list.indexOf(c);
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
       block._clip = c;
-      // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックでその位置へ移動）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
+      // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、選ぶだけ）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックで選択）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`),
         // 音声が on のクリップの印（左の一覧が素材だけになったので、クリップごとの音声の状態は、ここに出す。off・音声なしは、何も出さない）
         c.sep ? el('span', { class: 'pc-audio pc-sep', title: '音を分離しています（音は、いちばん下の ♪ の段。右クリックで出る「戻」で、元に戻せます）' }, '♪↓')
@@ -8263,6 +8263,23 @@
     const p = pieces[state.pieceIdx];
     if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
   }
+  // タイムラインのクリップを選ぶ（1211i から：再生位置＝白い線は、動かさない。それまでは、押した位置へ移動していた）
+  //   pickHold：選んだときの白い線の位置。白い線を動かすまでの間、In・Out・◆ キーが、選んでいない（白い線の下の）クリップに効かないようにする
+  let pickHold = null;
+  function pickClip(c) {
+    const tr = trackOf(c);
+    if (tr.id !== activeTid) setActiveTrack(tr.id, false);
+    state.selAudio = null;
+    if (state.selectedId !== c.id) { state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0; }
+    pickHold = { id: c.id, t: state.progT };
+    refreshAll();
+  }
+  // 選んだクリップが、白い線の所にないとき：お知らせを出して true（In・Out・◆ キー用）
+  function pickedElsewhere(pos) {
+    if (state.mode !== 'program' || !pickHold || pickHold.id !== state.selectedId || Math.abs(pickHold.t - state.progT) > EPS || (pos && pos.clip.id === state.selectedId)) return false;
+    toast('白い線が、選んだクリップの外にあります。白い線を、クリップの中へ動かしてから、押してください', null, 3200);
+    return true;
+  }
   const CLIP_HOLD_MS = 500; // 長押しと見なす時間（素材の一覧の長押しメニューと同じ）
   // クリップの右クリックは、操作のボタンを出すだけ（下の contextmenu）。再生位置・クリップ・端・キーは動かさない
   //   （再生位置が動くと、「✂ 現在位置で切る」の切る場所が変わってしまう）
@@ -8284,7 +8301,9 @@
     if (lane && lane._track) useTrack(lane._track);
     stop();
     if (state.mode !== 'program') setMode('program');
-    progSeekAt(e.clientX);
+    // クリップの上を押したときは、選ぶだけ（白い線は、横になぞり始めてから動かす）。録画中は、選ぶ用がないので、これまでどおり移動
+    let scrub = !onClip || !!liveRec();
+    if (scrub) progSeekAt(e.clientX); else pickClip(clipEl._clip);
     if (onClip) setTab('clip'); // タイムラインのクリップを選んだら、プロパティにそのクリップの情報を出す
     const x0 = e.clientX, y0 = e.clientY;
     let mover = null, last = e;
@@ -8314,6 +8333,8 @@
         }
       }
       if (timer && Math.hypot(dx, dy) > 8) { clearTimeout(timer); timer = 0; }
+      if (!scrub && Math.abs(dx) < 6) return;
+      scrub = true;
       // 拡大しているとき：見えている範囲の外までは飛ばさない（端まで来たら、tlFollow が少しずつ送る）
       if (tlZoom.z > 1) { const v = tlViewRect(); tlZoom.scrubX = ev.clientX; progSeekAt(clamp(ev.clientX, v.left, v.right)); }
       else progSeekAt(ev.clientX);
@@ -8694,7 +8715,7 @@
     if (e.pointerType !== 'mouse' || document.body.classList.contains('mobile')) return; // 指：長押ししてから動かす（clipMover）
     if (e.target.closest('.grip, .tgrip, .pc-acts, .tfk, .opk, .avk')) return;
     e.stopPropagation();
-    const x0 = e.clientX, y0 = e.clientY, tr = block._clip ? trackOf(block._clip) : null;
+    const x0 = e.clientX, y0 = e.clientY, tr = !!block._clip;
     let mover = null, blocked = false;
     drag(e, (ev) => {
       if (blocked) return;
@@ -8709,13 +8730,11 @@
       clearTail();
       stop();
       if (state.mode !== 'program') setMode('program');
-      if (tr) useTrack(tr);
-      progSeekAt(x0);
-      setTab('clip');
+      if (tr) { pickClip(block._clip); setTab('clip'); }
     });
   }, true);
 
-  // クリップ名の帯を左ドラッグ：クリップの順番・トラックを変える。動かさずに離すと、その位置へ移動
+  // クリップ名の帯を左ドラッグ：クリップの順番・トラックを変える。動かさずに離すと、選ぶだけ
   function startClipReorder(e, c) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -8734,10 +8753,10 @@
     }, (ev) => {
       if (blocked) return;
       if (!mover) {
-        // クリックだけ：その位置へ移動（プロパティに、このクリップの情報を出す）
+        // クリックだけ：選ぶ（プロパティに、このクリップの情報を出す）。白い線は、動かさない
         stop();
         if (state.mode !== 'program') setMode('program');
-        progSeekAt(x0);
+        if (liveRec()) progSeekAt(x0); else pickClip(c);
         setTab('clip');
         return;
       }
@@ -8886,7 +8905,7 @@
   // ====================================================================
   function cmdSetIn() {
     const pos = currentSourcePos();
-    if (!pos) return;
+    if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
     commitLen(c, inSide(c));
     setIn(c, srcBounds(c)[j]); // いま映っているフレームから
@@ -8897,7 +8916,7 @@
   }
   function cmdSetOut() {
     const pos = currentSourcePos();
-    if (!pos) return;
+    if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
     commitLen(c, outSide(c));
     setOut(c, srcBounds(c)[j + 1]); // いま映っているフレームまで（そのフレームを含む）
@@ -8910,6 +8929,7 @@
   function cmdKey() { if (selAclip() && state.mode === 'program') { addVolKey(selAclip()); return; } if (SPEED_KEYS) cmdAddKey(); else cmdAddTfKey(); }
   function cmdAddTfKey() {
     const pos = currentSourcePos();
+    if (pickedElsewhere(pos)) return;
     if (!pos || pos.clip.gap || isBin(pos.clip)) { toast(pos && isBin(pos.clip) ? 'スライドのキーは、タイムラインに置いたクリップに打ってください' : 'スライドのキーは、クリップの上で打ってください'); return; }
     if (pos.clip.id !== state.selectedId) selectClip(pos.clip.id, { keepTime: true });
     addTfKey(pos.clip);
