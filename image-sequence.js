@@ -6,7 +6,7 @@
  *  ・SeqVideo は、このツールが video 要素で使っている部分（currentTime・play・pause・playbackRate・
  *    seeking・readyState・seeked イベントなど）だけをまねた再生役。絵は image() で取り出す
  *
- * window.ImageSequence = { groupSequences, SeqVideo, decodeFrame, frameIndex }
+ * window.ImageSequence = { groupSequences, SeqVideo, decodeFrame, forget, frameIndex }
  */
 (function () {
   'use strict';
@@ -78,15 +78,20 @@
     const hit = cached(seq, i);
     if (hit) return Promise.resolve(hit);
     if (pending.has(k)) return pending.get(k);
-    // アルファはそのまま（キャンバスに描くと下が透けて見える）
-    const p = createImageBitmap(seq.files[i]).then((b) => {
+    // アルファはそのまま（キャンバスに描くと下が透けて見える）。seq.decode：1 つのファイルに入っている絵（quicktime.js）
+    const p = (seq.decode ? seq.decode(i) : createImageBitmap(seq.files[i])).then((b) => {
+      if (pending.get(k) !== p) return b; // 頼んだあとで、読み直しになった（forget）
       pending.delete(k);
       cache.set(k, b);
       while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value); // 使用中の絵があるかもしれないので close はしない
       return b;
-    }, (e) => { pending.delete(k); throw e; });
+    }, (e) => { if (pending.get(k) === p) pending.delete(k); throw e; });
     pending.set(k, p);
     return p;
+  }
+  // 読んである絵を捨てる（アルファの読み方を変えたとき）
+  function forget(seq) {
+    for (const m of [cache, pending]) for (const k of [...m.keys()]) if (k.startsWith(seq.id + ':')) m.delete(k);
   }
 
   // ------------------------------------------------------------------
@@ -191,7 +196,7 @@
       if (b) { this.shown = b; this.shownIdx = i; this.readyState = 4; }
       else { this.readyState = 2; decodeFrame(this.seq, i).catch(() => {}); }
       const ahead = Math.ceil(Math.max(1, Math.abs(this._rate)) * 10);
-      for (let k = 1; k <= ahead && pending.size < 4; k++) {
+      for (let k = 1; k <= ahead && pending.size < (this.seq.ahead || 4); k++) {
         const j = i + k;
         if (j >= this.n) break;
         if (!cache.has(this.seq.id + ':' + j)) decodeFrame(this.seq, j).catch(() => {});
@@ -201,5 +206,5 @@
     shownTime() { return this.shownIdx / this.seq.fps; }
   }
 
-  window.ImageSequence = { groupSequences, makeSequence, SeqVideo, decodeFrame, frameIndex, isPng };
+  window.ImageSequence = { groupSequences, makeSequence, SeqVideo, decodeFrame, forget, frameIndex, isPng };
 })();
