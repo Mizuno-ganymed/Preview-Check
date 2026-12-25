@@ -304,7 +304,7 @@
       seq: seq || null,          // PNG 連番：{ files, fps, ... }（動画なら null）
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
-      muted: !!settings.clipMuted, volume: 1, // 音声は、はじめは off（環境設定で変えられる）。プロジェクトを開いたときは、保存した値に戻す
+      muted: !!settings.clipMuted && !nests.has(file), volume: 1, // 音声は、はじめは off（環境設定で変えられる）。プロジェクトの素材は on（音の on / off は、中のプロジェクトで決めてある）。プロジェクトを開いたときは、保存した値に戻す
       flipH: false, flipV: false, // 左右反転・上下反転
       reverse: false,            // 逆再生（後ろから前へ映す。音声は出さない）
       tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
@@ -4623,8 +4623,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211f'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-25 13:40:07'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-25 15:24:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -11991,6 +11991,7 @@
     return { ...doc, sources: [], media: doc.media.filter((m) => used.has(m.id)) };
   }
   // 同じ内容かどうかの印：編集の内容と、中のファイルの大きさ・日時から作る（保存のたびに変わる番号・日時は、除く）
+  //   頭の数字は、作り方の版（2 = 1211g から。音のある素材が 1 フレーム長くなるのを直した）
   function nestKey(doc, res) {
     const { id, saved, build, progT, active, ...rest } = doc;
     let s = JSON.stringify(rest);
@@ -12000,7 +12001,7 @@
     for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
     h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return `1${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}${s.length.toString(36)}`;
+    return `2${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}${s.length.toString(36)}`;
   }
   const nestAbort = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12015,7 +12016,7 @@
     applyOutputSize();
     const [W, H] = outputSize(), fps = settings.fps;
     const bitrate = Math.round(clamp(W * H * fps * 0.35, 12e6, W * H > 2560 * 1440 ? 100e6 : 50e6)); // 素材にして、もう一度書き出すので、高めの画質
-    const res = await window.ClipJoinerOffline.render(cacheJob(W, H, Math.round(Math.min(bitrate, Math.max(4e6, (NEST_BYTES * 8) / Math.max(1, playEnd()))))), progress, signal);
+    const res = await window.ClipJoinerOffline.render({ ...cacheJob(W, H, Math.round(Math.min(bitrate, Math.max(4e6, (NEST_BYTES * 8) / Math.max(1, playEnd()))))), trimAudio: true }, progress, signal);
     return { blob: res.blob, frames: res.frames, fps, W, H };
   }
   // 見えない枠を用意して、その中で nestMake を動かす。返り値：{ file, key }
@@ -12140,6 +12141,7 @@
     if (k0) for (const a of aclips) if (a.key === k0) a.key = sepKeyOf(to);
     refreshAll();
     await Promise.race([Promise.all(waits), nap(30000)]);
+    for (const c of everyClip()) if (c.file === to) updateClipGain(c); // 引き継いだ音声の on / off・音量を、鳴らすほうにも入れる
     const blank = pairs.length ? await blankFile() : null;
     for (const [tr, c, n] of pairs) {
       const d = clipOutFrames(c) - (n.ready ? clipOutFrames(n) : 0), at = tr.clips.indexOf(n);
