@@ -878,6 +878,7 @@
   /*
    * job: { pieces, totalDur, width, height, fps, fit, bitrate, withAudio, clipAudible(clip), drawOver?(g, t, W, H), mixAudio?(channels, sampleRate, signal) }
    *   drawOver?(g, t, W, H)：各フレームの最後に、絵を重ねる入口（字幕など）
+   *   trimAudio?：true なら、音声の最後の余白を、映像の長さで切る（プロジェクトを素材にするとき）
    *   mixAudio?(channels, sampleRate, signal)：音声の最後に、音を重ねる入口（読み上げ・ナレーション・BGM・効果音など）
    *     channels = [L, R]（Float32Array、長さ = round(totalDur * sampleRate)）。その場で書き換える。sampleRate は 48000。signal は中止の AbortSignal
    *     元の音声を並べ終えたあと、[-1, 1] に収める前に 1 回呼ぶ（Promise を返してもよい）。元の動画に音声がなくても呼ぶ
@@ -921,7 +922,17 @@
 
     let encError = null;
     if (asel) {
-      const aenc = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (e) => { encError = e; } });
+      // 音声は、決まった長さのかたまりで符号化するので、最後に余白が付く。job.trimAudio：映像の長さで切る
+      //   （そのままだと、できた動画の長さが、映像より 0.02 秒ほど長くなる。素材として並べると、1 フレーム長くなる）
+      const END = Math.round((F / fps) * US);
+      const addAudio = (chunk, meta) => {
+        if (!job.trimAudio || chunk.timestamp + (chunk.duration || 0) <= END) { muxer.addAudioChunk(chunk, meta); return; }
+        if (chunk.timestamp >= END) return;
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        muxer.addAudioChunkRaw(data, chunk.type, chunk.timestamp, END - chunk.timestamp, meta);
+      };
+      const aenc = new AudioEncoder({ output: addAudio, error: (e) => { encError = e; } });
       aenc.configure(asel.cfg);
       const total = pcm[0].length;
       const STEP = 4800;
