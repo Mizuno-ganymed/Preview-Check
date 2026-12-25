@@ -186,8 +186,15 @@
    *     種類のタグ（動画・静止画・連番・音声）どうしは「どれか」、ほかのタグは「全部付いているもの」。並び・保存・再生には関わらない
    *   ・srcPick：一覧で一緒に選んでいる素材（Ctrl・Shift を押しながらのクリック）。まとめてタグを付ける・まとめて置く
    */
-  const SRC_KINDS = ['動画', '静止画', '連番', '音声'], AUTO_TAGS = [...SRC_KINDS, 'MP4', 'MOV', 'アルファ', 'MP3', 'WAV'];
+  const SRC_KINDS = ['動画', '静止画', '連番', '音声'], AUTO_TAGS = [...SRC_KINDS, 'プロジェクト', 'MP4', 'MOV', 'アルファ', 'MP3', 'WAV'];
   const isMovSeq = (c) => !!(c && c.seq && c.seq.mov); // アルファ付きなどの QuickTime（quicktime.js。1211d から）：1 枚ずつ取り出すので、作りは連番と同じ
+  /*
+   * プロジェクトの素材（1211e から）：プロジェクトファイル（.mcvproj）を、1 本の動画の素材にしたもの。
+   *   nests：作った動画（File）→ { name, doc, key, handle, handles, mtime, newer }（作りは、下の「プロジェクトを、1 本の素材にする」）
+   */
+  const nests = new WeakMap();
+  const nestOf = (c) => (c && c.file ? nests.get(c.file) || null : null);
+  const NEST_TITLE = 'プロジェクトを素材にしています';
   const srcFilter = { q: '', tags: new Set() };
   const srcPick = { ids: new Set(), anchor: null };
   const tagNorm = (t) => String(t).normalize('NFKC').toLowerCase();
@@ -200,7 +207,7 @@
   const SND_RE = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i;
   const isSoundFile = (f) => SND_RE.test(f.name || '') || (/^audio\//.test(f.type || '') && !/\.(mp4|mov|m4v|webm|mkv|ogv|avi)$/i.test(f.name || ''));
   const sndTag = (c) => (/\.mp3$/i.test(c.name) ? ['MP3'] : /\.wav$/i.test(c.name) ? ['WAV'] : []);
-  const autoTags = (c) => (c.snd ? ['音声', ...sndTag(c)] : c.still ? ['静止画'] : isMovSeq(c) ? ['動画', 'MOV', ...(c.seq.mov.has ? ['アルファ'] : [])] : c.seq ? ['連番'] : isMp4(c) ? ['動画', 'MP4'] : ['動画']);
+  const autoTags = (c) => (nestOf(c) ? ['プロジェクト'] : c.snd ? ['音声', ...sndTag(c)] : c.still ? ['静止画'] : isMovSeq(c) ? ['動画', 'MOV', ...(c.seq.mov.has ? ['アルファ'] : [])] : c.seq ? ['連番'] : isMp4(c) ? ['動画', 'MP4'] : ['動画']);
   const srcTags = (c) => [...autoTags(c), ...(c.tags || [])];
   // 入力した文字を、タグに分ける（空白・読点・コンマで区切る。先頭の # は取る）
   const parseTags = (text) => [...new Set(String(text).normalize('NFC').split(/[\s,，、]+/).map((t) => t.replace(/^[#＃]+/, '').slice(0, 40)).filter(Boolean))];
@@ -291,7 +298,7 @@
     installSeekChain(video);
     video.addEventListener('seeked', () => { video._shownTime = video.currentTime; });
     const clip = {
-      id: uid(), file, name: seq ? seq.name : file.name, size: seq ? seq.size : file.size, url, video,
+      id: uid(), file, name: seq ? seq.name : nests.has(file) ? nests.get(file).name : file.name, size: seq ? seq.size : file.size, url, video,
       seq: seq || null,          // PNG 連番：{ files, fps, ... }（動画なら null）
       duration: 0, width: 0, height: 0, ready: false,
       in: 0, out: 0, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [],
@@ -4588,8 +4595,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211d'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-25 11:38:19'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211e'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-25 12:30:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -4831,11 +4838,11 @@
   // ファイル読み込み
   // ====================================================================
   // place = true：素材の一覧に入れるのと同時に、編集中のトラックの最後にも並べる（環境設定が off でも。字幕入りの動画を戻すとき）
-  function addFiles(files, place = false) {
+  function addFiles(files, place = false, viaAdd = false) {
     if (blockedWhileRec()) return;
     const list = Array.from(files);
     const proj = list.find(isProjectFile); // プロジェクトファイル（.mcvproj）・OTIO（.otio）をドロップ・選んだとき：開く
-    if (proj) { openProjectFile(proj, fileHandles.get(proj) || null); return; }
+    if (proj) { openProjectFile(proj, fileHandles.get(proj) || null, { ask: viaAdd }); return; }
     const snds = list.filter(isSoundFile);
     const vids = list.filter((f) => !snds.includes(f)).filter((f) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|ogv|avi)$/i.test(f.name));
     const pngs = list.filter((f) => window.ImageSequence.isPng(f));
@@ -6032,6 +6039,7 @@
             c.still || c.snd ? null : audioBadge(c),
             c.snd ? el('span', { class: 'badge-seq snd', title: '音声ファイルです。タイムラインに置くと、♪ の段の、音のブロックになります' }, '音声')
               : c.still ? el('span', { class: 'badge-seq still', title: '静止画です。タイムラインに置くと、この長さの静止画のクリップになります（長さは、プロパティで変えられます）' }, '静止画')
+              : nestOf(c) ? el('span', { class: 'badge-seq nest', title: `プロジェクトファイルを、1 本の素材にしたものです${nestOf(c).newer ? '。\n元のプロジェクトが、読み込んだあとに保存されています（プロパティの「最新の内容に更新」）' : ''}` }, nestOf(c).newer ? '更新あり' : 'プロジェクト')
               : isMovSeq(c) ? (c.seq.mov.has ? el('span', { class: 'badge-seq', title: `${c.seq.mov.name}。透明の情報（アルファチャンネル）が付いています` }, 'アルファ') : null)
               : c.seq ? el('span', { class: 'badge-seq', title: `PNG 連番 ${c.seq.files.length} 枚・${c.seq.fps}fps` }, `連番 ${c.seq.fps}fps`) : null,
             trimmed ? el('span', { class: 'badge-flip', title: `置く範囲：${nearestBound(c, c.in) + 1}〜${nearestBound(c, c.out)} フレーム目（元は ${srcFrameCount(c)} フレーム）` }, 'in-out') : null,
@@ -6396,6 +6404,7 @@
         el('dt', {}, '完成時の長さ'), el('dd', {}, `${clipOutFrames(c)} フレーム（${fmt(clipOutDuration(c))}・${settings.fps}fps）`),
       ) : el('dl', { class: 'kv' },
         ...(c.snd ? [el('dt', {}, '種類'), el('dd', {}, '音声')] : []),
+        ...(nestOf(c) ? [el('dt', {}, '種類'), el('dd', {}, 'プロジェクト')] : []),
         ...(isMovSeq(c) ? [el('dt', {}, '形式'), el('dd', {}, c.seq.mov.name + (c.seq.mov.has ? '（アルファ付き）' : ''))] : []),
         el('dt', {}, '元の長さ'), el('dd', {}, `${srcFrameCount(c)} フレーム（${fmt(c.duration)}${srcFps(c) ? `・${srcFps(c)}fps` : ''}）`),
         ...(c.snd ? [] : [el('dt', {}, '解像度'), el('dd', {}, `${c.width} × ${c.height}`)]),
@@ -6404,6 +6413,7 @@
       ),
     ));
 
+    if (nestOf(c)) box.append(nestGroup(c));
     if (isMovSeq(c) && c.seq.mov.has) box.append(movAlphaGroup(c));
     if (isSrc) box.append(tagGroup());
     if (c.still) box.append(stillLenGroup());
@@ -9495,7 +9505,7 @@
     $('#renderVeil').classList.toggle('on', !!on);
     if (!on) return;
     $('#renderVeilTitle').textContent = title;
-    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : 'キャッシュの作成をやめます';
+    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : title === NEST_TITLE ? 'プロジェクトの読み込みをやめます' : 'キャッシュの作成をやめます';
     const r = clamp(ratio, 0, 1);
     $('#renderVeilBar').style.width = (r * 100).toFixed(1) + '%';
     $('#renderVeilPct').textContent = Math.floor(r * 100) + '%';
@@ -10197,7 +10207,7 @@
   }));
   placeToolMenus();
 
-  $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
+  $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files, false, true); e.target.value = ''; e.target.blur(); });
   $('#saveFrameBtn').addEventListener('click', saveCurrentFrame);
   $('#placeRefBtn').addEventListener('click', openPlaceRef);
   $('#refAddBtn').addEventListener('click', openPlaceRef); // 再生ボタンの並び（先頭へボタンの左隣）
@@ -10645,7 +10655,7 @@
    * 入れないもの：鉛筆の書き込み、構図ガイド・重ねて表示などの画面の設定、録画の設定（このブラウザの設定のまま）。
    */
   const PROJ_EXT = '.mcvproj';
-  const PROJ_FORMAT = 5; // 5：音量のアニメーション（1211b から。使っていないプロジェクトは、これまでどおり 1〜4 で保存する）。4：音声ファイル（1211a から。使っていないプロジェクトは、これまでどおり 1〜3 で保存する）。3：足したトラック（1210zz から。足していないプロジェクトは、これまでどおり 1・2 で保存する）。2：音の分離（1210zg から）。分離を使っていないプロジェクトは、これまでどおり 1 で保存する（前の版でも開ける）
+  const PROJ_FORMAT = 6; // 6：プロジェクトの素材（1211e から。使っていないプロジェクトは、これまでどおり 1〜5 で保存する）。5：音量のアニメーション（1211b から。使っていないプロジェクトは、これまでどおり 1〜4 で保存する）。4：音声ファイル（1211a から。使っていないプロジェクトは、これまでどおり 1〜3 で保存する）。3：足したトラック（1210zz から。足していないプロジェクトは、これまでどおり 1・2 で保存する）。2：音の分離（1210zg から）。分離を使っていないプロジェクトは、これまでどおり 1 で保存する（前の版でも開ける）
   const PROJ_TYPES = [{ description: 'MotionCheck Video プロジェクト', accept: { 'application/json': [PROJ_EXT] } }];
   const VIDEO_EXTS = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.ogv', '.avi'], AUDIO_EXTS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.flac'];
   const project = { id: null, name: '', handle: null, dirty: false, dir: null }; // dir：プロジェクトファイルのあるフォルダ（貼り付けた静止画の保存先。1210zn から）
@@ -10713,13 +10723,13 @@
     try {
       hs = await window.showOpenFilePicker({
         id: 'motioncheck-add', multiple: true, startIn: 'videos',
-        types: [{ description: '動画・PNG 連番・静止画・音声', accept: { 'video/*': VIDEO_EXTS, 'audio/*': AUDIO_EXTS, 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] } }],
+        types: [{ description: '動画・PNG 連番・静止画・音声・プロジェクト', accept: { 'application/json': [PROJ_EXT], 'video/*': VIDEO_EXTS, 'audio/*': AUDIO_EXTS, 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] } }],
       });
     } catch (e) {
       if (!(e && e.name === 'AbortError')) classicPick('#fileInput'); // 使えない環境：ふつうの選択画面へ
       return;
     }
-    addFiles(await handlesToFiles(hs));
+    addFiles(await handlesToFiles(hs), false, true);
   }
   async function pickDirWithHandles() {
     let dir;
@@ -10764,6 +10774,11 @@
         media.push({ id: mid, kind: 'seq', name: c.seq.name, fps: c.seq.fps, files: files.map((f) => f.name), size: c.seq.size });
         const dir = fileDirs.get(files[0]);
         if (dir && files.every((f) => fileDirs.get(f) === dir)) handles[mid] = dir; else lost.push(c.seq.name);
+      } else if (nests.has(c.file)) {
+        const n = nests.get(c.file);
+        media.push({ id: mid, kind: 'nest', name: n.name, key: n.key, modified: n.mtime || 0, doc: n.doc }); // 中のプロジェクトは、編集の内容を、そのまま入れる
+        if (n.handle) handles[mid] = n.handle;
+        for (const m of flatMedia(n.doc)) { if (n.handles[m.id]) handles[`${mid}/${m.id}`] = n.handles[m.id]; else if (needsFile(m)) lost.push(`${m.name}（${n.name} の中）`); }
       } else {
         media.push({ id: mid, kind: isSoundFile(c.file) ? 'audio' : 'video', name: c.file.name, size: c.file.size, modified: c.file.lastModified || 0, ...(isMovSeq(c) && c.seq.mov.mode !== 'auto' ? { alpha: c.seq.mov.mode } : {}) }); // alpha：QuickTime のアルファの読み方
         const h = fileHandles.get(c.file);
@@ -10825,6 +10840,7 @@
     if (tracks.length > BASE_TIDS.length || atracks.length > 1) doc.format = 3;
     if (media.some((m) => m.kind === 'audio')) doc.format = 4; // 音声ファイル：前の版では、抜けて開いてしまう
     if (doc.audio && doc.audio.some((a) => a.vkeys)) doc.format = 5; // 音量のアニメーション：同じ
+    if (media.some((m) => m.kind === 'nest')) doc.format = 6; // プロジェクトの素材：同じ
     // 人物マスクの中身（1210zt から）。同じマスクを使うクリップが複数あっても、1 つだけ入れる。それより前の版では、読み飛ばされる
     if (pmIds.size) { doc.personMasks = []; for (const id of pmIds) doc.personMasks.push(await window.PersonMask.encode(window.PersonMask.get(id))); }
     return { doc, handles, lost };
@@ -10881,14 +10897,14 @@
     }
     const kept = Object.keys(handles).length;
     if (kept) { try { await kvSet('proj.' + project.id, { name, saved: Date.now(), media: handles }); } catch { /* 覚えられない環境：開くときに選び直す */ } }
-    if (kept) await rememberKnown(doc.media.filter((m) => handles[m.id]).map((m) => [m, handles[m.id]]));
+    if (kept) await rememberKnown(flatMedia(doc).filter((m) => handles[m.id]).map((m) => [m, handles[m.id]]));
     Object.assign(project, { handle: handle || null, name, dirty: false });
     renderProjectName();
     // 貼り付けた静止画を、画像ファイルとして、プロジェクトファイルと同じ場所に保存する（1210zn から）
     //   保存先を選び直したとき（はじめての保存・名前を付けて保存）は全部、上書きのときは、まだ出していないものだけ
     const pics = pastedFiles(handle || target ? fresh : !!saveAs);
     const pic = pics.length ? await savePastedNear(pics, handle, target) : '';
-    const needs = doc.media.filter((m) => m.kind !== 'image').length;
+    const needs = flatMedia(doc).filter((m) => m.kind !== 'image').length;
     if (!needs || (kept && !lost.length)) toast(`プロジェクト「${name}」を保存しました${pic ? '\n' + pic : ''}`, null, pic ? 4600 : 2600);
     else if (!kept) toast(`プロジェクト「${name}」を保存しました（開くときに、動画を選び直します）${pic ? '\n' + pic : ''}`, null, 5000);
     else showMessage((pic ? pic + '\n\n' : '') + `プロジェクト「${name}」を保存しました。\n\n次のものは、場所を覚えられませんでした（開くときに選び直します）：\n・${lost.join('\n・')}\n\n字幕エディタで作った動画などは、いちどファイルに保存してから読み込むと、場所を覚えられます。`);
@@ -11141,6 +11157,8 @@
     if (fx.length) list.append(li(`${fx.join('、')}（速さ・静止・逆再生は、読み込むツールによっては、再現されないことがあります）`));
     if (s.rateMix) list.append(li(`フレームレートが、コンポジション（${settings.fps}fps）と違う素材 ${s.rateMix}（元の動画のフレーム番号で、書きます）`));
     const ink = allClips().filter((c) => c.ink).length; // 鉛筆の書き込みを静止画として置いたもの：元のファイルが無い
+    const nst = [...new Set(allClips().filter((c) => c.ready && nestOf(c)).map((c) => c.file.name))]; // プロジェクトの素材：動画のファイルは無い
+    if (nst.length) list.append(li(`プロジェクトの素材 ${nst.length}（動画ファイルは付きません。使うときは、元のプロジェクトを「通常レンダリング」で書き出して、${nst.join('・')} という名前で、素材のフォルダに置いてください）`));
     if (ink) list.append(li(`鉛筆の書き込みの静止画 ${ink}（画像ファイルは付きません。使うときは、「フレームの保存」で、そのタイムラインだけの絵を PNG で保存してください）`));
     const note = $('#otioLost');
     note.hidden = !s.lost.length && !texts.length;
@@ -11409,12 +11427,12 @@
     if (gapd.length) notes.push(`空白にするもの：${gapd.join('、')}。`);
     return { doc, notes, stats: n, fps };
   }
-  async function openOtioDoc(root, file) {
+  async function openOtioDoc(root, file, opt = {}) {
     const conv = otioToDoc(root);
     if (!conv) { showMessage(`「${file.name}」は、OTIO のタイムライン（Timeline）のファイルではありません。`); return; }
     if (!conv.doc.tracks.some((t) => t.clips.some((c) => !c.gap))) { showMessage(`「${file.name}」には、読み込めるクリップがありません。\n\n${conv.notes.slice(1).join('\n')}`.trim()); return; }
     stop();
-    const o = { doc: conv.doc, name: file.name.replace(/\.(otio|json)$/i, ''), handle: null, res: new Map(), otio: conv.notes };
+    const o = { doc: conv.doc, name: file.name.replace(/\.(otio|json)$/i, ''), handle: null, res: new Map(), otio: conv.notes, list: conv.doc.media, stored: {}, mtime: file.lastModified, file: file.name, ask: !!opt.ask, nest: !!(opt.ask || opt.replace), replace: opt.replace || null };
     for (const m of o.doc.media) o.res.set(m.id, { state: 'miss', note: '' });
     opening = o;
     // 1. いま読み込んでいる素材から、名前で合わせる（先に動画を読み込んでおけば、選び直さずに開ける）
@@ -11434,8 +11452,7 @@
     }
     if (opening !== o) return;
     renderProjDialog();
-    const d = $('#projDialog');
-    if (!d.open) d.showModal();
+    showProjDialog();
   }
 
   // ---- 動画の場所を覚える（1210zm から、次の 2 つを足した）
@@ -11458,7 +11475,7 @@
   }
   async function rememberOpened(o) {
     const media = {}, pairs = [];
-    for (const m of o.doc.media) {
+    for (const m of o.list || o.doc.media) {
       const r = o.res.get(m.id);
       if (!r || r.state !== 'ok' || (m.kind === 'image' && !m.ext)) continue;
       let h = null;
@@ -11490,6 +11507,7 @@
         if (e && e.name === 'AbortError') return;
       }
     }
+    nestPick = null;
     $('#projInput').click();
   }
   // 覚えている場所（ハンドル）から読む。ask = true のときは、読む許可をもらう（ボタンを押した直後だけできる）
@@ -11539,7 +11557,7 @@
       if (!byDir.has(d)) byDir.set(d, new Map());
       byDir.get(d).set(f.name, f);
     }
-    for (const m of opening.doc.media) {
+    for (const m of opening.list || opening.doc.media) {
       const r = opening.res.get(m.id);
       if ((m.kind === 'image' && !m.ext) || r.state === 'ok') continue;
       if (m.kind !== 'seq') {
@@ -11558,16 +11576,24 @@
     }
     return n;
   }
-  const openNeeds = () => (opening ? opening.doc.media.filter((m) => m.kind !== 'image' || m.ext) : []);
+  const openNeeds = () => (opening ? (opening.list || opening.doc.media).filter((m) => needsFile(m) && (!opening.nest || nestUses(opening.doc).has(m.id.split('/')[0]))) : []); // 素材にするときは、タイムラインに置いてある動画だけでよい
+  function showProjDialog() {
+    const d = $('#projDialog');
+    if (!d.open) d.showModal();
+    if (!$('#projMode').hidden) (opening && opening.nest ? $('#projModeNest') : $('#projModeOpen')).focus(); // 選んである方に、印（枠）を付ける
+  }
   const noDir0 = () => document.body.classList.contains('mobile'); // スマホ用の画面：フォルダは選べない
   function renderProjDialog() {
     if (!opening) return;
     const needs = openNeeds();
     const st = (m) => opening.res.get(m.id).state;
     const nAsk = needs.filter((m) => st(m) === 'ask').length, nMiss = needs.filter((m) => st(m) === 'miss').length;
-    $('#projDlgTitle').textContent = opening.otio ? `OTIO「${opening.name}」を読み込む` : `プロジェクト「${opening.name}」を開く`;
+    const nest = !!opening.nest, what = `${opening.otio ? 'OTIO' : 'プロジェクト'}「${opening.name}」`;
+    $('#projDlgTitle').textContent = opening.replace ? `${what}の内容に更新する` : nest ? `${what}を、1 本の素材として読み込む` : opening.otio ? `${what}を読み込む` : `${what}を開く`;
+    $('#projMode').hidden = !!opening.replace || !(opening.ask || anyMedia() || texts.length);
+    $('#projModeOpen').checked = !nest; $('#projModeNest').checked = nest;
     const lead = $('#projDlgLead');
-    lead.hidden = !(anyMedia() || texts.length);
+    lead.hidden = nest || !(anyMedia() || texts.length);
     const list = $('#projMedia');
     list.innerHTML = '';
     for (const m of needs) {
@@ -11576,7 +11602,7 @@
       const note = r.state === 'ok' ? r.note : r.state === 'ask' ? (r.note || '読む許可が必要です') : (r.note || '選び直してください');
       list.append(el('li', { class: 'pm-' + r.state },
         el('span', { class: 'pm-mark' }, mark),
-        el('span', { class: 'pm-name' }, m.name + (m.kind === 'seq' ? `（PNG 連番 ${m.files.length} 枚）` : '')),
+        el('span', { class: 'pm-name' }, m.name + (m.kind === 'seq' ? `（PNG 連番 ${m.files.length} 枚）` : '') + (m.nest ? `（${m.nest} の中）` : '')),
         note ? el('span', { class: 'pm-note' }, note) : null));
     }
     list.hidden = !needs.length;
@@ -11598,15 +11624,17 @@
     $('#projPickDir').hidden = !(nAsk || nMiss) || noDir;
     $('#projFind').hidden = !(nAsk || nMiss);
     const open = $('#projOpen');
-    open.textContent = nAsk || nMiss ? '見つからないものは空白にして開く' : '開く';
+    const act = opening.replace ? '更新する' : nest ? '素材として読み込む' : '開く';
+    open.textContent = nAsk || nMiss ? `見つからないものは空白にして${opening.replace ? '更新する' : nest ? '読み込む' : '開く'}` : act;
     open.classList.toggle('primary', !(nAsk || nMiss));
   }
-  async function openProjectFile(file, handle) {
+  // opt.ask：「＋ 動画」から選んだとき（開くか、1 本の素材にするかを、いつも聞く。はじめは「素材」の方）／ opt.replace：この動画（プロジェクトの素材）を、新しい内容にする
+  async function openProjectFile(file, handle, opt = {}) {
     if (blockedWhileRec()) return;
     if (state.exporting) { toast('書き出し中は開けません'); return; }
     let doc = null;
     try { doc = JSON.parse(await file.text()); } catch { doc = null; }
-    if (doc && typeof doc.OTIO_SCHEMA === 'string') { await openOtioDoc(doc, file); return; } // OTIO（OpenTimelineIO）のファイル（1210zp から）
+    if (doc && typeof doc.OTIO_SCHEMA === 'string') { await openOtioDoc(doc, file, opt); return; } // OTIO（OpenTimelineIO）のファイル（1210zp から）
     if (!doc && /\.otio$/i.test(file.name)) { showMessage(`「${file.name}」は、OTIO のファイル（JSON）として読めませんでした。\n読めるのは、拡張子 .otio の、JSON の形のファイルです（.otioz・.otiod は、読めません）。`); return; }
     if (!doc || doc.app !== 'MotionCheck Video' || !Array.isArray(doc.tracks) || !Array.isArray(doc.media)) {
       showMessage(`「${file.name}」は、MotionCheck Video のプロジェクトファイルではないか、こわれています。`);
@@ -11620,9 +11648,10 @@
     let stored = null;
     try { stored = doc.id ? await kvGet('proj.' + doc.id) : null; } catch { stored = null; }
     const media = (stored && stored.media) || {};
-    const o = { doc, name: file.name.replace(/\.(mcvproj|json)$/i, ''), handle: handle || null, res: new Map() };
+    const o = { doc, name: file.name.replace(/\.(mcvproj|json)$/i, ''), handle: handle || null, res: new Map(), stored: media, mtime: file.lastModified, file: file.name, ask: !!opt.ask, nest: !!(opt.ask || opt.replace), replace: opt.replace || null };
+    o.list = await nestList(doc, o.res);
     let known = null;
-    for (const m of doc.media) {
+    for (const m of o.list) {
       let r = await resolveStored(m, media[m.id], false);
       if (r.state === 'miss' && m.kind !== 'image' && !media[m.id]) {
         // この保存の番号では、覚えていない（同じプロジェクトの前の保存・写し、ほかのプロジェクトで読み込んだ動画 など）
@@ -11648,18 +11677,281 @@
     }
     opening = o;
     // すべて読めて、いま開いているものもないとき：そのまま開く
-    if (openNeeds().every((m) => o.res.get(m.id).state === 'ok') && !anyMedia() && !texts.length) { await finishOpen(); return; }
+    if (openNeeds().every((m) => o.res.get(m.id).state === 'ok') && (o.replace || (!o.ask && !anyMedia() && !texts.length))) { await finishOpen(); return; }
     renderProjDialog();
-    const d = $('#projDialog');
-    if (!d.open) d.showModal();
+    showProjDialog();
   }
   async function finishOpen() {
     const o = opening;
     if (!o) return;
     opening = null;
     if ($('#projDialog').open) $('#projDialog').close();
+    if (o.nest) { await addNest(o); return; }
+    if (hasNest(o.doc) && !(await nestRun((p, s) => fillNests(o, p, s)))) return; // 中止
     await loadProject(o);
     await rememberOpened(o);
+    if (o.nestErr) showMessage(`プロジェクトの素材を作れなかったので、その部分は空白にして開きました。\n${o.nestErr}\n\nこのまま上書き保存すると、空白のまま保存されます。`);
+  }
+  /*
+   * プロジェクトを、1 本の素材にする（1211e から）
+   *   ・プロジェクトファイル（.mcvproj・.otio）を、見えない枠（iframe。このページと同じもの）の中で開いて、通常レンダリングと同じ作り方で、1 本の動画（MP4）に描き出す。
+   *     できた動画は、ふつうの動画と同じ素材になるので、伸縮・逆再生・重ね合わせ・マスク・書き出しは、そのまま使える
+   *   ・倍率の表示・フレーム番号・小窓は、入れない（編集の内容ではなく、チェック用の表示なので）。テキスト・声・音は、入れる
+   *   ・保存するとき：中のプロジェクトの編集の内容（doc）を、そのまま、外のプロジェクトファイルに入れる（media の kind: 'nest'）。
+   *     開くときは、作った動画がこのブラウザに残っていれば（IndexedDB の 'nest.' ＋ key）それを使い、なければ、中の動画をそろえて、作り直す
+   *   ・中のプロジェクトの、さらに中のプロジェクトも、同じように作る（枠の中の枠）
+   *   media の id：中のものは「外の id / 中の id」と書く（flatMedia。覚えておくファイルの場所も、この書き方）
+   */
+  const needsFile = (m) => m.kind !== 'image' || !!m.ext; // 動画などのファイルが要るもの（静止画は、プロジェクトファイルの中に入っている）
+  const hasNest = (doc) => (doc.media || []).some((m) => m.kind === 'nest' && m.doc);
+  function flatMedia(doc, pre = '', nest = '') {
+    return (doc.media || []).flatMap((m) => (m.kind === 'nest' ? (m.doc ? flatMedia(m.doc, `${pre}${m.id}/`, m.name) : []) : [{ ...m, id: pre + m.id, nest }]));
+  }
+  // 開くときに、そろえるもの。作った動画が残っているプロジェクトの素材は、中の動画は要らない（res に、残っている動画を入れる）
+  async function nestList(doc, res, pre = '', nest = '') {
+    const out = [];
+    for (const m of doc.media || []) {
+      if (m.kind !== 'nest') { out.push({ ...m, id: pre + m.id, nest }); continue; }
+      if (!m.doc) continue;
+      const file = await nestCacheGet(m.key);
+      if (file) res.set(pre + m.id, { state: 'ok', file, note: '' });
+      else out.push(...await nestList(m.doc, res, `${pre}${m.id}/`, m.name));
+    }
+    return out;
+  }
+  // 作った動画を、このブラウザに残しておく（多すぎるときは、使っていない順に消す）
+  const NEST_INDEX = 'nest.index', NEST_KEEP = 12, NEST_BYTES = 2e9;
+  async function nestCacheGet(key) {
+    if (!key) return null;
+    try { const f = await kvGet('nest.' + key); return f instanceof Blob && f.size ? f : null; } catch { return null; }
+  }
+  async function nestCachePut(key, file) {
+    try {
+      const idx = (await kvGet(NEST_INDEX)) || {};
+      idx[key] = { t: Date.now(), size: file.size };
+      const keys = Object.keys(idx).sort((x, y) => idx[y].t - idx[x].t);
+      let sum = 0;
+      for (const [i, k] of keys.entries()) {
+        sum += idx[k].size;
+        if (i > 0 && (i >= NEST_KEEP || sum > NEST_BYTES)) { await kvSet('nest.' + k, null); sum -= idx[k].size; delete idx[k]; }
+      }
+      if (file.size <= NEST_BYTES) await kvSet('nest.' + key, file); else delete idx[key];
+      await kvSet(NEST_INDEX, idx);
+    } catch { /* 残せない環境・空きがない：次に開くときに、作り直す */ }
+  }
+  // 絵と音に関わる内容だけにする（素材の一覧・タイムラインに置いていない動画は、要らない）
+  const nestUses = (doc) => new Set([...(doc.tracks || []).flatMap((t) => (t.clips || []).map((c) => c.media)), ...(doc.audio || []).map((a) => a.media)]);
+  function nestPrune(doc) {
+    const used = nestUses(doc);
+    return { ...doc, sources: [], media: doc.media.filter((m) => used.has(m.id)) };
+  }
+  // 同じ内容かどうかの印：編集の内容と、中のファイルの大きさ・日時から作る（保存のたびに変わる番号・日時は、除く）
+  function nestKey(doc, res) {
+    const { id, saved, build, progT, active, ...rest } = doc;
+    let s = JSON.stringify(rest);
+    doc.media.forEach((m, i) => { s = s.split(JSON.stringify(m.id)).join(`"#${i}"`); });
+    s += JSON.stringify(doc.media.map((m) => { const r = res.get(m.id); return needsFile(m) && r && r.state === 'ok' ? (r.files || [r.file]).map((f) => [f.name, f.size, f.lastModified]) : m.kind === 'nest' ? m.key : r ? r.state === 'ok' : null; }));
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return `1${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}${s.length.toString(36)}`;
+  }
+  const nestAbort = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 枠の中で呼ばれる：プロジェクトを開いて、1 本の動画にする
+  async function nestMake(o, progress, signal) {
+    if (hasNest(o.doc)) await fillNests(o, progress, signal);
+    await loadProject(o);
+    for (let i = 0; i < 80 && allClips().some((c) => c.ready && !c.seq && c.hasAudio == null); i++) await nap(50); // 音声の有無が分かるまで
+    buildPieces();
+    if (!anyPieces()) throw new Error('このプロジェクトのタイムラインには、クリップがありません。');
+    Object.assign(settings, { badge: false, frameNo: false, pip: false });
+    applyOutputSize();
+    const [W, H] = outputSize(), fps = settings.fps;
+    const bitrate = Math.round(clamp(W * H * fps * 0.35, 12e6, W * H > 2560 * 1440 ? 100e6 : 50e6)); // 素材にして、もう一度書き出すので、高めの画質
+    const res = await window.ClipJoinerOffline.render(cacheJob(W, H, Math.round(Math.min(bitrate, Math.max(4e6, (NEST_BYTES * 8) / Math.max(1, playEnd()))))), progress, signal);
+    return { blob: res.blob, frames: res.frames, fps, W, H };
+  }
+  // 見えない枠を用意して、その中で nestMake を動かす。返り値：{ file, key }
+  async function nestRender(o, progress, signal) {
+    const key = nestKey(o.doc, o.res), hit = await nestCacheGet(key);
+    if (hit) return { file: hit, key };
+    if (!offlineOk) throw new Error('このブラウザでは、プロジェクトを素材にできません（「通常レンダリング」が使えるブラウザ。Chrome / Edge をお使いください）。');
+    const frame = el('iframe', { class: 'nest-frame', 'aria-hidden': 'true', tabindex: '-1' });
+    frame.src = location.href.split(/[?#]/)[0] + '?nest';
+    document.body.append(frame);
+    const stopped = new Promise((_, ng) => { if (signal.aborted) ng(nestAbort()); signal.addEventListener('abort', () => ng(nestAbort()), { once: true }); });
+    stopped.catch(() => {});
+    try {
+      progress({ ratio: 0, text: `「${o.name}」を開いています…` });
+      let J = null;
+      for (let i = 0; !J; i++) {
+        if (i > 600) throw new Error('プロジェクトを描き出すための枠を、開けませんでした（この環境では使えません）。');
+        await Promise.race([nap(50), stopped]);
+        try { const w = frame.contentWindow; J = w.ClipJoinerOffline && w.ClipJoiner && w.ClipJoiner.nestMake ? w.ClipJoiner : null; } catch { throw new Error('この環境（ほかのページの中・パソコンに保存したファイル）では、プロジェクトを素材にできません。サイトを直接開いて、お使いください。'); }
+      }
+      const r = await Promise.race([J.nestMake({ doc: JSON.parse(JSON.stringify(o.doc)), res: o.res, name: o.name, handle: null }, ({ ratio, text }) => progress({ ratio, text: `「${o.name}」：${text}` }), signal), stopped]);
+      const file = new File([await r.blob.arrayBuffer()], `${o.name}.mp4`, { type: 'video/mp4', lastModified: Date.now() });
+      await nestCachePut(key, file);
+      return { file, key };
+    } finally { frame.remove(); }
+  }
+  // 外のプロジェクトを開くとき：中のプロジェクトを、順に動画にして、res に入れる
+  async function fillNests(o, progress, signal) {
+    for (const m of o.doc.media) {
+      if (m.kind !== 'nest' || !m.doc) continue;
+      const pre = m.id + '/', got = o.res.get(m.id), name = String(m.name || '').replace(/\.(mcvproj|otio|json)$/i, '') || 'project';
+      let r = got && got.state === 'ok' ? { file: got.file, key: m.key } : null;
+      if (!r) {
+        const sub = new Map();
+        for (const [k, v] of o.res) if (k.startsWith(pre)) sub.set(k.slice(pre.length), v);
+        if (sub.size && ![...sub.values()].some((x) => x.state === 'ok')) continue; // 1 つも見つからない：ほかの動画と同じく、空白にする
+        try { r = await nestRender({ doc: m.doc, res: sub, name }, progress, signal); }
+        catch (e) { // 作れない（この環境では使えない など）：その素材だけ空白にして、ほかは開く
+          if (e && e.name === 'AbortError') throw e;
+          console.warn(e);
+          o.nestErr = `「${m.name}」：${(e && e.message) || e}`;
+          continue;
+        }
+        o.res.set(m.id, { state: 'ok', file: r.file, note: '' });
+      }
+      nests.set(r.file, { name: m.name, doc: m.doc, key: r.key, mtime: m.modified || 0, handle: (o.stored && o.stored[m.id]) || null, handles: nestHandles(o, pre) });
+    }
+    return true;
+  }
+  // 中の動画の場所（ハンドル）：いま読めたもの・前に覚えたもの
+  function nestHandles(o, pre) {
+    const out = {};
+    for (const [k, h] of Object.entries(o.stored || {})) if (k.startsWith(pre)) out[k.slice(pre.length)] = h;
+    for (const [k, r] of o.res) {
+      if (!k.startsWith(pre) || r.state !== 'ok') continue;
+      const h = r.files ? (r.files.length && r.files.every((f) => fileDirs.get(f) === fileDirs.get(r.files[0])) ? fileDirs.get(r.files[0]) : null) : fileHandles.get(r.file);
+      if (h) out[k.slice(pre.length)] = h;
+    }
+    return out;
+  }
+  // 進み具合を出しながら動かす。中止・失敗のときは null
+  async function nestRun(fn) {
+    if (state.exporting || pcache.building) { toast('書き出し中は、使えません'); return null; }
+    stop();
+    const controller = new AbortController();
+    state.exporting = { offline: true, controller, running: false, cache: true };
+    setSrcWide(false);
+    setExportBusy(true);
+    const show = ({ ratio, text }) => renderVeil(true, ratio, text, NEST_TITLE);
+    show({ ratio: 0, text: '準備中…' });
+    try { return await fn(show, controller.signal); }
+    catch (e) {
+      if (e && e.name === 'AbortError') toast('プロジェクトの読み込みを中止しました');
+      else { console.error(e); showMessage('プロジェクトを、素材にできませんでした。\n' + ((e && e.message) || e)); }
+      return null;
+    } finally {
+      state.exporting = null;
+      setExportBusy(false);
+      renderVeil(false);
+    }
+  }
+  // 選んだプロジェクトを、素材に加える（o.replace があるときは、その素材を、新しい内容にする）
+  async function addNest(o) {
+    const doc = nestPrune(o.doc), old = o.replace ? nests.get(o.replace) : null;
+    const r = await nestRun((p, s) => nestRender({ doc, res: o.res, name: o.name }, p, s));
+    if (!r) return;
+    const miss = doc.media.filter((m) => { const x = o.res.get(m.id); return m.kind !== 'nest' && (!x || x.state !== 'ok'); }).length;
+    const meta = { name: o.file, doc, key: r.key, mtime: o.mtime || 0, handle: o.handle, handles: nestHandles(o, '') };
+    await rememberOpened(o);
+    if (old && old.key === r.key) {
+      Object.assign(old, { mtime: meta.mtime, handle: meta.handle || old.handle, newer: false });
+      refreshAll();
+      toast(`「${old.name}」は、最新の内容です`);
+      return;
+    }
+    nests.set(r.file, meta);
+    const tail = miss ? `\n見つからなかった ${miss} つは、空白にしてあります` : '';
+    if (!old) { addClips([[r.file, null]]); toast(`「${meta.name}」を、1 本の素材として読み込みました${tail}`, null, 3200); return; }
+    const short = await replaceNest(o.replace, r.file);
+    toast(`「${meta.name}」を、最新の内容に更新しました${short ? `\n短くなった ${short} か所は、後ろを空白にしてあります（ほかのクリップの位置は、そのままです）` : ''}${tail}`, null, 4200);
+  }
+  // 素材とクリップの動画を、入れ替える（置いた範囲・速さ・動きなどは、そのまま）。短くなったクリップの数を返す
+  async function replaceNest(from, to) {
+    commit();
+    const waits = [], selected = state.selectedId;
+    let short = 0;
+    const swap = (c) => {
+      const n = createClip(to, null), all = c.in < EPS && c.out > c.duration - EPS;
+      Object.assign(n, { track: c.track, bin: c.bin });
+      if (c.tags) n.tags = c.tags.slice();
+      if (c.memo) n.memo = c.memo;
+      waits.push(hookClip(n, { ...JSON.parse(JSON.stringify({ in: c.in, out: c.bin && all ? 1e9 : c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd, muted: c.muted, volume: c.volume, flipH: c.flipH, flipV: c.flipV, reverse: c.reverse, keys: c.keys, tf: c.tf, tfKeys: c.tfKeys, key: c.key, pm: c.pm, sep: c.sep || undefined })) }));
+      c.video.pause();
+      revRelease(c);
+      if (selected === c.id) state.selectedId = n.id;
+      return n;
+    };
+    bin = bin.map((c) => (c.file === from ? swap(c) : c));
+    const pairs = [];
+    for (const tr of tracks) for (const [i, c] of tr.clips.entries()) if (c.file === from) { const n = swap(c); tr.clips[i] = n; pairs.push([tr, c, n]); }
+    const k0 = sepKeys.get(from);
+    if (k0) for (const a of aclips) if (a.key === k0) a.key = sepKeyOf(to);
+    refreshAll();
+    await Promise.race([Promise.all(waits), nap(30000)]);
+    const blank = pairs.length ? await blankFile() : null;
+    for (const [tr, c, n] of pairs) {
+      const d = clipOutFrames(c) - (n.ready ? clipOutFrames(n) : 0), at = tr.clips.indexOf(n);
+      if (d <= 0 || at < 0) continue;
+      short++;
+      tr.clips.splice(at + 1, 0, makeStillClip(blank, d / settings.fps, tr, true));
+    }
+    const dur = bin.concat(pairs.map((p) => p[2])).find((c) => c.file === to && c.ready);
+    if (k0 && dur) aclips = aclips.map((a) => (a.key === sepKeys.get(to) && a.out > dur.duration ? { ...a, out: dur.duration } : a)).filter((a) => a.out - a.in > 0.001);
+    buildPieces();
+    refreshAll();
+    if (state.mode === 'program') seekProgram(clamp(state.progT, 0, Math.max(0, playEnd() - 1 / settings.fps)));
+    return short;
+  }
+  // 「最新の内容に更新」：元のプロジェクトファイルを読み直す。場所を知らないときは、選んでもらう
+  async function updateNest(c) {
+    const n = nestOf(c);
+    if (!n || blockedWhileRec()) return;
+    if (state.exporting) { toast('書き出し中は、更新できません'); return; }
+    let h = n.handle;
+    if (h) {
+      try {
+        if ((await h.requestPermission({ mode: 'read' })) !== 'granted') { toast('読む許可が出ていないので、更新していません'); return; }
+        await openProjectFile(await h.getFile(), h, { replace: c.file });
+        return;
+      } catch { h = null; toast(`「${n.name}」が、元の場所に見つかりません。選び直してください`); }
+    }
+    nestPick = c.file;
+    if (canPickProject()) {
+      try {
+        const [p] = await window.showOpenFilePicker({ id: 'motioncheck-project', multiple: false, startIn: 'documents', types: OPEN_TYPES });
+        nestPick = null;
+        await openProjectFile(await p.getFile(), p, { replace: c.file });
+        return;
+      } catch (e) { if (e && e.name === 'AbortError') { nestPick = null; return; } }
+    }
+    $('#projInput').click();
+  }
+  let nestPick = null; // 更新する素材の動画（ふつうのファイル選択で、選び直してもらっている間）
+  // このページに戻ってきたとき：元のプロジェクトファイルが、保存し直されているかを見る（読む許可があるものだけ。更新は、ボタンで）
+  async function nestCheckNewer() {
+    const list = [...new Set(everyClip().map(nestOf).filter((n) => n && n.handle && !n.newer))];
+    let got = 0;
+    for (const n of list) {
+      try {
+        if ((await n.handle.queryPermission({ mode: 'read' })) !== 'granted') continue;
+        if ((await n.handle.getFile()).lastModified > n.mtime) { n.newer = true; got++; }
+      } catch { /* 移動・削除された */ }
+    }
+    if (got) refreshAll();
+  }
+  function nestGroup(c) {
+    const n = nestOf(c), files = flatMedia(n.doc).filter(needsFile).length, d = n.mtime ? new Date(n.mtime) : null;
+    return el('div', { class: 'group', id: 'nestGroup' },
+      el('div', { class: 'group-title' }, 'プロジェクトの素材'),
+      el('div', { class: 'row' }, el('button', { class: 'btn' + (n.newer ? ' primary' : ''), id: 'nestUpdate', title: `「${n.name}」を読み直して、素材と、タイムラインに置いたクリップの中身を、新しくします`, onclick: () => updateNest(c) }, '最新の内容に更新')),
+      el('p', { class: 'note' }, `${n.newer ? '元のプロジェクトが、読み込んだあとに保存されています。' : ''}${d ? `${d.toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })} に保存した内容です。` : ''}${files ? `中の素材は ${files} つ。` : ''}元のプロジェクトを直したら、ここで更新します。`));
   }
   // 保存されていたクリップの編集内容を、クリップに入れる（動画は、長さが分かってから呼ぶ）
   function applyClipDoc(c, d) {
@@ -11767,7 +12059,7 @@
     }
     // 素材の一覧。見つからなかった動画は、一覧に入れない
     const hasSources = Array.isArray(doc.sources);
-    const tagsOf = (sd) => (Array.isArray(sd.tags) ? parseTags(sd.tags.filter((t) => typeof t === 'string').join(' ')).filter((t) => !['動画', '静止画', '連番', 'MP4'].some((a) => tagNorm(a) === tagNorm(t))) : []);
+    const tagsOf = (sd) => (Array.isArray(sd.tags) ? parseTags(sd.tags.filter((t) => typeof t === 'string').join(' ')).filter((t) => !['動画', '静止画', '連番', 'MP4', 'プロジェクト'].some((a) => tagNorm(a) === tagNorm(t))) : []);
     for (const sd of hasSources ? doc.sources : []) {
       const m = sd && doc.media.find((x) => x.id === sd.media);
       const r = m ? res.get(m.id) : null;
@@ -11813,7 +12105,7 @@
       const m = ad && doc.media.find((x) => x.id === ad.media);
       const r = m ? res.get(m.id) : null;
       if (m && m.kind === 'audio' && (!r || r.state !== 'ok')) sndMiss++;
-      if (!m || !r || r.state !== 'ok' || (m.kind !== 'video' && m.kind !== 'audio')) continue;
+      if (!m || !r || r.state !== 'ok' || !['video', 'audio', 'nest'].includes(m.kind)) continue;
       const a = {
         id: uid(), key: sepKeyOf(r.file), name: String(ad.name || m.name || ''), group: String(ad.group || ''),
         t0: Math.max(0, snapOut(+ad.t0 || 0)), in: Math.max(0, +ad.in || 0), out: Math.max(0, +ad.out || 0), volume: clamp(typeof ad.volume === 'number' && isFinite(ad.volume) ? ad.volume : 1, 0, 2),
@@ -11864,12 +12156,16 @@
       const f = e.target.files[0];
       e.target.value = '';
       e.target.blur();
-      if (f) openProjectFile(f, null);
+      const replace = nestPick;
+      nestPick = null;
+      if (f) openProjectFile(f, null, { replace });
     });
     const d = $('#projDialog');
     d.addEventListener('close', () => { opening = null; });
     $('#projCancel').addEventListener('click', () => d.close());
     $('#projOpen').addEventListener('click', () => finishOpen());
+    for (const id of ['#projModeOpen', '#projModeNest']) $(id).addEventListener('change', () => { if (opening) { opening.nest = $('#projModeNest').checked; renderProjDialog(); } });
+    window.addEventListener('focus', () => nestCheckNewer());
     $('#projGrant').addEventListener('click', async () => {
       if (!opening) return;
       const o = opening;
@@ -13186,7 +13482,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

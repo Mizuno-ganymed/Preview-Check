@@ -1003,6 +1003,14 @@ body.mobile .mobile-proj .btn { min-width: 64px; min-height: 40px; }
 .live-recording .mobile-proj { pointer-events: none; opacity: .45; }
 #projDialog { width: min(560px, calc(100vw - 32px)); }
 #projDlgNote { white-space: pre-wrap; }
+.proj-mode { display: grid; gap: 6px; margin: 0 0 10px; }
+.proj-mode[hidden] { display: none; }
+.proj-mode label { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); cursor: pointer; font-size: 13px; }
+.proj-mode label:has(input:checked) { border-color: var(--accent); }
+.proj-mode label > span { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.proj-mode .muted { font-size: 12px; }
+/* プロジェクトを素材にするとき、中のプロジェクトを開いて描き出す枠（画面には出さない） */
+.nest-frame { position: fixed; left: 0; top: 0; width: 1280px; height: 800px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
 .proj-media { list-style: none; margin: 0 0 10px; padding: 6px 10px; max-height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
 .proj-media li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
 .proj-media .pm-mark { flex: 0 0 1.2em; text-align: center; font-weight: 700; }
