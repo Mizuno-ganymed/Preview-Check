@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211g の画面で説明しています</span>
+    <span class="ver">版 1211h の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -471,7 +471,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>静止画の途中と、静止（斜線の部分）の途中には、入れられません。クリップの境目へ動かしてから、押してください。</li>
     <li>空白は、プロジェクトにも保存されます。</li>
   </ul>
-  <h4 id="slide">クリップを左右にずらす（空白を、ドラッグで入れる・伸び縮みさせる）</h4>
+  <h4 id="clipslide">クリップを左右にずらす（空白を、ドラッグで入れる・伸び縮みさせる）</h4>
   <p>クリップを左右にドラッグして、始まる時刻をずらせます（1210zn から）。前後の空白が、動かした分だけ伸び縮みします。</p>
   <figure>
     <img src="manual-img/clipslide.webp" width="1440" height="900" alt="タイムライン A の最後のクリップを、名前の帯をつかんで右へドラッグしているところ。クリップの上に「右へ 12 フレーム（前の空白 12 フレーム）」と出ている">
@@ -488,6 +488,28 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>動かしている間は、「右へ 12 フレーム（前の空白 12 フレーム）」のように、動かすフレーム数と、空白の長さが出ます。</li>
     <li>前にだけ空白があるクリップを左へ動かすと、後ろに空白ができます（後ろのクリップを、動かさないためです）。</li>
     <li>となりのクリップ（空白でないもの）の真ん中を越えるまで動かすと、これまでどおり、順番の入れ替えになります。上下の段へ動かすと、ほかのタイムラインへ移ります。</li>
+    <li><kbd>Ctrl</kbd>+<kbd>z</kbd> で、元に戻せます。</li>
+  </ul>
+
+  <h4 id="tailsel">後ろのクリップを、全部選んで動かす</h4>
+  <p>選んでいるクリップと、その後ろのクリップを全部選んで、間隔を変えずに、まとめて動かせます（1211h から）。途中にカットを足す場所をあけるときや、後ろを詰めるときに使います。</p>
+  <figure>
+    <img src="manual-img/tailsel.webp" width="1440" height="900" alt="タイムライン A の 2 本目から後ろの 3 本が、黄色い枠で囲まれて選ばれていて、右へ 19 フレーム動かしているところ。1 本目との間が空いている">
+    <figcaption><span class="n">1</span> 後ろを選択。選ばれたクリップは、黄色い枠になります。どれかをドラッグすると、まとめて動きます</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>先頭にしたいクリップを押して選び、コンポジションタイムラインの見出しの <span class="ui">⇥ 後ろを選択</span>（または <kbd>a</kbd>）を押します。クリップを右クリックして出る <span class="ui">⇥</span> でも選べます。</p></li>
+    <li><p>黄色い枠のクリップの、どれかをドラッグします。動かしている間は、「3 本を、右へ 19 フレーム（前の空白 19 フレーム）」のように出ます。</p></li>
+    <li><p>終わったら、<kbd>Esc</kbd> か、ほかの所を押すと、解除します。続けて、何度でも動かせます。</p></li>
+  </ol>
+  <ul>
+    <li><b>右へ</b>：前に空白が入って（空白があれば伸びて）、いくらでも動かせます。</li>
+    <li><b>左へ</b>：前の空白がなくなるまで動かせます。空白がなければ、動きません。</li>
+    <li><b>上下の段へ</b>：ほかのタイムラインへ、まとめて移せます。その場所が空いていれば、時間はそのままです。クリップがある所へ動かすと、黄色い線の位置に、並んだまま入ります。</li>
+    <li><b>全トラックをいっしょに</b>：<kbd>Shift</kbd> を押しながら <kbd>a</kbd>（またはボタン）を押すと、ほかのタイムラインのクリップと、♪ の段の音・テキストのうち、選んだクリップの始まりより後ろから始まるものも、全部入ります。重なりの時間が、ずれません。左へは、いちばん空きの少ない段に合わせて止まります。</li>
+    <li>ふだん（<kbd>Shift</kbd> なし）は、同じタイムラインのクリップだけです。ほかのタイムラインと、♪ の段の音・テキストは動きません。</li>
+    <li>選んでいる間も、目盛りを押して、再生位置（白い線）を動かせます。クリップを動かさずに押すだけなら、解除して、その位置へ移ります。</li>
+    <li>スマホ・タブレットでは、<span class="ui">⇥</span> を押して選び、クリップを長押ししてから動かします。</li>
     <li><kbd>Ctrl</kbd>+<kbd>z</kbd> で、元に戻せます。</li>
   </ul>
 
@@ -712,7 +734,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー、ピンクの線と点＝<a href="#opanim">不透明度</a>。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
     <li><b>拡大・縮小（寄る・引く）</b>：<span class="ui">フレーム / 秒</span> の隣にある <span class="ui">－</span> <span class="ui">＋</span> で、タイムラインを横に拡大・縮小します。まん中のボタンは、いまの倍率（<span class="ui">×2</span> など）で、押すと全体の表示に戻ります。キーの <kbd>-</kbd>（引く）と <kbd>+</kbd>（寄る）、タイムラインの上で <kbd>Ctrl</kbd> を押しながらホイール（マウスの位置を中心に）でも変えられます。拡大している間は、タイムラインの下のスクロールバーで左右に動かせます。全体が収まったあとも、<span class="ui">－</span> でさらに引けて、終わりの右に空きができます（完成動画の 10 倍の長さまで。クリップの右端を、大きく伸ばしたいときに便利です）。再生位置（白い線）が見えている範囲の外へ出ると、追いかけます。再生位置をドラッグして端まで行くと、その向きへ送ります。倍率は表示だけのもので、プロジェクトには保存しません。</li>
-    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⧉</span>（複製）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）、<span class="ui">分</span>（<a href="#sepaudio">音を分離</a>。分離している間は <span class="ui">戻</span>）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
+    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⇥</span>（<a href="#tailsel">このクリップから後ろを、全部選ぶ</a>）、<span class="ui">⧉</span>（複製）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）、<span class="ui">分</span>（<a href="#sepaudio">音を分離</a>。分離している間は <span class="ui">戻</span>）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
   </ul>
 
   <h3 id="split">クリップを切る（2 つに分ける）</h3>
@@ -1370,6 +1392,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選んでいるクリップを縮める／伸ばす（伸縮率）</td></tr>
     <tr><td><kbd>k</kbd></td><td>いまの位置に、スライドのキーを打つ。音のブロックを選んでいるときは、音量のキー</td></tr>
     <tr><td><kbd>b</kbd></td><td>いまの位置で、クリップを 2 つに切る（分離した音のブロックを選んでいるときは、そのブロックを切る）</td></tr>
+    <tr><td><kbd>a</kbd></td><td>選んでいるクリップから後ろを、全部選ぶ（まとめて動かせます。もう一度か <kbd>Esc</kbd> で解除）。<kbd>Shift</kbd> を押しながらで、全トラック</td></tr>
     <tr><td><kbd>t</kbd></td><td>スライドのオン／オフ</td></tr>
     <tr><td><kbd>x</kbd></td><td>テキストのオン／オフ</td></tr>
     <tr><td><kbd>Delete</kbd></td><td>選んでいるテキストを削除（テキストがオンのとき）。選んでいる、音のブロックを削除（音量のキーの点を選んでいるときは、そのキーだけ）。クリップの不透明度の点を選んでいるときは、その点</td></tr>
@@ -1469,7 +1492,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211g）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211h）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

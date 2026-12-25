@@ -508,6 +508,8 @@
       <button class="btn small tl-split" id="splitBtn" aria-label="現在位置でクリップを切る" title="現在位置（白い線）で、クリップを 2 つに切る (b)。編集中のトラックの、現在位置にあるクリップが対象です。分離した音のブロック（♪ の段）を選んでいるときは、そのブロックを切ります">✂<span class="tl-split-lbl"> 切る</span></button>
       <!-- 空白を置く（1210zk から）：編集中のトラックの、現在位置に、何も映らない区間を置く -->
       <button class="btn small tl-split" id="gapBtn" aria-label="現在位置に空白を置く" title="現在位置（白い線）に、空白（何も映らない区間）を置きます。編集中のトラックが対象です。&#10;・クリップの境目：そこに 1 秒の空白を入れます（後ろのクリップは、その分だけ後ろへ動きます）&#10;・クリップの途中：そこで切って、間に入れます&#10;・トラックの終わりより後ろ：トラックの終わりから現在位置までを、空白にします&#10;空白の長さは、右端のドラッグか、プロパティで変えられます"><span class="tl-split-lbl">＋ </span>空白</button>
+      <!-- 後ろのクリップを、まとめて選ぶ（1211h から） -->
+      <button class="btn small tl-split" id="tailBtn" aria-pressed="false" aria-label="選んでいるクリップから後ろを、全部選ぶ" title="選んでいるクリップと、その後ろのクリップを、全部選びます (a)。どれかをドラッグすると、間隔を変えずに、まとめて動きます。&#10;・同じトラックのクリップだけです。Shift を押しながらだと、全トラック（音・テキストも）&#10;・もう一度押すか、Esc、ほかの所を押すと、解除します">⇥<span class="tl-split-lbl"> 後ろを選択</span></button>
       <!-- OTIO 書き出し（1210zo から）：いまの編集結果（タイムラインの並び）を、OpenTimelineIO のファイルにする -->
       <button class="btn small tl-split" id="otioBtn" aria-label="OTIO 書き出し" title="いまの編集結果（コンポジションタイムラインの並び・時間・速さ）を、OpenTimelineIO（.otio）のファイルに書き出します。&#10;DaVinci Resolve など、OTIO を読めるツールで、同じ並びを開けます。動画そのものは入りません（素材の名前・場所だけ）。">OTIO</button>
       <span class="muted tl-info" id="progTlInfo"></span>
