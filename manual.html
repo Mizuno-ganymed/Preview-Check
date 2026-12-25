@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211c の画面で説明しています</span>
+    <span class="ver">版 1211d の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -277,7 +277,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <ul>
     <li>左の <span class="ui">ソース</span> の <span class="ui">＋ 動画</span> を押して、動画ファイルを選びます（複数選べます。静止画・音声ファイルも、同じボタンから読み込めます）。</li>
     <li>または、動画ファイルを画面にドラッグ＆ドロップします。</li>
-    <li>読み込めるのは、MP4・MOV・WebM・MKV など、そのブラウザで再生できる動画です。</li>
+    <li>読み込めるのは、MP4・MOV・WebM・MKV など、そのブラウザで再生できる動画です。このほかに、<b>透明の付いた QuickTime</b>（ProRes 4444・Animation など）も読み込めます（<a href="#alphamov">くわしく</a>）。</li>
   </ul>
   <p>追加した動画は、左の <span class="ui">ソース</span>（素材の一覧）に入ります。<b>読み込んだだけでは、タイムラインには並びません。</b>下の「タイムラインに置く」のとおり、素材をコンポジションタイムラインへドラッグして、並べます。</p>
 
@@ -291,6 +291,31 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>連番にできるのは PNG だけです。TGA・TIFF などは、PNG に書き出してから読み込んでください。</li>
     <li>番号の付いた PNG が 2 枚以上あると、連番として読み込む画面が出ます。連番ではなく、別々の絵のときは、<span class="ui long">連番にしない（1 枚ずつ静止画）</span> を押します。</li>
   </ul>
+
+  <h3 id="alphamov">透明（アルファ）の付いた QuickTime を追加する</h3>
+  <p>After Effects などから、<b>アルファチャンネル付き</b>で書き出した QuickTime（<code>.mov</code>）を、そのまま 1 本のクリップとして使えます（1211d から）。タイムラインを重ねると、透明の部分から、下の絵が見えます。</p>
+  <ol class="steps">
+    <li><p><span class="ui">＋ 動画</span> で <code>.mov</code> を選ぶか、画面にドラッグ＆ドロップします。左の <span class="ui">ソース</span> に、<span class="ui">アルファ</span> の印が付いて入ります。</p></li>
+    <li><p>ふつうの動画と同じように、タイムラインへ置きます。上に重ねたいときは、B や C のトラックに置きます。</p></li>
+  </ol>
+  <div class="tbl"><table class="wrap">
+    <tr><th>読み込める圧縮の種類</th><th>透明</th></tr>
+    <tr><td>ProRes 4444・ProRes 4444 XQ</td><td>あり</td></tr>
+    <tr><td>Animation（アニメーション圧縮）・PNG・圧縮なし</td><td>あり（「数百万色以上」・RGB＋アルファで書き出したもの）</td></tr>
+    <tr><td>ProRes 422（HQ・LT・Proxy も）</td><td>なし（ふつうの動画として使えます）</td></tr>
+  </table></div>
+  <h4>輪郭に、黒いふちや、明るいにじみが出るとき</h4>
+  <p>透明の書き出しかたには、色をそのまま持つ <b>ストレート</b> と、色を黒と混ぜてある <b>合成済み</b>（After Effects の「合成チャンネル」。プリマルチプライ）があります。読み込むときに絵を見て決めますが、違っているときは、<span class="ui">プロパティ</span> の <b>アルファの読み方</b> で切り替えます。</p>
+  <ul>
+    <li>輪郭に黒いふちが出る → <span class="ui">合成済み</span></li>
+    <li>輪郭が明るくにじむ → <span class="ui">ストレート</span></li>
+    <li>同じファイルを使っているクリップ全部に、すぐ効きます。プロジェクトにも保存します。</li>
+  </ul>
+  <div class="note">
+    <p><b>音声は、読み込みません。</b>音も使いたいときは、mp3 や wav に書き出して、別に読み込んでください（<a href="#sound">音声ファイルを追加する</a>）。</p>
+    <p>1 フレームずつ計算して絵に戻すので、大きな絵では、再生が追いつかず、コマが飛ぶことがあります。なめらかに見たいときは、<b>キャッシュ再生</b> を使ってください。通常レンダリングでは、コマは落ちません。</p>
+    <p>HEVC（H.265）のアルファ付き・CineForm・DNxHR・Hap などは、透明付きでは読み込めません。ProRes 4444 か、PNG 連番にしてください。</p>
+  </div>
 
   <h3 id="still">静止画を追加する</h3>
   <p>1 枚の絵（PNG・JPEG・WebP）を、静止画として読み込めます（1210zj から）。タイトルの絵・設定画・参考の絵などを、動画と同じように並べられます。</p>
@@ -376,7 +401,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>再生・録画・書き出しを始めたときや、鉛筆・マスク・スライド・テキストを使い始めたときは、動画ビューが見えるように、元の幅に戻ります。</li>
   </ul>
   <h4 id="srctag">タグを付けて、絞り込む（パソコン）</h4>
-  <p>素材には、種類のタグが自動で付きます：<span class="ui">動画</span>、<span class="ui">静止画</span>、<span class="ui">連番</span>。MP4 の動画には、<span class="ui">MP4</span> も付きます（自動のタグは、外せません）。</p>
+  <p>素材には、種類のタグが自動で付きます：<span class="ui">動画</span>、<span class="ui">静止画</span>、<span class="ui">連番</span>。MP4 の動画には、<span class="ui">MP4</span> も、透明の付いた QuickTime には、<span class="ui">MOV</span> と <span class="ui">アルファ</span> も付きます（自動のタグは、外せません）。</p>
   <p>自分のタグを付けるには、素材を押して、右の <span class="ui">プロパティ</span> の <b>タグ</b> の欄に打ち、<kbd>Enter</kbd> か <span class="ui">付ける</span> を押します。空白で区切ると、いくつかをまとめて付けられます（例：<code>S01 レイアウト</code>）。タグの <span class="ui">✕</span> で外します。</p>
   <ul>
     <li><b>何個かの素材に、まとめて付ける</b>：<kbd>Ctrl</kbd>（Mac は <kbd>⌘</kbd>）を押しながら押すと 1 つずつ、<kbd>Shift</kbd> を押しながら押すと間も全部、一緒に選べます。広げた一覧では、<kbd>Ctrl</kbd>+<kbd>a</kbd> で、見えている素材を全部選べます。選んだ素材は、ドラッグすると、まとめてタイムラインに置けます。</li>
@@ -1398,7 +1423,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211c）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211d）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

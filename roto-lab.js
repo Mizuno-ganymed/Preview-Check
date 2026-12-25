@@ -75,10 +75,10 @@
   // ---------------------------------------------------------------- 動画の読み込み（フレームを絵にしておく）
   // PNG 連番・静止画（1 枚の連番）も、動画と同じ形で読む。f：動画のファイル、または本体の連番（{ files, fps }）
   const isSeq = (f) => !!f && Array.isArray(f.files);
-  const word = () => (!isSeq(file) ? '動画' : file.files.length > 1 ? '連番' : '静止画');
+  const word = () => (!isSeq(file) || file.mov ? '動画' : file.files.length > 1 ? '連番' : '静止画');
   function seqSource(seq) {
     const got = new Map(), AHEAD = 3; // 少し先まで、並行して読んでおく
-    const get = (i) => { if (!got.has(i)) { const p = createImageBitmap(seq.files[i]); p.catch(() => {}); got.set(i, p); } return got.get(i); };
+    const get = (i) => { if (!got.has(i)) { const p = seq.decode ? seq.decode(i) : createImageBitmap(seq.files[i]); p.catch(() => {}); got.set(i, p); } return got.get(i); };
     const drop = (i) => { got.get(i).then((b) => b.close(), () => {}); got.delete(i); };
     return {
       rotation: 0, size: (b) => [b.width, b.height],
