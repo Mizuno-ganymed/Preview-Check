@@ -80,9 +80,9 @@
       <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
       <!-- 1210zs：ボタンの名前を短くして、3 つを 1 行に並べる（＋ 動画・＋ 連番・＋ 貼り付け） -->
       <span class="add-btns">
-        <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）、音声（mp3・wav）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
+        <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）、音声（mp3・wav）、プロジェクト（.mcvproj。1 本の素材になります）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
           ＋ 動画
-          <input type="file" id="fileInput" accept="video/*,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" multiple hidden>
+          <input type="file" id="fileInput" accept="video/*,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mcvproj" multiple hidden>
         </label>
         <label class="btn small add" title="PNG 連番の入ったフォルダを選んで追加（アルファチャンネル付きも可）">
           ＋ 連番
@@ -254,7 +254,7 @@
       </div>
       <div class="tp-right">
         <button class="btn" id="setInBtn" title="現在位置をイン点に (i)">In <span class="kbd-hint">[i]</span></button>
-        <button class="btn" id="addKeyBtn" title="現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)">◆ キー <span class="kbd-hint">[k]</span></button>
+        <button class="btn" id="addKeyBtn" title="現在位置に、スライド（位置・スケール・回転）のキーを打つ (k)&#10;♪ の段の音のブロックを選んでいるときは、音量のキーを打つ">◆ キー <span class="kbd-hint">[k]</span></button>
         <button class="btn" id="setOutBtn" title="現在位置をアウト点に (o)">Out <span class="kbd-hint">[o]</span></button>
       </div>
     </div>
@@ -865,7 +865,11 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
 </dialog>
 <dialog id="projDialog">
   <h3 id="projDlgTitle">プロジェクトを開く</h3>
-  <p class="dlg-text" id="projDlgLead">いま開いているクリップと編集内容は、閉じます（保存していない変更は、なくなります）。</p>
+  <p class="dlg-text" id="projDlgLead" hidden>いま開いているクリップと編集内容は、閉じます（保存していない変更は、なくなります）。</p>
+  <div class="proj-mode" id="projMode" role="radiogroup" aria-label="プロジェクトの使いかた" hidden>
+    <label><input type="radio" name="projMode" id="projModeOpen"> <span><b>開く</b><span class="muted">このプロジェクトの編集を続ける</span></span></label>
+    <label><input type="radio" name="projMode" id="projModeNest"> <span><b>1 本の素材として読み込む</b><span class="muted">いまの編集はそのままで、「ソース」に加える</span></span></label>
+  </div>
   <ul class="proj-media" id="projMedia"></ul>
   <p class="dlg-text muted" id="projDlgNote"></p>
   <div class="dlg-actions" id="projFind">
@@ -977,6 +981,7 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
 <script src="vendor/mp4box.all.min.js"></script>
 <script src="vendor/mp4-muxer.js"></script>
 <script src="image-sequence.js"></script>
+<script src="quicktime.js"></script>
 <script src="person-mask.js"></script>
 <script src="webcodecs-export.js"></script>
 <script src="guides.js"></script>

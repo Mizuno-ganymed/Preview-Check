@@ -475,13 +475,23 @@
     close() { if (this.v) { this.v.removeAttribute('src'); this.v.load(); } }
   }
 
-  // PNG 連番：フレームの画像をそのまま読む（アルファ付き）
+  // PNG 連番：フレームの画像をそのまま読む（アルファ付き）。QuickTime（seq.decode。quicktime.js）は、進む向きの少し先まで、並べて読んでおく
   class SeqFrameSource {
-    constructor(seq) { this.seq = seq; this.rotation = 0; this.slow = false; this.cur = null; this.curIdx = -1; }
+    constructor(seq) { this.seq = seq; this.rotation = 0; this.slow = false; this.cur = null; this.curIdx = -1; this.got = new Map(); }
+    read(i) {
+      if (!this.seq.decode) return createImageBitmap(this.seq.files[i]);
+      const n = this.seq.files.length, dir = i < this.curIdx ? -1 : 1, want = [];
+      for (let k = 0; k <= (this.seq.ahead || 2); k++) if (i + k * dir >= 0 && i + k * dir < n) want.push(i + k * dir);
+      for (const [k, p] of [...this.got]) if (!want.includes(k)) { this.got.delete(k); p.then((b) => b.close(), () => {}); }
+      for (const k of want) if (!this.got.has(k)) { const p = this.seq.decode(k); p.catch(() => {}); this.got.set(k, p); }
+      const p = this.got.get(i);
+      this.got.delete(i);
+      return p;
+    }
     async frameAt(t) {
       const i = clamp(Math.floor(t * this.seq.fps + 1e-6), 0, this.seq.files.length - 1);
       if (i !== this.curIdx) {
-        const b = await createImageBitmap(this.seq.files[i]);
+        const b = await this.read(i);
         if (this.cur) this.cur.close();
         this.cur = b;
         this.curIdx = i;
@@ -489,7 +499,7 @@
       return this.cur;
     }
     size(img) { return [img.width, img.height]; }
-    close() { if (this.cur) this.cur.close(); this.cur = null; this.curIdx = -1; }
+    close() { if (this.cur) this.cur.close(); this.cur = null; this.curIdx = -1; for (const p of this.got.values()) p.then((b) => b.close(), () => {}); this.got.clear(); }
   }
   /*
    * 3) 逆再生用：後ろから前へ読む
