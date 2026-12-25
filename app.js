@@ -4623,8 +4623,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211g'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-25 15:24:31'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211i'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-26 01:19:05'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7747,6 +7747,7 @@
     syncTlActs();
     tlStick();
     syncLaneScroll();
+    markTail(); // まとめて選んでいるクリップの印
   }
   /*
    * タイムラインのクリップの操作ボタン（.pc-acts）：クリップを右クリックすると出る（1210y から。それまでは、マウスを乗せると出た）
@@ -7797,8 +7798,8 @@
       const ci = list.indexOf(c);
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
       block._clip = c;
-      // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、その位置へ移動）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックでその位置へ移動）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
+      // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、選ぶだけ）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックで選択）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`),
         // 音声が on のクリップの印（左の一覧が素材だけになったので、クリップごとの音声の状態は、ここに出す。off・音声なしは、何も出さない）
         c.sep ? el('span', { class: 'pc-audio pc-sep', title: '音を分離しています（音は、いちばん下の ♪ の段。右クリックで出る「戻」で、元に戻せます）' }, '♪↓')
@@ -7810,13 +7811,14 @@
       const B = (title, text, fn, opts = {}) => {
         const b = el('button', { class: opts.cls || '', title, disabled: !!opts.disabled }, text);
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', (e) => { e.stopPropagation(); if (blockedWhileRec()) return; if (tr.id !== activeTid) setActiveTrack(tr.id, false); fn(b); });
+        b.addEventListener('click', (e) => { e.stopPropagation(); if (blockedWhileRec()) return; if (tr.id !== activeTid) setActiveTrack(tr.id, false); fn(b, e); });
         return b;
       };
       const last = list.length - 1;
       const acts = el('div', { class: 'pc-acts' },
         B('左へ', '←', (b) => moveClip(c.id, ci - 1, b), { disabled: ci <= 0 }),
         B('右へ', '→', (b) => moveClip(c.id, ci + 2, b), { disabled: ci >= last }),
+        c.gap ? null : B('このクリップから後ろを、全部選ぶ（まとめて動かせます。Shift を押しながらだと、全トラック） (a)', '⇥', (b, e) => selectTail(c, e.shiftKey, b), { cls: tail && tail.id === c.id ? 'on' : '' }),
         B('複製', '⧉', (b) => duplicateClip(c.id, b)),
         B('現在位置（白い線）で切る：このクリップを 2 つに分けます (b)', '✂', (b) => cmdSplit(c, b), { cls: 'pc-split' }),
         B('削除', '✕', (b) => removeClip(c.id, b)),
@@ -8261,6 +8263,23 @@
     const p = pieces[state.pieceIdx];
     if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
   }
+  // タイムラインのクリップを選ぶ（1211i から：再生位置＝白い線は、動かさない。それまでは、押した位置へ移動していた）
+  //   pickHold：選んだときの白い線の位置。白い線を動かすまでの間、In・Out・◆ キーが、選んでいない（白い線の下の）クリップに効かないようにする
+  let pickHold = null;
+  function pickClip(c) {
+    const tr = trackOf(c);
+    if (tr.id !== activeTid) setActiveTrack(tr.id, false);
+    state.selAudio = null;
+    if (state.selectedId !== c.id) { state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0; }
+    pickHold = { id: c.id, t: state.progT };
+    refreshAll();
+  }
+  // 選んだクリップが、白い線の所にないとき：お知らせを出して true（In・Out・◆ キー用）
+  function pickedElsewhere(pos) {
+    if (state.mode !== 'program' || !pickHold || pickHold.id !== state.selectedId || Math.abs(pickHold.t - state.progT) > EPS || (pos && pos.clip.id === state.selectedId)) return false;
+    toast('白い線が、選んだクリップの外にあります。白い線を、クリップの中へ動かしてから、押してください', null, 3200);
+    return true;
+  }
   const CLIP_HOLD_MS = 500; // 長押しと見なす時間（素材の一覧の長押しメニューと同じ）
   // クリップの右クリックは、操作のボタンを出すだけ（下の contextmenu）。再生位置・クリップ・端・キーは動かさない
   //   （再生位置が動くと、「✂ 現在位置で切る」の切る場所が変わってしまう）
@@ -8282,7 +8301,9 @@
     if (lane && lane._track) useTrack(lane._track);
     stop();
     if (state.mode !== 'program') setMode('program');
-    progSeekAt(e.clientX);
+    // クリップの上を押したときは、選ぶだけ（白い線は、横になぞり始めてから動かす）。録画中は、選ぶ用がないので、これまでどおり移動
+    let scrub = !onClip || !!liveRec();
+    if (scrub) progSeekAt(e.clientX); else pickClip(clipEl._clip);
     if (onClip) setTab('clip'); // タイムラインのクリップを選んだら、プロパティにそのクリップの情報を出す
     const x0 = e.clientX, y0 = e.clientY;
     let mover = null, last = e;
@@ -8312,6 +8333,8 @@
         }
       }
       if (timer && Math.hypot(dx, dy) > 8) { clearTimeout(timer); timer = 0; }
+      if (!scrub && Math.abs(dx) < 6) return;
+      scrub = true;
       // 拡大しているとき：見えている範囲の外までは飛ばさない（端まで来たら、tlFollow が少しずつ送る）
       if (tlZoom.z > 1) { const v = tlViewRect(); tlZoom.scrubX = ev.clientX; progSeekAt(clamp(ev.clientX, v.left, v.right)); }
       else progSeekAt(ev.clientX);
@@ -8374,6 +8397,8 @@
     return res;
   }
   function clipMover(c, x0) {
+    const t = tailInfo();
+    if (t && t.clips.has(c)) return tailMover(x0); // まとめて選んでいるクリップ（指で長押ししたとき）
     const block = [...progTrack.querySelectorAll('.pclip')].find((b) => b._clip === c);
     if (!block) return null;
     const srcTr = trackOf(c);
@@ -8497,7 +8522,219 @@
     };
     return { move, end };
   }
-  // クリップ名の帯を左ドラッグ：クリップの順番・トラックを変える。動かさずに離すと、その位置へ移動
+  /*
+   * 後ろのクリップを、まとめて選んで動かす（1211h から）
+   *   tail：{ id, all }。id のクリップと、同じトラックの、それより後ろのクリップ全部（間の空白も）を選んでいる。
+   *     all：全トラック。そのクリップの始まり以降に始まる、ほかのトラックのクリップと、♪ の段のブロック・テキストも入る
+   *   選んだどれかをドラッグすると、間隔を変えずに、まとめて動く。
+   *     ・左右：先頭のクリップの前の空白が、動かした分だけ伸び縮みする（右へは、いくらでも。左へは、空白がなくなるまで）
+   *     ・上下（all でないとき）：ほかのトラックへ移す。空いている所なら、動かした時刻のまま。クリップがある所なら、目印の位置に入れる
+   *   どれが入るかは、そのつど並びから求める（途中で編集しても、合わなくならないように）
+   */
+  let tail = null;
+  function tailInfo() {
+    if (!tail) return null;
+    const c = clipById.get(tail.id), home = tracks.find((t) => t.clips.includes(c));
+    if (!c || !home) { tail = null; return null; }
+    const fps = settings.fps, sum = (l) => l.reduce((n, x) => n + clipOutFrames(x), 0);
+    const T0 = sum(home.clips.slice(0, home.clips.indexOf(c)));
+    const groups = [];
+    for (const tr of tail.all ? tracks : [home]) {
+      let i = -1;
+      if (tr === home) i = tr.clips.indexOf(c);
+      else for (let j = 0, f = 0; j < tr.clips.length && i < 0; f += clipOutFrames(tr.clips[j]), j++) if (f >= T0 && !tr.clips[j].gap) i = j;
+      if (i < 0) continue;
+      const g = i > 0 && tr.clips[i - 1].gap ? tr.clips[i - 1] : null;
+      groups.push({ tr, clips: tr.clips.slice(i), start: sum(tr.clips.slice(0, i)), gap: g, room: g ? clipOutFrames(g) : 0 });
+    }
+    const late = (x) => Math.round(x.t0 * fps) >= T0;
+    return { c, home, all: tail.all, T0, groups, clips: new Set(groups.flatMap((g) => g.clips)), sounds: tail.all ? aclips.filter(late) : [], texts: tail.all ? texts.filter(late) : [] };
+  }
+  const tailBlocks = (t) => !t ? [] : [
+    ...[...progTrack.querySelectorAll('.pclip')].filter((b) => t.clips.has(b._clip)),
+    ...[...progTrack.querySelectorAll('.aclip')].filter((b) => t.sounds.some((a) => String(a.id) === b.dataset.id)),
+    ...[...progTrack.querySelectorAll('.tclip')].filter((b) => t.texts.some((x) => String(x.id) === b.dataset.id)),
+  ];
+  // 選んでいる印を付け直す（タイムラインは、描き直さない）
+  function markTail() {
+    const t = tailInfo(), on = new Set(tailBlocks(t));
+    for (const b of progTrack.querySelectorAll('.tail')) if (!on.has(b)) b.classList.remove('tail');
+    for (const b of on) b.classList.add('tail');
+    const btn = $('#tailBtn');
+    btn.classList.toggle('on', !!t);
+    btn.setAttribute('aria-pressed', String(!!t));
+  }
+  function clearTail() { if (!tail) return; tail = null; markTail(); }
+  // c（省くと、いま選んでいるクリップ）から後ろを、全部選ぶ。同じものを選んでいたら、やめる
+  function selectTail(c, all = false, anchor) {
+    if (blockedWhileRec()) return false;
+    if (!c) {
+      buildPieces();
+      const s = selectedClip(), tr = activeTrack(), i = trackPieceAt(tr, state.progT);
+      c = s && !isBin(s) ? s : i >= 0 ? tr.pieces[i].clip : null;
+      if (!c || c.gap) c = tr.clips.slice(c ? tr.clips.indexOf(c) : 0).find((x) => !x.gap && clipStartOut(x) != null && (c || clipStartOut(x) >= state.progT - EPS)) || null;
+    }
+    if (!c || c.gap) { clearTail(); toast('先に、タイムラインのクリップを選んでください（編集中のトラックの、白い線より後ろに、クリップがありません）', anchor, 3000); return false; }
+    if (tail && tail.id === c.id && tail.all === all) { clearTail(); toast('まとめて選ぶのを、やめました', anchor); return false; }
+    stop();
+    tail = { id: c.id, all };
+    state.selAudio = null;
+    if (state.mode !== 'program') setMode('program');
+    refreshAll();
+    const t = tailInfo(), n = [...t.clips].filter((x) => !x.gap).length;
+    const more = [t.sounds.length ? `音 ${t.sounds.length} つ` : '', t.texts.length ? `テキスト ${t.texts.length} つ` : ''].filter(Boolean).join('・');
+    toast(`「${c.name}」から後ろの ${n} 本${all ? `（全トラック${more ? '。' + more + 'も' : ''}）` : ''}を選びました\nどれかをドラッグすると、まとめて動きます（Esc で解除）`, anchor, 3600);
+    return true;
+  }
+  // 左へ動かせるフレーム数（0 以下）と、それを決めているトラック
+  function tailRoom(t) {
+    let min = -Infinity, by = null;
+    for (const g of t.groups) if (-g.room > min) { min = -g.room; by = g.tr; }
+    return { min, by };
+  }
+  // まとめて、d フレームずらす（＋ 右、－ 左）。動いたフレーム数を返す
+  async function slideTail(d) {
+    const blank = await blankFile(), t = tailInfo(), fps = settings.fps;
+    if (!t) return 0;
+    d = Math.max(Math.round(d), tailRoom(t).min);
+    if (!d || !isFinite(d)) return 0;
+    stop();
+    commit();
+    for (const g of t.groups) {
+      const list = g.tr.clips, n = g.room + d;
+      if (g.gap && n <= 0) { list.splice(list.indexOf(g.gap), 1); g.gap.video.pause(); }
+      else if (g.gap) setStillDuration(g.gap, n / fps);
+      else list.splice(list.indexOf(g.clips[0]), 0, makeStillClip(blank, d / fps, g.tr, true));
+      for (const x of list) updateClipGain(x);
+    }
+    for (const x of [...t.sounds, ...t.texts]) x.t0 = Math.max(0, Math.round(x.t0 * fps) + d) / fps;
+    if (t.sounds.length) sepStopAll();
+    if (t.texts.length) textTool.ver++;
+    return d;
+  }
+  // まとめて、ほかのトラックへ移す。at：始まる時刻（フレーム。空いている所のとき） / before：このクリップの前（null は最後）
+  async function tailToTrack(dst, { at = null, before = null }) {
+    const blank = await blankFile(), t = tailInfo(), fps = settings.fps;
+    if (!t || t.all || dst === t.home) return false;
+    const src = t.home, g = t.groups[0];
+    stop();
+    commit();
+    src.clips.splice(src.clips.indexOf(g.clips[0]), g.clips.length);
+    if (g.gap) { src.clips.splice(src.clips.indexOf(g.gap), 1); g.gap.video.pause(); } // 後ろに何もなくなった空白は、残さない
+    if (at != null) {
+      const end = dst.clips.reduce((n, x) => n + clipOutFrames(x), 0), last = dst.clips[dst.clips.length - 1], n = at - end;
+      if (n > 0 && last && last.gap) setStillDuration(last, (clipOutFrames(last) + n) / fps);
+      else if (n > 0) dst.clips.push(makeStillClip(blank, n / fps, dst, true));
+    }
+    dst.clips.splice(before ? dst.clips.indexOf(before) : dst.clips.length, 0, ...g.clips);
+    for (const x of g.clips) { x.track = dst.id; updateClipGain(x); }
+    if (before) tail = null; // 後ろに、もとからあったクリップが続くので、選び直してもらう
+    setActiveTrack(dst.id, false);
+    applyOutputSize();
+    return true;
+  }
+  // 動かしている間の見た目（move）と、離したときの処理（end）。使い方は clipMover と同じ
+  function tailMover(x0) {
+    const t = tailInfo();
+    if (!t) return null;
+    const blocks = tailBlocks(t), room = tailRoom(t), fps = settings.fps, tl = progTl.getBoundingClientRect();
+    const pxF = tl.width / (tlDur() * fps), moving = new Set(blocks), g0 = t.groups[0];
+    if (!(pxF > 0)) return null;
+    const lanes = [...progTrack.querySelectorAll('.lane')].map((lane) => {
+      const r = lane.getBoundingClientRect(), tr = lane._track;
+      const others = [...lane.querySelectorAll('.pclip')].filter((b) => !moving.has(b)).map((b) => { const q = b.getBoundingClientRect(); return { clip: b._clip, left: q.left, right: q.right, mid: (q.left + q.right) / 2 }; });
+      return { lane, track: tr, top: r.top, bottom: r.bottom, others, endX: others.length ? Math.max(...others.map((o) => o.right)) : tl.left, endF: tr.clips.reduce((n, x) => n + clipOutFrames(x), 0) };
+    });
+    const homeTop = lanes.find((l) => l.track === t.home).top, count = [...t.clips].filter((x) => !x.gap).length;
+    const mark = el('div', { class: 'drop-mark' });
+    let started = false, target = null, last = null;
+    const sy0 = progScroll.scrollTop, scroller = laneAutoScroll(() => { if (last) move(last); });
+    const move = (ev) => {
+      last = ev;
+      if (!t.all) scroller.at(ev.clientY);
+      if (!started) { started = true; stop(); for (const b of blocks) b.classList.add('dragging'); document.body.classList.add('clip-moving'); }
+      const sy = progScroll.scrollTop - sy0, d0 = Math.round((ev.clientX - x0) / pxF);
+      const ln = t.all ? null : lanes.find((l) => ev.clientY < l.bottom + 2 - sy) || lanes[lanes.length - 1];
+      const away = !!ln && ln.track !== t.home;
+      for (const l of lanes) l.lane.classList.toggle('drop-lane', away && l === ln);
+      let d = Math.max(d0, room.min), dy = 0, text;
+      mark.remove();
+      if (!away) {
+        target = { slide: d };
+        text = d ? `${count} 本を、${d > 0 ? '右' : '左'}へ ${Math.abs(d)} フレーム（前の空白 ${g0.room + d} フレーム）`
+          : d0 < 0 ? `これより左へは、ずらせません${t.all && room.by !== t.home ? `（トラック ${room.by.id} の前に、空白がありません）` : ''}` : 'そのまま';
+        if (d && d > d0) text += '。これより左へは、ずらせません';
+      } else {
+        dy = ln.top - homeTop;
+        const at = Math.max(0, g0.start + d0);
+        if (at >= ln.endF) {
+          d = at - g0.start;
+          target = { dst: ln.track, at };
+          text = `トラック ${ln.track.id}：${at + 1} フレーム目から（${count} 本）`;
+        } else {
+          d = d0;
+          const before = ln.others.find((o) => ev.clientX < o.mid) || null;
+          target = { dst: ln.track, before: before ? before.clip : null };
+          ln.lane.append(mark);
+          mark.style.left = ((before ? before.left : ln.endX) - tl.left) + 'px';
+          text = `トラック ${ln.track.id}：${before ? `「${before.clip.name}」の前へ` : '最後へ'}（${count} 本）`;
+        }
+      }
+      for (const b of blocks) b.style.transform = `translate(${d * pxF}px, ${dy}px)`;
+      showTip(ev.clientX, tl.top, text);
+    };
+    const end = (cancel) => {
+      scroller.stop();
+      mark.remove();
+      for (const b of blocks) { b.classList.remove('dragging'); b.style.transform = ''; }
+      for (const l of lanes) l.lane.classList.remove('drop-lane');
+      document.body.classList.remove('clip-moving');
+      hideTip();
+      if (!started || !target || cancel) return;
+      if (target.slide === 0) { renderProgramTimeline(); return; }
+      (target.dst ? tailToTrack(target.dst, target) : slideTail(target.slide)).then((r) => {
+        if (!r) { renderProgramTimeline(); return; }
+        const home = trackOf(t.c);
+        if (home.id !== activeTid) setActiveTrack(home.id, false);
+        buildPieces();
+        state.selAudio = null; state.selectedId = t.c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+        const st = clipStartOut(t.c);
+        if (st != null) { if (state.mode !== 'program') setMode('program'); seekProgram(st); }
+        refreshAll();
+        toast(target.dst ? `${count} 本を、トラック ${home.id} の ${Math.round((st || 0) * fps) + 1} フレーム目からに移しました` : `${count} 本を、${r > 0 ? '右' : '左'}へ ${Math.abs(r)} フレームずらしました`, null, 3000);
+      });
+    };
+    return { move, end };
+  }
+  // タイムラインを押したとき（ほかの処理より先に受け取る）：選んでいるものの上なら、まとめて動かす。ほかの所なら、選ぶのをやめる
+  //   目盛りは、そのまま（白い線を動かして、行き先を見られるように）。動かさずに離したら、ふつうのクリックと同じ
+  progTl.addEventListener('pointerdown', (e) => {
+    if (!tail || e.button !== 0 || !e.target.closest || e.target.closest('#ruler')) return;
+    const block = e.target.closest('.tail');
+    if (!block) { clearTail(); return; }
+    if (e.pointerType !== 'mouse' || document.body.classList.contains('mobile')) return; // 指：長押ししてから動かす（clipMover）
+    if (e.target.closest('.grip, .tgrip, .pc-acts, .tfk, .opk, .avk')) return;
+    e.stopPropagation();
+    const x0 = e.clientX, y0 = e.clientY, tr = !!block._clip;
+    let mover = null, blocked = false;
+    drag(e, (ev) => {
+      if (blocked) return;
+      if (!mover) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+        if (blockedWhileRec() || !(mover = tailMover(x0))) { blocked = true; return; }
+      }
+      mover.move(ev);
+    }, (ev) => {
+      if (blocked) return;
+      if (mover) { mover.end(!!ev && ev.type === 'pointercancel'); return; }
+      clearTail();
+      stop();
+      if (state.mode !== 'program') setMode('program');
+      if (tr) { pickClip(block._clip); setTab('clip'); }
+    });
+  }, true);
+
+  // クリップ名の帯を左ドラッグ：クリップの順番・トラックを変える。動かさずに離すと、選ぶだけ
   function startClipReorder(e, c) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -8516,10 +8753,10 @@
     }, (ev) => {
       if (blocked) return;
       if (!mover) {
-        // クリックだけ：その位置へ移動（プロパティに、このクリップの情報を出す）
+        // クリックだけ：選ぶ（プロパティに、このクリップの情報を出す）。白い線は、動かさない
         stop();
         if (state.mode !== 'program') setMode('program');
-        progSeekAt(x0);
+        if (liveRec()) progSeekAt(x0); else pickClip(c);
         setTab('clip');
         return;
       }
@@ -8668,7 +8905,7 @@
   // ====================================================================
   function cmdSetIn() {
     const pos = currentSourcePos();
-    if (!pos) return;
+    if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
     commitLen(c, inSide(c));
     setIn(c, srcBounds(c)[j]); // いま映っているフレームから
@@ -8679,7 +8916,7 @@
   }
   function cmdSetOut() {
     const pos = currentSourcePos();
-    if (!pos) return;
+    if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
     commitLen(c, outSide(c));
     setOut(c, srcBounds(c)[j + 1]); // いま映っているフレームまで（そのフレームを含む）
@@ -8692,6 +8929,7 @@
   function cmdKey() { if (selAclip() && state.mode === 'program') { addVolKey(selAclip()); return; } if (SPEED_KEYS) cmdAddKey(); else cmdAddTfKey(); }
   function cmdAddTfKey() {
     const pos = currentSourcePos();
+    if (pickedElsewhere(pos)) return;
     if (!pos || pos.clip.gap || isBin(pos.clip)) { toast(pos && isBin(pos.clip) ? 'スライドのキーは、タイムラインに置いたクリップに打ってください' : 'スライドのキーは、クリップの上で打ってください'); return; }
     if (pos.clip.id !== state.selectedId) selectClip(pos.clip.id, { keepTime: true });
     addTfKey(pos.clip);
@@ -12825,6 +13063,7 @@
   onTap($('#addKeyBtn'), cmdKey);
   onTap($('#splitBtn'), () => cmdCut());
   onTap($('#gapBtn'), () => cmdAddGap());
+  $('#tailBtn').addEventListener('click', (e) => { e.currentTarget.blur(); selectTail(null, e.shiftKey); });
   onTap($('#otioBtn'), () => openOtioDialog($('#otioBtn')));
   $('#otioSave').addEventListener('click', () => { saveOtio(); });
   $('#otioCancel').addEventListener('click', () => $('#otioDialog').close());
@@ -13608,7 +13847,7 @@
   }
 
   // キーボード
-  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', KeyL: 'l', KeyR: 'r', KeyW: 'w', Space: ' ' };
+  const CODE_KEYS = { KeyI: 'i', KeyO: 'o', KeyK: 'k', KeyM: 'm', KeyG: 'g', KeyP: 'p', KeyC: 'c', KeyE: 'e', KeyT: 't', KeyF: 'f', KeyZ: 'z', KeyY: 'y', KeyS: 's', KeyD: 'd', KeyB: 'b', KeyX: 'x', KeyL: 'l', KeyR: 'r', KeyW: 'w', KeyA: 'a', Space: ' ' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
@@ -13669,6 +13908,7 @@
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdKey(); break;
       case 'b': e.preventDefault(); if (!e.repeat) cmdCut(); break;
+      case 'a': e.preventDefault(); if (!e.repeat) selectTail(null, e.shiftKey); break;
       // タイムラインの拡大・縮小（コンポジション表示のとき）。+ は、日本語キーボードの ; のキー、英語キーボードの = のキーでも
       case '-': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(1 / TL_ZOOM_STEP); } break;
       case '+': case ';': if (state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(TL_ZOOM_STEP); } break;
@@ -13686,7 +13926,7 @@
       case 'w': e.preventDefault(); if (!e.repeat) setSrcWide(!srcWideOn()); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
-      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (tail) { e.preventDefault(); clearTail(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
       case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -13733,7 +13973,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

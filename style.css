@@ -675,6 +675,12 @@ body.mobile .aclip .avk { pointer-events: none; }
 .pclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; border: 1px solid #000; background: #0d0f13; }
 .pclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; }
 .pclip:hover { z-index: 4; }
+/* まとめて選んでいるクリップ・音・テキスト（1211h から） */
+@media (max-width: 1365px) { #tailBtn .tl-split-lbl { display: none; } } /* 狭いときは記号だけ（見出しの段が増えないように） */
+.pclip.tail, .aclip.tail, .tclip.tail { outline: 2px solid var(--lit-y-edge); outline-offset: -2px; cursor: grab; }
+.pclip.tail .pc-body, .pclip.tail .pc-head { cursor: grab; }
+.pclip.tail::after { content: ''; position: absolute; inset: 0; border-radius: 4px; background: #ffd23f1f; pointer-events: none; }
+.aclip.dragging, .tclip.dragging { opacity: .85; z-index: 7; cursor: grabbing; }
 .pclip.dragging { opacity: .85; z-index: 7; box-shadow: 0 4px 14px #000a; outline: 2px solid var(--lit-y-edge); outline-offset: -1px; pointer-events: none; }
 /* クリップを動かしている間：移す先の段（ほかのトラック）に、黄色の枠 */
 .timelines .lane.drop-lane, body:not(.mobile) .timelines .lane.drop-lane { box-shadow: inset 0 0 0 2px var(--lit-y-edge); background: #1b1a12; }
@@ -799,7 +805,7 @@ input.path { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 /* 実時間で録画中：再生・スクラブ以外の編集操作を止める */
 .live-recording .lane-heads, .live-recording #maskToolBtn, .live-recording #textToolBtn, .live-recording #propText, .live-recording .tclip, .live-recording .aclip, .live-recording #srcTl, .live-recording .piece .grip, .live-recording .clips-panel .acts, .live-recording .pc-acts, .live-recording .tfk, .live-recording #tfToolBtn,
 .live-recording .clips-panel .panel-title label, .live-recording #clipInspector, .live-recording #propMask, .live-recording #propTf,
-.live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn, .live-recording #gapBtn, .live-recording #otioBtn,
+.live-recording #modeSource, .live-recording .tp-right, .live-recording #splitBtn, .live-recording #gapBtn, .live-recording #tailBtn, .live-recording #otioBtn,
 .live-recording .pen-place, .live-recording .project-actions, .live-recording #helpBtn { pointer-events: none; opacity: .45; }
 body.mobile #mc3dBtn, body.mobile #mc3dLinkRow { display: none; } /* スマホ用の画面では出さない（FBX を置くフォルダを選べないため） */
 body.mobile .tl-zoom { display: none; } /* スマホ用の画面では、タイムラインの拡大は出さない（指で横にスクロールできないため） */
