@@ -1315,6 +1315,6 @@ body.mobile :is(.clip-menu, .save-menu) button { padding: 12px 12px; font-size: 
 
 /* タイムラインをドラッグして、囲んで選ぶ枠（1211j から） */
 .sel-box { position: absolute; z-index: 9; box-sizing: border-box; border: 1px solid var(--lit-y-edge); background: #ffd23f26; border-radius: 2px; pointer-events: none; }
-#unusedBtn { flex: none; }
+#unusedBtn { flex: none; margin-block: -4px; } /* 出たり消えたりしても、見出しの行の高さが変わらないように */
 #unusedBtn[hidden] { display: none; }
 .live-recording #unusedBtn { pointer-events: none; opacity: .4; }
