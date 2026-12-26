@@ -78,6 +78,8 @@
     <div class="src-head">
     <div class="panel-title">
       <span title="読み込んだ素材の一覧です。コンポジションのタイムラインへドラッグして並べます">ソース <span id="srcCount" class="muted"></span></span>
+      <!-- 使っていない素材を、まとめて外す（1211j から） -->
+      <button class="btn small" id="unusedBtn" type="button" hidden title="タイムラインに使っていない素材を、一覧からまとめて削除します。&#10;元のファイルは、消えません（Ctrl+Z で戻せます）。検索・タグで絞り込んでいるときは、見えているものだけです">未使用を削除</button>
       <!-- 1210zs：ボタンの名前を短くして、3 つを 1 行に並べる（＋ 動画・＋ 連番・＋ 貼り付け） -->
       <span class="add-btns">
         <label class="btn small add" title="動画ファイル、PNG 連番（複数選択）、静止画（PNG・JPEG・WebP）、音声（mp3・wav）、プロジェクト（.mcvproj。1 本の素材になります）を追加。ドラッグ＆ドロップも可（フォルダごとでも可）">
@@ -514,8 +516,8 @@
       <button class="btn small tl-split" id="otioBtn" aria-label="OTIO 書き出し" title="いまの編集結果（コンポジションタイムラインの並び・時間・速さ）を、OpenTimelineIO（.otio）のファイルに書き出します。&#10;DaVinci Resolve など、OTIO を読めるツールで、同じ並びを開けます。動画そのものは入りません（素材の名前・場所だけ）。">OTIO</button>
       <span class="muted tl-info" id="progTlInfo"></span>
       <span class="tl-legend">
-          <span class="sk-on">クリップを上下にドラッグ（またはクリップ名の帯をドラッグ）で移動（順番・トラック） ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
-          <span class="sk-off">クリップを上下にドラッグ（またはクリップ名の帯をドラッグ）で移動（順番・トラック） ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
+          <span class="sk-on">クリップ名の帯をドラッグで移動 ／ 帯のほかをドラッグで、囲んで選択 ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
+          <span class="sk-off">クリップ名の帯をドラッグで移動 ／ 帯のほかをドラッグで、囲んで選択 ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
           <span class="lg slow"></span>引き伸ばし（スロー） <span class="lg fast"></span>縮め（早送り） <span class="lg hold"></span>静止 <span class="lg tfk"></span>スライドのキー <span class="lg opk"></span>不透明度
       </span>
       </div>
