@@ -4623,8 +4623,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211j'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-26 13:00:10'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-27 11:05:38'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7822,7 +7822,7 @@
       const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、選ぶだけ）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
-      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックで選択）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
+      const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックで選択、Shift+クリックで、足して選択）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`),
         // 音声が on のクリップの印（左の一覧が素材だけになったので、クリップごとの音声の状態は、ここに出す。off・音声なしは、何も出さない）
         c.sep ? el('span', { class: 'pc-audio pc-sep', title: '音を分離しています（音は、いちばん下の ♪ の段。右クリックで出る「戻」で、元に戻せます）' }, '♪↓')
@@ -8760,7 +8760,8 @@
    *   枠に少しでもかかったクリップ・音のブロック・テキストが入る（空白は入らない）
    *   拡大しているとき・段が多いとき：端まで持っていくと、その向きに送られる（枠の始まりは、タイムラインの上の位置で覚えておく）
    */
-  function boxSelect(x0, y0) {
+  //   base：これまでに選んでいるもの（id の集まり）。Shift を押しながら囲んだとき、それに足す（1211k から）
+  function boxSelect(x0, y0, base = null) {
     const r0 = progTl.getBoundingClientRect(), ax = x0 - r0.left, ay = y0 - r0.top;
     const box = el('div', { class: 'sel-box' });
     progTl.append(box);
@@ -8771,7 +8772,7 @@
       const L = Math.min(ax, bx), T = Math.min(ay, by), W = Math.abs(bx - ax), H = Math.abs(by - ay);
       Object.assign(box.style, { left: L + 'px', top: T + 'px', width: W + 'px', height: H + 'px' });
       const hit = (b) => { const q = b.getBoundingClientRect(); return q.right - r.left > L + 1 && q.left - r.left < L + W - 1 && q.bottom - r.top > T && q.top - r.top < T + H; };
-      const pick = new Set();
+      const pick = new Set(base || []);
       for (const b of progTrack.querySelectorAll('.pclip')) if (!b._clip.gap && hit(b)) pick.add(b._clip.id);
       for (const a of aclips) { const b = progTrack.querySelector(`.aclip[data-id="${a.id}"]`); if (b && hit(b)) pick.add(a.id); }
       for (const x of texts) { const b = progTrack.querySelector(`.tclip[data-id="${x.id}"]`); if (b && hit(b)) pick.add(x.id); }
@@ -8800,15 +8801,37 @@
         if (raf) cancelAnimationFrame(raf);
         box.remove();
         hideTip();
-        if (cancel) tail = null;
-        const t = tailInfo();
-        if (!t) { clearTail(); markTail(); return; }
-        state.selAudio = null; state.selVkey = null; state.selOkey = null; state.selectedKeyId = null;
-        if (t.c) pickClip(t.c); else refreshAll(); // プロパティには、いちばん前のクリップを出す（白い線は、動かさない）
-        if (t.c) setTab('clip');
-        toast(`${tailCount(t)}を選びました\nどれかをドラッグすると、まとめて動きます。Delete で削除（Esc で解除）`, null, 3600);
+        if (cancel) tail = base && base.size ? { pick: new Set(base) } : null;
+        showPicked();
       },
     };
+  }
+  // 選び終えたとき：プロパティには、いちばん前のクリップを出す（白い線は、動かさない）
+  function showPicked() {
+    const t = tailInfo();
+    if (!t) { clearTail(); markTail(); return; }
+    state.selAudio = null; state.selVkey = null; state.selOkey = null; state.selectedKeyId = null;
+    if (t.c) { pickClip(t.c); setTab('clip'); } else refreshAll();
+    toast(`${tailCount(t)}を選びました\nどれかをドラッグすると、まとめて動きます。Delete で削除（Esc で解除）`, null, 3600);
+  }
+  // いま選んでいるものの id：まとめて選んでいるもの。なければ、選んでいる 1 つ（クリップ・音・テキスト）
+  function pickedIds() {
+    const t = tailInfo();
+    if (t) return new Set([...[...t.clips].filter((c) => !c.gap), ...t.sounds, ...t.texts].map((x) => x.id));
+    const a = selAclip(), x = textTool.on ? selectedText() : null, c = selectedClip();
+    if (a) return new Set([a.id]);
+    if (x) return new Set([x.id]);
+    return new Set(state.mode === 'program' && c && !c.gap && !isBin(c) ? [c.id] : []);
+  }
+  // Shift を押しながら押したとき：選んでいるものに足す。もう選んでいるものなら、外す
+  function togglePick(id) {
+    const had = !!tailInfo(), pick = pickedIds();
+    if (had && pick.has(id)) pick.delete(id); else pick.add(id);
+    stop();
+    if (state.mode !== 'program') setMode('program');
+    if (!pick.size) { clearTail(); toast('まとめて選ぶのを、やめました'); return; }
+    tail = { pick };
+    showPicked();
   }
   // 動かしている間の見た目（move）と、離したときの処理（end）。使い方は clipMover と同じ
   function tailMover(x0) {
@@ -8895,8 +8918,25 @@
   }
   // タイムラインを押したとき（ほかの処理より先に受け取る）：選んでいるものの上なら、まとめて動かす。ほかの所なら、選ぶのをやめる
   //   目盛りは、そのまま（白い線を動かして、行き先を見られるように）。動かさずに離したら、ふつうのクリックと同じ
+  //   Shift を押しながら（1211k から。マウス）：押すと、1 つずつ足す・外す。ドラッグすると、囲んだものを足す
   progTl.addEventListener('pointerdown', (e) => {
-    if (!tail || e.button !== 0 || !e.target.closest || e.target.closest('#ruler')) return;
+    if (e.button !== 0 || !e.target.closest || e.target.closest('#ruler')) return;
+    if (e.shiftKey && e.pointerType === 'mouse' && !document.body.classList.contains('mobile') && !liveRec() && !e.target.closest('.grip, .tgrip, .pc-acts, .tfk, .opk, .avk')) {
+      e.stopPropagation();
+      if (blockedWhileRec()) return;
+      const b = e.target.closest('.pclip, .aclip, .tclip'), x = !b ? null : b._clip ? (b._clip.gap ? null : b._clip) : [...aclips, ...texts].find((q) => String(q.id) === b.dataset.id);
+      const x0 = e.clientX, y0 = e.clientY, base = pickedIds();
+      let boxing = null;
+      drag(e, (ev) => {
+        if (!boxing) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; boxing = boxSelect(x0, y0, base); }
+        boxing.move(ev);
+      }, (ev) => {
+        if (boxing) boxing.end(!!ev && ev.type === 'pointercancel');
+        else if (x && !(ev && ev.type === 'pointercancel')) togglePick(x.id);
+      });
+      return;
+    }
+    if (!tail) return;
     const block = e.target.closest('.tail');
     if (!block) { clearTail(); return; }
     if (e.pointerType !== 'mouse' || document.body.classList.contains('mobile')) return; // 指：長押ししてから動かす（clipMover）
