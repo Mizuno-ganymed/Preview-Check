@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211k の画面で説明しています</span>
+    <span class="ver">版 1211l の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -1169,6 +1169,25 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>ファイル名は、<code>joined_日時.mp4</code> のように自動で付きます（保存先を聞かれたときは、その場で変えられます）。</p>
 
+  <h3 id="board">カットの頭の絵を、画像で書き出す（AI に渡す絵コンテ）</h3>
+  <p>タイムラインに並んだ<b>カットの頭</b>の絵を、順番に 1 枚ずつ、画像で保存できます（1211l から）。トラックを重ねた完成の絵に、テキストツールで書いた文字も入ります。</p>
+  <figure>
+    <img src="manual-img/board.webp" width="1440" height="900" alt="絵コンテ出力の画面。枚数と大きさ、クリップの始まりの数、ファイル名を書く欄、できる名前の見本、出力する・やめるのボタンがある">
+    <figcaption>コンポジションタイムラインの見出しの「絵コンテ」を押すと出る画面</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>コンポジション表示にして、コンポジションタイムラインの見出しの <span class="ui">▦ 絵コンテ</span>（<span class="ui">OTIO</span> の隣。幅が狭いときは <span class="ui">▦</span> だけ）を押します。</p></li>
+    <li><p><b>ファイル名</b>を確かめます。はじめは「プロジェクト名 + <code>cut***</code>」で、<code>***</code> の所が、カットの番号（<code>001</code> から）になります。自由に書き替えられます（例：<code>ep01_***_board</code> → <code>ep01_001_board.png</code>）。<code>***</code> を消したときは、うしろに番号が付きます。</p></li>
+    <li><p><span class="ui">出力する</span> を押して、保存するフォルダを選びます。同じ名前のファイルがあるときは、上書きするかどうかを聞きます。</p></li>
+  </ol>
+  <ul>
+    <li><b>どのフレームが出るか</b>：表示しているトラック（A・B・C と、追加したトラック）の、クリップが始まるフレーム全部です。クリップを切った所も入ります。いくつかのトラックが同じフレームで切り替わるときは、1 枚にまとめます。空白の始まりは、数えません。</li>
+    <li><b>テキスト</b>：カットの頭のフレームに出ている文字だけが入ります。途中から出る文字があるときは、この画面で知らせるので、文字の始まりを、カットの頭にそろえてください。</li>
+    <li><b>入らないもの</b>：非表示のトラック、倍率・フレーム番号・サムネイル表示、構図ガイド、鉛筆の書き込み（静止画としてトラックに置いたものは、入ります）。</li>
+    <li>大きさは、出力サイズと同じです。形式（PNG / JPG）は、<span class="ui">⚙ 環境設定</span> の <b>画像保存</b> の形式を使います。</li>
+    <li>フォルダを選べない環境（Safari・Firefox など）では、1 つの ZIP ファイルにまとめて保存します。録画中は、押せません。スマホ用の画面には、このボタンはありません。</li>
+  </ul>
+
   <h3 id="otio">編集結果を、OTIO のファイルで書き出す（ほかの編集ソフトへ渡す）</h3>
   <p>タイムラインの<b>並び・時間・速さ</b>を、OTIO（OpenTimelineIO。拡張子 <code>.otio</code>）のファイルに書き出せます（1210zo から）。OTIO は、編集ソフトの間で、タイムラインを受け渡すための形式です。DaVinci Resolve など、OTIO を読める編集ソフトで開くと、同じ並びのタイムラインができます（読み込みは、<a href="#otioin">この下</a>）。<b>動画そのものは入りません</b>（「どの素材の、どこからどこまでを、どの順に」だけを書いた、小さなファイルです）。</p>
   <figure>
@@ -1519,7 +1538,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211k）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211l）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

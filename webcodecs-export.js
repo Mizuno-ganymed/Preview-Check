@@ -11,7 +11,7 @@
  *        AudioEncoder（AAC 優先、なければ Opus）でエンコード。
  *  格納: mp4-muxer で MP4 にまとめる。
  *
- * window.ClipJoinerOffline = { supported(), render(job, onProgress, signal), frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features }
+ * window.ClipJoinerOffline = { supported(), render(job, onProgress, signal), stills(job, frames, onStill, signal), frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features }
  *
  * ■ 字幕エディタ（subtitle.html）が使っている入口（名前・引数・戻り値を変えると、字幕エディタが壊れる。変えるときは両方を直す）
  *   - ClipJoinerOffline.supported()
@@ -885,6 +885,56 @@
    *     withAudio が false のとき、音声をエンコードできないブラウザ（音声なしで書き出すとき）は呼ばない
    * onProgress({ phase, ratio, text })
    */
+  /*
+   * 指定したフレームだけを、書き出しと同じ描き方で、1 枚ずつの絵にする（絵コンテの出力。1211l から）
+   *   job    : render と同じもの（使うのは tracks・width・height・fps・fit・tfAt・opAt・drawOver）。重ねて表示（倍率・フレーム番号・小窓）は入れない
+   *   frames : 完成動画のフレーム番号（0 から。小さい順）
+   *   onStill(canvas, i)：i 枚目が描けたとき（終わるまで待つ。canvas は使い回すので、その間に保存する）
+   * 動画のエンコードはしないので、VideoEncoder のないブラウザでも使える（デコードできない動画は、シークして取り込む）。返り値は、お知らせの文
+   */
+  async function stills(job, frames, onStill, signal) {
+    const W = job.width, H = job.height, fps = job.fps, notes = [];
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const g = canvas.getContext('2d'), layer = document.createElement('canvas');
+    g.imageSmoothingQuality = 'high';
+    const trs = job.tracks.map((tr) => {
+      const firstOut = new Map();
+      for (const p of tr.pieces) if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart);
+      return { ...tr, firstOut, source: null, clip: null, at: 0 };
+    });
+    const drop = (tr) => { if (tr.source) tr.source.close(); tr.source = null; tr.clip = null; };
+    try {
+      for (let i = 0; i < frames.length; i++) {
+        const t = frames[i] / fps + 1e-7;
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, W, H);
+        for (const tr of trs) {
+          if (signal.aborted) throw abortError();
+          const p = tr.pieces.find((q) => t >= q.outStart && t < q.outStart + q.outDur);
+          if (!p) { drop(tr); continue; }
+          const clip = p.clip, src = pieceSrc(p, t, fps);
+          // 前から順にデコードする動画は、離れた所へ進むなら、開き直す（間のフレームを全部デコードしないように）
+          if (tr.clip !== clip || (tr.source instanceof DecodedSource && (src < tr.at || src - tr.at > 2))) {
+            drop(tr);
+            tr.source = await openSource(clip, src, notes);
+            tr.clip = clip;
+          }
+          tr.at = src;
+          const s = tr.source, img = await s.frameAt(src);
+          if (!img) continue;
+          const [iw, ih] = s.size(img), ct = t - tr.firstOut.get(clip);
+          const tf = job.tfAt ? job.tfAt(clip, ct) : null;
+          const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, s.rotation);
+          compositeLayer(g, layer, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, s.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, ct) : 1), tr.mask);
+        }
+        if (job.drawOver) job.drawOver(g, t, W, H);
+        if (signal.aborted) throw abortError();
+        await onStill(canvas, i);
+      }
+    } finally { trs.forEach(drop); }
+    return notes;
+  }
   // 区間 p の、時刻 t に映す、元の動画の時刻（app.js の srcTimeInPiece と同じ）
   //   逆再生の区間（p.rev）：n フレーム目は、ふつうに再生したときの、後ろから n フレーム目と同じ絵
   function pieceSrc(p, t, fps) {
@@ -1522,5 +1572,5 @@
     return ts;
   }
   // features：外から使う入口があるかの目印（古い版には、この表がない。使う側は X.features && X.features.mixAudio のように確かめる）
-  window.ClipJoinerOffline = { supported, render, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
+  window.ClipJoinerOffline = { supported, render, stills, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
 })();

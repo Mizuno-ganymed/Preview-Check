@@ -4623,8 +4623,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-27 11:05:38'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211l'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 06:02:06'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -9426,6 +9426,7 @@
     webm: { description: 'WebM 動画', mime: 'video/webm', startIn: 'videos' },
     png: { description: 'PNG 画像', mime: 'image/png', startIn: 'pictures' },
     jpg: { description: 'JPEG 画像', mime: 'image/jpeg', startIn: 'pictures' },
+    zip: { description: 'ZIP ファイル', mime: 'application/zip', startIn: 'pictures' }, // 絵コンテの出力（1211l から）
     otio: { description: 'OpenTimelineIO', mime: 'application/json', startIn: 'documents' }, // 編集結果の書き出し（1210zo から）
   };
   const isImageExt = (ext) => ext === 'png' || ext === 'jpg';
@@ -9436,7 +9437,7 @@
     if (window.showSaveFilePicker && !(desktop && desktop.fs)) {
       try {
         const handle = await window.showSaveFilePicker({
-          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : ext === 'otio' ? 'motioncheck-otio' : 'clipjoiner-export', startIn: ty.startIn,
+          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : ext === 'otio' ? 'motioncheck-otio' : ext === 'zip' ? 'motioncheck-board' : 'clipjoiner-export', startIn: ty.startIn,
           types: [{ description: ty.description, accept: { [ty.mime]: ext === 'jpg' ? ['.jpg', '.jpeg'] : ['.' + ext] } }],
         });
         return { kind: 'handle', handle, name: handle.name, label: handle.name };
@@ -9445,7 +9446,7 @@
         // 別のサイトの枠の中（公開ページ）などでは使えない：次の方法へ
       }
     }
-    if (desktop && desktop.fs) return chooseDesktopPath(name, ext === 'otio' ? 'otio' : isImageExt(ext));
+    if (desktop && desktop.fs) return chooseDesktopPath(name, ext === 'otio' || ext === 'zip' ? ext : isImageExt(ext));
     return { kind: 'download', name, label: name };
   }
   // デスクトップアプリ：保存先のパスを入れてもらう（前回のフォルダを覚えておく）
@@ -9458,7 +9459,7 @@
     msg.textContent = '';
     msg.classList.remove('ng');
     const okLabel = image ? 'ここに保存' : 'ここに保存して書き出す';
-    const what = image === 'project' ? 'プロジェクト' : image === 'otio' ? 'OTIO のファイル' : '画像';
+    const what = image === 'project' ? 'プロジェクト' : image === 'otio' ? 'OTIO のファイル' : image === 'zip' ? '絵コンテ（ZIP）' : '画像';
     ok.textContent = okLabel;
     $('#saveDialogText').textContent = image ? `${what}を保存する場所とファイル名です。` : '書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。';
     d.showModal();
@@ -10210,7 +10211,7 @@
     $('#renderVeil').classList.toggle('on', !!on);
     if (!on) return;
     $('#renderVeilTitle').textContent = title;
-    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : title === NEST_TITLE ? 'プロジェクトの読み込みをやめます' : 'キャッシュの作成をやめます';
+    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : title === BOARD_TITLE ? '絵コンテの出力をやめます' : title === NEST_TITLE ? 'プロジェクトの読み込みをやめます' : 'キャッシュの作成をやめます';
     const r = clamp(ratio, 0, 1);
     $('#renderVeilBar').style.width = (r * 100).toFixed(1) + '%';
     $('#renderVeilPct').textContent = Math.floor(r * 100) + '%';
@@ -11904,6 +11905,162 @@
   }
 
   // ====================================================================
+  // 絵コンテの出力（1211l から）：カットの頭の絵を、順番に画像で保存する
+  // ====================================================================
+  /*
+   * 表示しているトラック（A・B・C …）のどれかで、クリップが始まるフレームを「カットの頭」として、その時の完成した絵（重ね合わせ＋テキスト）を 1 枚ずつ保存する。
+   *   ・同じフレームで、いくつかのトラックが切り替わるときは、1 枚にまとめる。空白の始まりは、カットに数えない
+   *   ・倍率・フレーム番号・サムネイル表示・鉛筆の書き込み（その場限りのもの）は入らない（AI に渡す絵なので）
+   *   ・保存：フォルダを選べるブラウザは、選んだフォルダへ 1 枚ずつ。選べないとき（スマホ・別のサイトの枠の中・デスクトップアプリなど）は、1 つの ZIP
+   */
+  const BOARD_TITLE = '絵コンテを出力中';
+  function boardCuts() {
+    buildPieces();
+    const vis = tracks.filter((tr) => tr.visible && tr.pieces.length), at = new Set(), by = [];
+    for (const tr of vis) {
+      const own = new Set();
+      let last = null;
+      for (const p of tr.pieces) { if (p.clip !== last && !p.clip.gap) own.add(p.f0); last = p.clip; }
+      own.forEach((f) => at.add(f));
+      by.push({ id: tr.id, n: own.size });
+    }
+    return { frames: [...at].sort((a, b) => a - b), by };
+  }
+  const boardDefaultName = () => `${(project.name || '').replace(/[*＊]/g, '_')}cut***`;
+  // 名前の「***」を、番号にする（なければ、うしろに 3 けた）。使えない文字は _ に
+  function boardFileName(pattern, i, n) {
+    const ext = settings.imgFormat === 'jpg' ? 'jpg' : 'png';
+    let s = String(pattern || '').trim().replace(/\.(png|jpe?g)$/i, '') || 'cut***';
+    if (!/[*＊]/.test(s)) s += '***';
+    const num = String(i + 1).padStart(Math.max(s.match(/[*＊]+/)[0].length, String(n).length), '0');
+    return s.replace(/[*＊]+/, '\u0000').replace(/[\\/:*＊?"<>|\u0001-\u001f]/g, '_').replace('\u0000', num) + '.' + ext;
+  }
+  function boardSummary() {
+    const { frames, by } = boardCuts(), n = frames.length, [W, H] = outputSize(), pat = $('#boardName').value, fps = settings.fps;
+    const list = $('#boardSummary'), li = (t) => el('li', {}, t);
+    list.innerHTML = '';
+    list.append(li(`${n} 枚（${W} × ${H}・${imgFormatLabel()}）`), li(`クリップの始まり：${by.map((b) => `${b.id} ${b.n}`).join('・')}${by.reduce((s, b) => s + b.n, 0) > n ? '（同じフレームの切れ目は、1 枚にまとめます）' : ''}`));
+    $('#boardPreview').textContent = n ? boardFileName(pat, 0, n) + (n > 1 ? ` 〜 ${boardFileName(pat, n - 1, n)}` : '') : '';
+    const ng = [], shown = texts.filter((x) => x.text);
+    if (shown.length && !textTool.visible) ng.push('テキストは、いま非表示なので、絵に入りません（入れるときは、テキストの目のボタンで表示してください）');
+    else {
+      const miss = shown.filter((x) => !frames.some((f) => textShownAt(x, f / fps)));
+      if (miss.length) ng.push(`カットの頭に出ていないテキストが ${miss.length} つあり、絵に入りません：${miss.slice(0, 3).map((x) => `「${x.text.replace(/\s+/g, ' ').slice(0, 12)}」`).join('')}${miss.length > 3 ? ' ほか' : ''}。入れるときは、テキストの始まりを、カットの頭にそろえてください`);
+    }
+    const hid = tracks.filter((tr) => !tr.visible && tr.clips.some((c) => !c.gap)).map((tr) => tr.id);
+    if (hid.length) ng.push(`非表示のトラック（${hid.join('・')}）は、入りません`);
+    const wait = tracks.filter((tr) => tr.visible).flatMap((tr) => tr.clips).filter((c) => !c.ready).length;
+    if (wait) ng.push(`読み込みが終わっていないクリップ ${wait} 本は、入りません`);
+    $('#boardNote').hidden = !ng.length;
+    $('#boardNote').textContent = ng.join('\n');
+    $('#boardSave').disabled = !n;
+    return n;
+  }
+  function openBoardDialog() {
+    if (blockedWhileRec() || state.exporting) return;
+    stop();
+    applyOutputSize();
+    if (!boardCuts().frames.length) { toast('絵コンテにするものがありません（先に、タイムラインにクリップを置いてください）', $('#boardBtn'), 3000); return; }
+    const inp = $('#boardName');
+    inp.value = boardDefaultName();
+    boardSummary();
+    $('#boardHow').textContent = canPickBoardDir() ? '「出力する」を押すと、保存するフォルダを選ぶ画面が出ます。' : 'この環境では、フォルダへまとめて保存できないので、1 つの ZIP ファイルにして保存します。';
+    $('#boardDialog').showModal();
+    inp.focus();
+    inp.setSelectionRange(0, inp.value.length - 3); // 「***」の前までを選んでおく
+  }
+  const canPickBoardDir = () => canPickDir();
+  // 1 枚の絵を、選んである形式のファイルにする
+  async function boardBlob(cv) {
+    const jpg = settings.imgFormat === 'jpg';
+    const b = await new Promise((res) => (jpg ? cv.toBlob(res, 'image/jpeg', IMG_JPG_QUALITY) : cv.toBlob(res, 'image/png')));
+    if (!b) throw new Error('絵を作れませんでした（絵が大きすぎる可能性があります）');
+    return b;
+  }
+  // 圧縮なしの ZIP（絵は、もう圧縮されているため）。名前は UTF-8
+  async function zipStore(files) {
+    const table = new Uint32Array(256).map((_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+    const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const out = [], dir = [];
+    let pos = 0;
+    for (const f of files) {
+      const u8 = new Uint8Array(await f.blob.arrayBuffer()), name = new TextEncoder().encode(f.name);
+      let crc = -1;
+      for (let i = 0; i < u8.length; i++) crc = table[(crc ^ u8[i]) & 255] ^ (crc >>> 8);
+      const head = (central) => {
+        const v = new DataView(new ArrayBuffer(central ? 46 : 30));
+        let o = 0;
+        const w2 = (n) => { v.setUint16(o, n, true); o += 2; }, w4 = (n) => { v.setUint32(o, n >>> 0, true); o += 4; };
+        w4(central ? 0x02014b50 : 0x04034b50);
+        if (central) w2(20);
+        w2(20); w2(0x0800); w2(0); w2(time); w2(date); w4(crc ^ -1); w4(u8.length); w4(u8.length); w2(name.length); w2(0);
+        if (central) { w2(0); w2(0); w2(0); w4(0); w4(pos); }
+        return v.buffer;
+      };
+      dir.push(head(true), name);
+      out.push(head(false), name, f.blob);
+      pos += 30 + name.length + u8.length;
+    }
+    const size = dir.reduce((n, x) => n + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, pos, true);
+    return new Blob([...out, ...dir, e.buffer], { type: 'application/zip' });
+  }
+  async function saveBoard() {
+    if (state.exporting || blockedWhileRec()) return false;
+    const { frames } = boardCuts(), n = frames.length;
+    if (!n) return false;
+    const pat = $('#boardName').value, names = frames.map((_, i) => boardFileName(pat, i, n));
+    // ※ フォルダを選ぶ画面は、押した直後にしか出せない。この前に await を入れないこと
+    let dir = null, target = null;
+    if (canPickBoardDir()) {
+      try { dir = await window.showDirectoryPicker({ id: 'motioncheck-board', mode: 'readwrite', startIn: 'pictures' }); }
+      catch (e) {
+        if (e && e.name === 'AbortError') return false; // やめた（画面は出したまま）
+        dir = null; // 使えない環境：ZIP へ
+      }
+    }
+    if (dir) {
+      let same = 0;
+      for (const f of names) { try { await dir.getFileHandle(f); same++; } catch { /* まだない */ } }
+      if (same && !(await askDialog(`「${dir.name}」に、同じ名前のファイルが ${same} 個あります。\n上書きしますか？`, '上書きする'))) return false;
+    } else {
+      target = await chooseSaveTarget('zip', boardFileName(pat, 0, n).replace(/\d+(?=\D*$)/, '').replace(/\.\w+$/, '') + '.zip');
+      if (!target) return false;
+    }
+    if (state.exporting) return false;
+    $('#boardDialog').close();
+    stop();
+    applyOutputSize();
+    const [W, H] = outputSize(), controller = new AbortController(), zip = [];
+    let done = 0;
+    setSrcWide(false);
+    state.exporting = { offline: true, controller, running: false };
+    setExportBusy(true);
+    const show = () => renderVeil(true, done / n, `${done} / ${n} 枚`, BOARD_TITLE);
+    show();
+    try {
+      await window.ClipJoinerOffline.stills(programJob(W, H), frames, async (cv, i) => {
+        const blob = await boardBlob(cv);
+        if (dir) await saveToTarget({ kind: 'dir', dir, name: names[i] }, blob); else zip.push({ name: names[i], blob });
+        done++;
+        show();
+      }, controller.signal);
+      if (!dir && (await saveToTarget(target, await zipStore(zip))) === false) return false;
+      toast(`絵コンテを ${n} 枚保存しました\n${dir ? `${dir.name} / ${names[0]}${n > 1 ? ` 〜 ${names[n - 1]}` : ''}` : target.label || target.name}`, null, 4500);
+      return true;
+    } catch (e) {
+      const part = dir && done ? `（${done} 枚は、もう保存してあります）` : '';
+      if (e && e.name === 'AbortError') toast(`絵コンテの出力を中止しました${part}`, null, 3000);
+      else { console.error(e); if (target && target.kind === 'path') showPermissionHelp(e); showMessage(`絵コンテを出力できませんでした${part}: ` + (target && target.kind === 'path' ? explainDesktopError(e) : (e && e.message) || e)); }
+      return false;
+    } finally {
+      state.exporting = null;
+      setExportBusy(false);
+      renderVeil(false);
+    }
+  }
+
+  // ====================================================================
   // OTIO（OpenTimelineIO）の読み込み（1210zp から）
   // ====================================================================
   /*
@@ -13293,6 +13450,11 @@
   $('#unusedBtn').addEventListener('click', (e) => { e.currentTarget.blur(); removeUnusedSources(e.currentTarget); });
   $('#tailBtn').addEventListener('click', (e) => { e.currentTarget.blur(); selectTail(null, e.shiftKey); });
   onTap($('#otioBtn'), () => openOtioDialog($('#otioBtn')));
+  onTap($('#boardBtn'), () => openBoardDialog());
+  $('#boardSave').addEventListener('click', () => { saveBoard(); });
+  $('#boardCancel').addEventListener('click', () => $('#boardDialog').close());
+  $('#boardName').addEventListener('input', boardSummary);
+  $('#boardName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#boardSave').click(); } });
   $('#otioSave').addEventListener('click', () => { saveOtio(); });
   $('#otioCancel').addEventListener('click', () => $('#otioDialog').close());
   $('#otioImport').addEventListener('click', () => { $('#otioDialog').close(); openProjectPick(); }); // 読み込み：「開く」と同じ（.otio を選ぶ）
@@ -14202,7 +14364,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {

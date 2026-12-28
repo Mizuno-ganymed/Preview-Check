@@ -514,6 +514,8 @@
       <button class="btn small tl-split" id="tailBtn" aria-pressed="false" aria-label="選んでいるクリップから後ろを、全部選ぶ" title="選んでいるクリップと、その後ろのクリップを、全部選びます (a)。どれかをドラッグすると、間隔を変えずに、まとめて動きます。&#10;・同じトラックのクリップだけです。Shift を押しながらだと、全トラック（音・テキストも）&#10;・もう一度押すか、Esc、ほかの所を押すと、解除します">⇥<span class="tl-split-lbl"> 後ろを選択</span></button>
       <!-- OTIO 書き出し（1210zo から）：いまの編集結果（タイムラインの並び）を、OpenTimelineIO のファイルにする -->
       <button class="btn small tl-split" id="otioBtn" aria-label="OTIO 書き出し" title="いまの編集結果（コンポジションタイムラインの並び・時間・速さ）を、OpenTimelineIO（.otio）のファイルに書き出します。&#10;DaVinci Resolve など、OTIO を読めるツールで、同じ並びを開けます。動画そのものは入りません（素材の名前・場所だけ）。">OTIO</button>
+      <!-- 絵コンテの出力（1211l から）：カットの頭の絵を、順番に画像で保存する -->
+      <button class="btn small tl-split" id="boardBtn" aria-label="絵コンテ出力" title="カットの頭（A・B・C のクリップが始まるフレーム）の絵を、順番に画像で保存します。AI に渡す絵コンテ用です。&#10;トラックを重ねた完成の絵に、テキストも入ります。ファイル名は、押したあとに変えられます">▦<span class="tl-split-lbl"> 絵コンテ</span></button>
       <span class="muted tl-info" id="progTlInfo"></span>
       <span class="tl-legend">
           <span class="sk-on">クリップ名の帯をドラッグで移動 ／ 帯のほかをドラッグで、囲んで選択 ／ 端をドラッグで in点・out点（Ctrl 併用で伸縮率）</span>
@@ -915,6 +917,21 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
   <div class="dlg-actions">
     <button class="btn primary" id="refOk">置く</button>
     <button class="btn" id="refCancel">キャンセル</button>
+  </div>
+</dialog>
+<!-- 絵コンテの出力（1211l から） -->
+<dialog id="boardDialog" class="otio-dialog">
+  <h3>絵コンテ出力</h3>
+  <p class="dlg-text muted">カットの頭（クリップが始まるフレーム）の絵を、順番に画像で保存します。表示しているトラックを重ねた絵で、テキストも入ります。</p>
+  <ul id="boardSummary" class="seq-list"></ul>
+  <label class="field-label" for="boardName">ファイル名（*** が、カットの番号になります）</label>
+  <input type="text" id="boardName" class="path" spellcheck="false" autocomplete="off">
+  <p class="note" id="boardPreview"></p>
+  <p class="note warn" id="boardNote" style="white-space:pre-line" hidden></p>
+  <p class="note" id="boardHow"></p>
+  <div class="dlg-actions">
+    <button class="btn primary" id="boardSave" type="button">出力する</button>
+    <button class="btn" id="boardCancel" type="button">やめる</button>
   </div>
 </dialog>
 <!-- OTIO 書き出し（1210zo から） -->
