@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211r の画面で説明しています</span>
+    <span class="ver">版 1211s の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -424,6 +424,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>自分のタグを付けるには、素材を押して、右の <span class="ui">プロパティ</span> の <b>タグ</b> の欄に打ち、<kbd>Enter</kbd> か <span class="ui">付ける</span> を押します。空白で区切ると、いくつかをまとめて付けられます（例：<code>S01 レイアウト</code>）。タグの <span class="ui">✕</span> で外します。</p>
   <ul>
     <li><b>何個かの素材に、まとめて付ける</b>：<kbd>Ctrl</kbd>（Mac は <kbd>⌘</kbd>）を押しながら押すと 1 つずつ、<kbd>Shift</kbd> を押しながら押すと間も全部、一緒に選べます。広げた一覧では、<kbd>Ctrl</kbd>+<kbd>a</kbd> で、見えている素材を全部選べます。選んだ素材は、ドラッグすると、まとめてタイムラインに置けます。</li>
+    <li id="srcaudio"><b>何個かの素材の音声を、まとめて on / off</b>（1211s から）：一緒に選んで、どれか 1 つの <span class="ui">♪</span> を押すと、選んだ全部が同じ状態にそろいます。<span class="ui">プロパティ</span> の <span class="ui">♪ まとめて on</span>・<span class="ui">♪ まとめて off</span> でも同じです。このあと置くクリップに効きます（もう置いてあるクリップは、変わりません）。</li>
     <li><b>検索で絞り込む</b>：検索の欄に打つと、名前かタグに、その言葉を含む素材だけが出ます。空白で区切ると、全部を含むものになります。</li>
     <li><b>タグで絞り込む</b>：検索の欄の下に並ぶタグを押します（数は、付いている素材の数）。<span class="ui">動画</span>・<span class="ui">静止画</span>・<span class="ui">連番</span> は、いくつか押すと「どれか」、ほかのタグは「全部付いているもの」になります。<span class="ui">✕ 解除</span> で、全部の素材に戻ります。</li>
     <li>絞り込んでいるときに読み込んだ素材が、その条件に合わないときは、絞り込みを解除して、読み込んだ素材を出します。</li>
@@ -444,7 +445,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>素材を一覧から外す</b>：<span class="ui">✕</span> で外しても、タイムラインに置いたクリップは、そのまま残ります。</li>
     <li id="unused"><b>使っていない素材を、まとめて外す</b>（パソコン）：一覧の右上の <span class="ui">未使用を削除</span> を押すと、タイムラインに置いていない素材が、全部、一覧から消えます（1211j から）。タイムラインで使っている動画・画像・音と、音だけを分けて使っている動画は、残ります。<b>パソコンの中の元のファイルは、消えません。</b><kbd>Ctrl</kbd>+<kbd>z</kbd> で戻せます。検索・タグで絞り込んでいるときは、見えている素材の中だけです。使っていない素材がないときは、ボタンを押せません。</li>
   </ul>
-  <p><b>読み込んだクリップの音声は、はじめは off です。</b>音を出すクリップは、タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで on にします（まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span>）。on のクリップは、クリップ名の右に ♪ の印が出ます。はじめから on で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui long">読み込んだクリップの音声は、はじめは off にする</span> を外します。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
+  <p><b>読み込んだクリップの音声は、はじめから on です</b>（1211s から。それまでは off でした）。音を消すクリップは、タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで off にします（まとめて off にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声off</span>）。on のクリップは、クリップ名の右に ♪ の印が出ます。はじめから off で読み込みたいときは、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui long">読み込んだクリップの音声は、はじめは off にする</span> にチェックを入れます。プロジェクトを開いたときは、保存したときの on / off に戻ります。</p>
   <p class="note"><b>これまでのように、読み込むのと同時にタイムラインにも並べたいとき</b>：<span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> の <span class="ui long">読み込んだ素材を、タイムラインにも並べる</span> をオンにします（ブラウザが覚えています）。スマホ用の画面は、指ではドラッグで置けないので、はじめからオンです。</p>
 
   <h3 id="gap">空白を置く（クリップを、途中から始める）</h3>
@@ -783,7 +784,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <h3>反転と音声</h3>
       <ul>
         <li><span class="ui">クリップ反転</span>：左右反転・上下反転（デッサンの確認などに）。</li>
-        <li><span class="ui">音声on/off</span>：そのクリップの音を出す／消す、音量を変える（読み込んだクリップは、はじめは音声off）。全部のクリップをまとめて切り替えるボタンもあります。<span class="ui">音を分離</span> を押すと、そのクリップの音を、映像から切り離して、別に動かせます（<a href="#sepaudio">音を、映像から分離する</a>）。</li>
+        <li><span class="ui">音声on/off</span>：そのクリップの音を出す／消す、音量を変える（読み込んだクリップは、はじめは音声on）。全部のクリップをまとめて切り替えるボタンもあります。<span class="ui">音を分離</span> を押すと、そのクリップの音を、映像から切り離して、別に動かせます（<a href="#sepaudio">音を、映像から分離する</a>）。</li>
       </ul>
       <p>色抜き（<span class="ui">キーイング</span>）と <span class="ui">人物マスク</span> は <a href="#layers">7 章</a>、<span class="ui">スライド</span> は <a href="#slide">8 章</a> で説明します。</p>
     </div>
@@ -1339,7 +1340,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <li><b>出力サイズ</b>：最初は「1本目の動画に合わせる」。FHD・HD・4K・縦 9:16・1:1・4:5、または数値で指定できます。</li>
         <li><b>はめ込み</b>：大きさの違う動画を、全体が見えるように入れる（余白は黒）か、画面を埋める（はみ出しは切り抜き）か。</li>
         <li><b>フレームレート</b>：完成動画の 24 / 30 / 60 fps。ふつうは、素材と同じにします。</li>
-        <li><b>音声</b>：<span class="ui">完成動画の音声off</span> にすると、音のない動画になります。<span class="ui long">読み込んだクリップの音声は、はじめは off にする</span>（はじめはオン）を外すと、これから読み込むクリップが音声on で並びます。</li>
+        <li><b>音声</b>：<span class="ui">完成動画の音声off</span> にすると、音のない動画になります。<span class="ui long">読み込んだクリップの音声は、はじめは off にする</span>（はじめはオフ）にチェックを入れると、これから読み込むクリップが音声off で並びます。</li>
       </ul>
       <p>録画・レンダリングの間は、出力の設定は変えられません。</p>
 
@@ -1561,7 +1562,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dd><span class="ui">⚙ 環境設定</span> → <span class="ui">一般</span> → <span class="ui">キャッシュを解放</span> を押してみてください。編集内容は変わりません。スマホ・タブレットで、たくさんの動画や大きな動画を開いているときに起きやすい症状です。</dd>
 
     <dt>音が出ない</dt>
-    <dd>読み込んだクリップの音声は、はじめは off です。タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで、音を出すクリップを on にします（クリップ名の右に ♪ の印が出ます）。まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span> を押します。それでも出ないときは、タイムラインの左の <span class="ui">♪</span>（そのタイムラインの音声）と、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">完成動画の音声off</span> を見ます。「音声none」は、音声の入っていない動画です。</dd>
+    <dd>読み込んだクリップの音声は、はじめは on です（1211r までの版で読み込んだものは off のことがあります）。off になっているクリップは、タイムラインのクリップを右クリックすると出る <span class="ui">♪</span> ボタンで on にします（クリップ名の右に ♪ の印が出ます）。まとめて on にするときは、<span class="ui">プロパティ</span> タブの <span class="ui">全クリップ音声on</span> を押します。それでも出ないときは、タイムラインの左の <span class="ui">♪</span>（そのタイムラインの音声）と、<span class="ui">環境設定</span> → <span class="ui">コンポジション設定</span> の <span class="ui">完成動画の音声off</span> を見ます。「音声none」は、音声の入っていない動画です。</dd>
     <dt>早回しにしたクリップで、絵が飛ぶ（「早回しに処理が追いつかないため、絵を飛ばしています」と出る）</dt>
     <dd>大きく縮めた（早回しにした）クリップは、1 秒に作る絵の数が増えるので、動画の処理が追いつかないことがあります。そのときは、止まって待たずに、間に合わない絵を飛ばして、時間どおりに進めます。大きい動画（4K など）・60fps の動画ほど起きやすくなります。<a href="#cacheplay">キャッシュ再生</a>をオンにすると、絵を飛ばさずに再生できます。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、絵が飛びません。</dd>
 
@@ -1610,7 +1611,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211r）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211s）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
