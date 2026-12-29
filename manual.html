@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211m の画面で説明しています</span>
+    <span class="ver">版 1211n の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -540,6 +540,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h4 id="keeppos">長さを変えても、前後のクリップを動かさない（空白が受け止める）</h4>
   <p>となりに空白のあるクリップは、長さを変えると、<b>空白がその分だけ伸び縮みして、ほかのクリップの位置は変わりません</b>（1211c から）。端のドラッグ、<span class="ui">In</span>・<span class="ui">Out</span>、伸縮率、静止、静止画の長さの、どれで変えても同じです。</p>
+  <p>イン点・アウト点を <kbd>i</kbd>・<kbd>o</kbd>、ボタン、番号、ソースのつまみで決めたときは、<b>となりに空白がなくても</b>、切った分の空白ができます（1211n から）。</p>
   <div class="tbl"><table class="wrap">
     <tr><th>変えるところ</th><th>伸び縮みする空白</th></tr>
     <tr><td>クリップの右端・伸縮率・静止の長さ</td><td>後ろの空白。前にだけ空白があるクリップを縮めたときは、後ろに空白ができます</td></tr>
@@ -549,8 +550,29 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <ul>
     <li><b>空白がなくなると、ドラッグはそこで止まります</b>。さらに伸ばして、後ろのクリップもずらしたいときは、<kbd>Alt</kbd> を押しながらドラッグします。</li>
     <li>数字やボタンで変えたときは、止まりません。空白が足りない分だけ、後ろのクリップがずれて、お知らせが出ます。</li>
-    <li>となりに空白のないクリップは、これまでどおり、後ろのクリップがずれます。</li>
+    <li>となりに空白のないクリップは、端のドラッグや伸縮率で長さを変えると、これまでどおり、後ろのクリップがずれます。</li>
     <li>元の動画と、コンポジションのフレームレートが違うときは、いっぱいまで伸ばしても、1 フレームの空白が残ることがあります。</li>
+  </ul>
+
+  <h3 id="marks">マークを付ける（*）</h3>
+  <p><kbd>*</kbd> を押すと、白い線のあるフレームに、緑の印（マーク）が付きます（1211n から）。直したいコマや、音の合わせどころの目印に使います。</p>
+  <figure>
+    <img src="manual-img/marks.webp" width="1440" height="219" alt="コンポジションタイムライン。目盛りに緑の印が 4 つあり、縦の線が下まで伸びている。選んだクリップの上にも、緑の印が 2 つある">
+    <figcaption>目盛りのマークは、縦の線が下まで出ます。青い枠のクリップの上にあるのが、クリップのマーク。そのクリップの前後は、In・Out でできた空白</figcaption>
+  </figure>
+  <div class="tbl"><table class="wrap">
+    <tr><th>押したときの状態</th><th>マークが付く所</th></tr>
+    <tr><td>クリップを選んでいる（青い実線の枠）</td><td>そのクリップの、いまのフレーム。絵に付くので、クリップを動かす・切る・伸ばす・逆再生にしても、同じ絵の所に付いていきます</td></tr>
+    <tr><td>クリップを選んでいない（枠がない、または点線の枠）</td><td>目盛りの、いまのフレーム。クリップを動かしても、その場所のままです</td></tr>
+  </table></div>
+  <ul>
+    <li><b>選択を外す</b>：<kbd>Esc</kbd> を押すか、タイムラインの何もない所を押します。</li>
+    <li><b>点線の枠</b>：白い線を動かしたときに、その下のクリップが自動で選ばれた印です。プロパティには出ますが、マークは目盛りに付きます。クリップを押すと、実線に変わります。</li>
+    <li><b>消す</b>：同じフレームで、もう一度 <kbd>*</kbd> を押します。印を右クリックしても消えます。</li>
+    <li><b>マークへ移動する</b>：印を押します。</li>
+    <li>イン点・アウト点の外に出たクリップのマークは、隠れます。範囲を広げると、また出ます。</li>
+    <li>マークは、プロジェクトに保存されます。録画や書き出しの絵には、入りません。空白・音のブロック・テキストには付きません（選んでいるときは、目盛りに付きます）。</li>
+    <li><kbd>*</kbd> は、日本語キーボードでは <kbd>Shift</kbd>+<kbd>:</kbd>、英語キーボードでは <kbd>Shift</kbd>+<kbd>8</kbd>。テンキーの <kbd>*</kbd> でも同じです。</li>
   </ul>
 
   <h3>新しく始める</h3>
@@ -707,6 +729,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>つまみで決める</b>：ソースのタイムラインの、黄色い IN・OUT のつまみを左右にドラッグします。</li>
     <li><b>番号で決める</b>：<span class="ui">プロパティ</span> の <span class="ui">in点とout点</span> に、フレーム番号を入れます。<span class="ui">リセット</span> で元に戻ります。</li>
   </ul>
+  <p><b>クリップは動きません</b>（1211n から）。切った頭とお尻には、その長さの<b>空白</b>が入り、残った絵も、前後のクリップも、同じフレームのままです。間を詰めたいときは、空白を選んで <span class="ui">✕</span> で消します。トラックの最後のクリップのお尻には、空白は入りません。</p>
 
   <div class="split">
     <figure>
@@ -1453,7 +1476,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </table></div>
   <h3>編集</h3>
   <div class="tbl"><table class="keys">
-    <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>いまの位置をイン点／アウト点に</td></tr>
+    <tr><td><kbd>i</kbd> <kbd>o</kbd></td><td>いまの位置をイン点／アウト点に（切った分は空白になり、クリップは動きません）</td></tr>
+    <tr><td><kbd>*</kbd></td><td>マークを付ける／消す。選んでいるクリップに。選んでいなければ、目盛りに（<a href="#marks">マーク</a>）</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>選んでいるクリップを縮める／伸ばす（伸縮率）</td></tr>
     <tr><td><kbd>k</kbd></td><td>いまの位置に、スライドのキーを打つ。音のブロックを選んでいるときは、音量のキー</td></tr>
     <tr><td><kbd>b</kbd></td><td>いまの位置で、クリップを 2 つに切る（分離した音のブロックを選んでいるときは、そのブロックを切る）</td></tr>
@@ -1559,7 +1583,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211m）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211n）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

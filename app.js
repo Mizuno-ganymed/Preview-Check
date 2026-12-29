@@ -307,7 +307,7 @@
       muted: !!settings.clipMuted && !nests.has(file), volume: 1, // 音声は、はじめは off（環境設定で変えられる）。プロジェクトの素材は on（音の on / off は、中のプロジェクトで決めてある）。プロジェクトを開いたときは、保存した値に戻す
       flipH: false, flipV: false, // 左右反転・上下反転
       reverse: false,            // 逆再生（後ろから前へ映す。音声は出さない）
-      tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], // 動き（位置・スケール・回転）。tfAt 参照
+      tf: { x: 0, y: 0, s: 1, r: 0 }, tfKeys: [], marks: [], // 動き（位置・スケール・回転）。tfAt 参照
       op: 1, opKeys: [],         // 不透明度（0〜1）。opAt 参照
       key: keyDefault(),         // 色抜き（キーイング）：{ on, color, tol, soft }
       pm: null,                  // 人物マスク：{ id, mode, grow, soft, fit }（中身は person-mask.js の store）
@@ -1329,7 +1329,7 @@
    *    t0・dur は、完成動画のフレームの境目に置く。並びの後ろのものほど、手前に描く。
    *  音声入力は、字幕エディタと同じ音声認識（Whisper。subtitle-worker.js）を、このブラウザの中で動かす。声は外へ送らない。
    */
-  let texts = [];
+  let texts = [], tlMarks = []; // tlMarks：目盛りのマーク（cmdMark の説明を参照）
   const textTool = { on: false, selId: null, visible: true, ver: 0, sig: '', fresh: null };
   const textStyle = { size: 6, color: '#ffffff', bg: true }; // 次に置く文字の見た目（最後に使ったもの）
   const TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif';
@@ -2493,6 +2493,7 @@
     e.stopPropagation();
     if (blockedWhileRec()) return;
     stop();
+    unpickClip(); // テキストを選んだら、クリップの選択は外す（マークの付け先）
     if (state.mode !== 'program') setMode('program');
     const mobile = document.body.classList.contains('mobile');
     const fps = settings.fps, W = progTl.clientWidth || 1;
@@ -4794,7 +4795,7 @@
     } else {
       seekProgram(state.progT + dt);
       const p = pieces[state.pieceIdx];
-      if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+      if (p && p.clip.id !== state.selectedId) { state.autoSel = state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
     }
   }
 
@@ -4892,8 +4893,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211m'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-29 10:56:26'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211n'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 12:48:50'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5055,13 +5056,13 @@
       bin: withBin ? bin.map((c) => ({ id: c.id, in: c.in, out: c.out, muted: c.muted, volume: c.volume, hold: c.still ? c.holdEnd : undefined, tags: c.tags && c.tags.length ? c.tags.slice() : undefined })) : undefined,
       active: activeTid,
       stack: stackOrder.slice(),
-      texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible, say: { ...sayOpt },
+      marks: tlMarks.length ? tlMarks : undefined, texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible, say: { ...sayOpt },
       aclips: aclips.length ? aclips.map((a) => ({ ...a })) : undefined, atracks: atracks.length > 1 || atrackKeep || !atracks[0].on || atracks[0].id !== 1 ? { list: atracks.map((t) => ({ ...t })), keep: atrackKeep } : undefined, // 分離した音（ないときは、これまでと同じ中身にする）
       tracks: tracks.map((tr) => ({ id: tr.id, order: tr.clips.map((c) => c.id), visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: tr.mask })),
       clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
         muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, reverse: !!c.reverse, keys: c.keys.map((k) => ({ ...k })),
-        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), op: c.op !== 1 ? c.op : undefined, opKeys: c.opKeys.length ? c.opKeys.map((k) => ({ ...k })) : undefined, key: { ...c.key }, sep: c.sep || undefined, pm: c.pm ? { ...c.pm } : undefined,
+        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), op: c.op !== 1 ? c.op : undefined, opKeys: c.opKeys.length ? c.opKeys.map((k) => ({ ...k })) : undefined, key: { ...c.key }, sep: c.sep || undefined, pm: c.pm ? { ...c.pm } : undefined, marks: c.marks.length ? c.marks : undefined,
       })),
     });
   }
@@ -5080,6 +5081,7 @@
       c.key = d.key ? { ...d.key } : keyDefault();
       c.pm = d.pm ? { ...d.pm } : null;
       c.tfKeys = d.tfKeys || [];
+      c.marks = d.marks || [];
       c.op = d.op == null ? 1 : d.op;
       c.opKeys = d.opKeys || [];
       c.sep = d.sep || null;
@@ -5099,6 +5101,7 @@
     }
     stackOrder = s.stack.slice();
     activeTid = s.active;
+    tlMarks = s.marks || [];
     texts = (s.texts || []).map((x) => ({ ...x }));
     textTool.visible = s.textVisible !== false;
     if (s.say) Object.assign(sayOpt, s.say);
@@ -5106,7 +5109,7 @@
     textTool.ver++;
     renderTextPanel(true);
     clips = activeTrack().clips;
-    if (!selectedClip()) state.selectedId = clips[0] ? clips[0].id : bin[0] ? bin[0].id : null;
+    if (!selectedClip()) state.selectedId = state.autoSel = clips[0] ? clips[0].id : bin[0] ? bin[0].id : null;
     opVersion++;
     tfVersion++;
     refreshAll();
@@ -5795,7 +5798,7 @@
   // 編集操作
   // ====================================================================
   function selectClip(id, { keepTime = false } = {}) {
-    state.selAudio = null;
+    state.selAudio = null; state.autoSel = null;
     if (state.selectedId !== id) {
       state.selectedId = id;
       state.selectedKeyId = null;
@@ -5865,7 +5868,7 @@
     const idx = clips.indexOf(c);
     clips.splice(idx, 1);
     c.video.pause();
-    if (state.selectedId === id) state.selectedId = clips[Math.min(idx, clips.length - 1)]?.id ?? null;
+    if (state.selectedId === id) state.selectedId = state.autoSel = clips[Math.min(idx, clips.length - 1)]?.id ?? null;
     applyOutputSize();
     refreshAll();
   }
@@ -5900,7 +5903,7 @@
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, reverse: !!src.reverse, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       tf: { ...src.tf }, tfKeys: src.tfKeys.map((k) => ({ ...k, id: uid() })), op: src.op, opKeys: src.opKeys.map((k) => ({ ...k, id: uid() })),
-      frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key }, pm: src.pm ? { ...src.pm } : null,
+      marks: src.marks, frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key }, pm: src.pm ? { ...src.pm } : null,
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     if (src.handle) c.handle = src.handle;
@@ -6753,15 +6756,15 @@
     // トリム
     const trim = el('div', { class: 'group' },
       el('div', { class: 'group-title' }, 'in点とout点',
-        el('button', { class: 'btn small', onclick: () => { commitLen(c); c.in = 0; c.out = c.duration; refreshAll(); } }, 'リセット')),
+        el('button', { class: 'btn small', onclick: () => { commitLen(c, inSide(c), true); c.in = 0; settleLen(); lenHold = holdAround(c, outSide(c), true); c.out = c.duration; refreshAll(); } }, 'リセット')),
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'イン点'),
         el('div', { class: 'time-field' },
-          numInput(nearestBound(c, c.in) + 1, { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commitLen(c, inSide(c)); setIn(c, srcBounds(c)[clamp(Math.round(v) - 1, 0, srcFrameCount(c) - 1)]); refreshAll(); } }),
+          numInput(nearestBound(c, c.in) + 1, { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commitLen(c, inSide(c), true); setIn(c, srcBounds(c)[clamp(Math.round(v) - 1, 0, srcFrameCount(c) - 1)]); refreshAll(); } }),
           el('span', { class: 'muted', title: fmt(c.in) }, 'フレーム目から'),
           el('button', { class: 'btn small', title: 'いま映っているフレームをイン点に (i)', onclick: () => cmdSetIn() }, '現在位置'))),
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'アウト点'),
         el('div', { class: 'time-field' },
-          numInput(nearestBound(c, c.out), { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commitLen(c, outSide(c)); setOut(c, srcBounds(c)[clamp(Math.round(v), 1, srcFrameCount(c))]); refreshAll(); } }),
+          numInput(nearestBound(c, c.out), { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commitLen(c, outSide(c), true); setOut(c, srcBounds(c)[clamp(Math.round(v), 1, srcFrameCount(c))]); refreshAll(); } }),
           el('span', { class: 'muted', title: fmt(c.out) }, 'フレーム目まで'),
           el('button', { class: 'btn small', title: 'いま映っているフレームをアウト点に（そのフレームまで使う） (o)', onclick: () => cmdSetOut() }, '現在位置'))),
       el('p', { class: 'note' }, `頭 ${nearestBound(c, c.in)} フレーム / お尻 ${srcFrameCount(c) - nearestBound(c, c.out)} フレーム をカット中。「現在位置」は、いま映っているフレームから（イン点）／ いま映っているフレームまで（アウト点）です。`),
@@ -7673,6 +7676,7 @@
       speedLane.append(g);
     });
 
+    for (const m of c.marks) if (m.h == null && !isBin(c)) keyLayer.append(el('div', { class: 'tlm-line src', style: `left:${pct(m.s, d)}` }));
     for (const k of c.keys) {
       const inRange = k.t > c.in + EPS && k.t < c.out - EPS;
       const kd = el('div', { class: 'key' + (k.id === state.selectedKeyId ? ' sel' : '') + (inRange ? '' : ' out-range'), style: `left:${pct(k.t, d)}`, title: `キー ${fmt(k.t)}（ドラッグで移動 / Delete で削除）` },
@@ -7759,7 +7763,7 @@
     stop();
     if (state.mode !== 'source') setMode('source');
     commit();
-    const hold = holdAround(c, which === 'in' ? inSide(c) : outSide(c)); // となりの空白で受け止める
+    const hold = holdAround(c, which === 'in' ? inSide(c) : outSide(c), true); // となりの空白で受け止める
     drag(e, (ev) => {
       const t = srcTimeFromX(ev.clientX, c);
       if (which === 'in') setIn(c, t); else setOut(c, t);
@@ -8011,6 +8015,12 @@
         tick(1);
         for (let n = stepF; n <= F; n += stepF) if (n > 1) tick(n);
       }
+      for (const m of tlMarks) {
+        const k = Math.round(m.t * settings.fps), left = pct(k / settings.fps, D);
+        if (k / settings.fps > D + EPS) continue; // 引いて見える範囲より後ろ
+        ruler.append(markEl(m, k, left, null));
+        progTrack.append(el('div', { class: 'tlm-line', style: `left:${left}` }));
+      }
     }
     const curTf = tfToolTarget();
     // テキストの段：いちばん上（文字があるとき・テキストの道具を使っているときだけ出す）
@@ -8088,7 +8098,7 @@
       const start = ps[0].outStart;
       const end = ps[ps.length - 1].outStart + ps[ps.length - 1].outDur;
       const ci = list.indexOf(c);
-      const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
+      const block = el('div', { class: 'pclip' + (c.gap ? ' gap' : '') + (c.id === state.selectedId && tr.id === activeTid && !selAclip() ? ' sel' + (state.autoSel === c.id ? ' auto' : '') : ''), style: `left:${pct(start, tlDur())};width:${pct(end - start, tlDur())}` });
       block._clip = c;
       // クリップ名の帯：ドラッグで移動（順番・トラック。動かさずに離すと、選ぶだけ）。スマホ用の画面では、長押ししてから動かす（progTl の pointerdown）
       const head = el('div', { class: 'pc-head', title: `${tr.id}-${ci + 1}. ${c.name}\nドラッグで移動（順番・トラック。クリックで選択、Shift+クリックで、足して選択）\n最後のクリップ・となりに空白のあるクリップは、左右にドラッグで、時間をずらせます（空白が入る・伸び縮みする）\n右クリックで、操作のボタン（移動・複製・切る・削除・反転・逆再生・音声）` },
@@ -8137,6 +8147,7 @@
         block.append(d);
       }
       drawOpLine(block, c, dur, tr);
+      for (const m of c.marks) { const k = markFrame(ps, m); if (k != null) block.append(markEl(m, k, pct(k / settings.fps - start, dur), c)); }
       // 再生する区間の、いちばん左といちばん右：その端をドラッグすると、イン点・アウト点（Ctrl を押しながらだと、長さ＝伸縮率）
       const plays = ps.filter((x) => x.type === 'play');
       const trimKey = (e) => e.ctrlKey || e.metaKey;
@@ -8175,7 +8186,7 @@
     // 素材（左のソース）を選んでいるときは、選んだままにする（素材を選ぶ → 置く先のトラックを選ぶ → ＋・「タイムラインに置く」の順で使えるように）
     const keepSrc = isBin(clipById.get(state.selectedId)) && bin.includes(clipById.get(state.selectedId));
     if (!keepSrc) {
-      state.selectedId = c ? c.id : null;
+      state.selectedId = state.autoSel = c ? c.id : null;
       state.selectedKeyId = null;
       state.selectedSeg = 0;
     }
@@ -8398,39 +8409,47 @@
    *   ・空白が足りないとき：端のドラッグは、そこで止まる（room）。数字で変えたときは、足りない分だけ、後ろがずれる（お知らせを出す）
    *   ・となりに空白がないクリップは、これまでどおり（後ろがずれる）。端のドラッグで Alt を押している間も、同じ（free）
    *   0 フレームになった空白は、並びから抜く（ドラッグの途中で戻せば、また入る）
+   *   ・イン点・アウト点を決めたとき（keep。1211n から）：となりに空白がなくても、切った分の空白を作る。クリップの残った所も、ほかのクリップも、動かない
+   *     （In / Out・i / o・プロパティの数字・ソースタイムラインのつまみ。クリップの端のドラッグは、上のとおり）。最後のクリップの後ろには、作らない
    * holdAround は、変える前に呼ぶ。返り値の apply を、変えたあとに呼ぶ（何度呼んでも、はじめの状態から計算する）。関係する空白がなければ null
    */
-  function holdAround(c, side = 'R') {
+  function holdAround(c, side = 'R', keep = false) {
     const tr = c && !isBin(c) ? trackOf(c) : null, list = tr ? tr.clips : [], base = list.slice(), i = base.indexOf(c);
     if (i < 0) return null;
     const fps = settings.fps, L0 = clipOutFrames(c);
     const gl = !c.gap && base[i - 1] && base[i - 1].gap ? base[i - 1] : null;
     const j = c.gap ? base.findIndex((x, k) => k > i && x.gap) : base[i + 1] && base[i + 1].gap ? i + 1 : -1;
-    const gr = j > 0 ? base[j] : null, beyond = gr ? j < base.length - 1 : i < base.length - 1;
-    const left = side === 'L' && !!gl;
-    if (!left && !(beyond && (gl || gr))) return null;
+    const gr = j > 0 ? base[j] : null, beyond = gr ? keep || j < base.length - 1 : i < base.length - 1;
+    if (c.gap || c.still) keep = false;
+    const left = side === 'L' && (!!gl || keep);
+    if (!left && !(beyond && (gl || gr || keep))) return null;
     const a0 = gl ? clipOutFrames(gl) : 0, b0 = gr ? clipOutFrames(gr) : 0, ha = gl ? gl.holdEnd : 0, hb = gr ? gr.holdEnd : 0;
-    let extra = null;
+    let extra = null, extraL = null;
+    const blank = () => (gl || gr ? (gl || gr).file : blankNow());
     const grown = () => clipOutFrames(c) - L0;
     const apply = (free) => {
-      if (list.some((x) => x !== extra && !base.includes(x))) return { push: 0, text: '' }; // 途中で、ほかのクリップが入った：触らない
-      let a = a0, b = b0, made = 0, push = 0, rest = free ? 0 : grown();
-      if (left && !free) { a = a0 - rest; rest = a < 0 ? -a : 0; a = Math.max(0, a); }
+      if (list.some((x) => x !== extra && x !== extraL && !base.includes(x))) return { push: 0, text: '' }; // 途中で、ほかのクリップが入った：触らない
+      let a = a0, b = b0, made = 0, madeL = 0, push = 0, rest = free ? 0 : grown();
+      if (left && !free && !gl) { if (rest < 0) { madeL = -rest; rest = 0; } }
+      else if (left && !free) { a = a0 - rest; rest = a < 0 ? -a : 0; a = Math.max(0, a); }
       if (rest && beyond) {
         if (gr) { b = b0 - rest; if (b < 0) { push = -b; b = 0; } } else if (rest < 0) made = -rest; else push = rest;
       }
       if (gl) { if (a === a0) gl.holdEnd = ha; else setStillDuration(gl, a / fps); }
       if (gr) { if (b === b0) gr.holdEnd = hb; else setStillDuration(gr, b / fps); }
-      if (made > 0) { if (!extra) { extra = makeStillClip(gl.file, made / fps, tr, true); updateClipGain(extra); } else setStillDuration(extra, made / fps); }
+      const make = (g, n) => { if (!g) { g = makeStillClip(blank(), n / fps, tr, true); updateClipGain(g); } else setStillDuration(g, n / fps); return g; };
+      if (made > 0) extra = make(extra, made);
+      if (madeL > 0) extraL = make(extraL, madeL);
       const next = [];
       for (const x of base) {
+        if (x === c && madeL > 0) next.push(extraL);
         if (!(x === gl && a <= 0) && !(x === gr && b <= 0)) next.push(x);
         if (x === c && made > 0) next.push(extra);
       }
       list.splice(0, list.length, ...next);
-      for (const x of [gl, gr, extra]) if (x && !next.includes(x) && x.video) x.video.pause();
+      for (const x of [gl, gr, extra, extraL]) if (x && !next.includes(x) && x.video) x.video.pause();
       const t = [];
-      if (left && !free) t.push(`前の空白 ${a}`);
+      if (left && !free && (gl || madeL)) t.push(`前の空白 ${gl ? a : madeL}`);
       if (!free && gr && (!left || b !== b0)) t.push(`後ろの空白 ${b}`);
       if (made > 0) t.push(`後ろの空白 ${made}`);
       return { push, text: t.length ? ` ／ ${t.join('・')} フレーム` : '' };
@@ -8439,7 +8458,7 @@
   }
   // 数字・ボタンで長さを変えるとき：commit の代わりに呼ぶ。次に画面を描き直すとき（refreshAll）に、空白で受け止める
   let lenHold = null;
-  function commitLen(c, side) { commit(); lenHold = holdAround(c, side); }
+  function commitLen(c, side, keep) { commit(); lenHold = holdAround(c, side, keep); }
   function settleLen(h = lenHold) {
     if (h === lenHold) lenHold = null;
     if (!h) return;
@@ -8553,7 +8572,7 @@
   function progSeekAt(x) {
     seekProgram(progTimeFromX(x));
     const p = pieces[state.pieceIdx];
-    if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+    if (p && p.clip.id !== state.selectedId) { state.autoSel = state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
   }
   // タイムラインのクリップを選ぶ（1211i から：再生位置＝白い線は、動かさない。それまでは、押した位置へ移動していた）
   //   pickHold：選んだときの白い線の位置。白い線を動かすまでの間、In・Out・◆ キーが、選んでいない（白い線の下の）クリップに効かないようにする
@@ -8563,6 +8582,7 @@
     if (tr.id !== activeTid) setActiveTrack(tr.id, false);
     state.selAudio = null;
     if (state.selectedId !== c.id) { state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0; }
+    state.autoSel = null;
     pickHold = { id: c.id, t: state.progT };
     refreshAll();
   }
@@ -8571,6 +8591,112 @@
     if (state.mode !== 'program' || !pickHold || pickHold.id !== state.selectedId || Math.abs(pickHold.t - state.progT) > EPS || (pos && pos.clip.id === state.selectedId)) return false;
     toast('白い線が、選んだクリップの外にあります。白い線を、クリップの中へ動かしてから、押してください', null, 3200);
     return true;
+  }
+  /*
+   * マーク（1211n から）：* で、選んでいるクリップ、または目盛りの、いまのフレームに付ける。同じフレームでもう一度押すと消える
+   *   ・「選んでいる」のは、自分で押して選んだクリップだけ。白い線に付いてきて自動で選ばれたもの（state.autoSel）は、選んでいないのと同じ（枠を細くして見分ける）
+   *   ・目盛りのマーク tlMarks [{ id, t }]：t はタイムラインの秒（フレームの頭）。クリップを動かしても、その場所のまま
+   *   ・クリップのマーク c.marks [{ id, s, h, k }]：s は元の動画の時刻。絵に付いているので、クリップを動かす・切る・速さを変える・逆再生にすると、いっしょに動く。
+   *       使う範囲の外に出たマークは、消さずに隠す。静止の途中は、静止の始まりからの秒 h と、どの静止か k（start / end / key）で覚える
+   *   配列は書き換えずに作り直す（元に戻す・複製で、同じ配列を使い回せるように）。録画・書き出しの絵には入らない
+   */
+  function pickedClip() {
+    const c = selectedClip();
+    return c && !isBin(c) && !c.gap && !selAclip() && state.autoSel !== c.id ? c : null;
+  }
+  function unpickClip() {
+    const c = pickedClip();
+    if (!c) return;
+    state.autoSel = c.id;
+    renderProgramTimeline();
+  }
+  const clipPieces = (c) => trackOf(c).pieces.filter((p) => p.clip === c);
+  // クリップのマークが、タイムラインの何フレーム目か（0 から）。いま使っていない所のマークは null
+  function markFrame(ps, m) {
+    const fps = settings.fps;
+    for (const p of ps) {
+      if (p.type === 'hold') {
+        if (m.h == null || (p.holdKind || 'key') !== m.k || (!p.holdKind && Math.abs(p.src - m.s) > 1e-3)) continue;
+        const n = Math.round(m.h * fps);
+        if (n < p.frames) return p.f0 + n;
+      } else if (m.h == null && m.s >= p.srcStart - 5e-4 && m.s < p.srcEnd - 5e-4) {
+        return clamp(Math.round(outTimeInPiece(p, m.s) * fps), p.f0, p.f0 + p.frames - 1);
+      }
+    }
+    return null;
+  }
+  function toggleClipMark(c, k) {
+    const ps = clipPieces(c), p = ps.find((q) => k >= q.f0 && k < q.f0 + q.frames);
+    if (!p) return null;
+    const old = c.marks.filter((m) => markFrame(ps, m) === k);
+    if (old.length) { c.marks = c.marks.filter((m) => !old.includes(m)); return false; }
+    c.marks = [...c.marks, p.type === 'hold' ? { id: uid(), s: p.src, h: (k - p.f0) / settings.fps, k: p.holdKind || 'key' } : { id: uid(), s: srcTimeInPiece(p, k / settings.fps) }];
+    return true;
+  }
+  function cmdMark() {
+    if (blockedWhileRec()) return;
+    buildPieces();
+    const fps = settings.fps, said = (where, on) => toast(`${where}${on ? 'に、マークを付けました' : 'の、マークを消しました'}`);
+    if (state.mode === 'source') {
+      const c = selectedClip();
+      if (!c || isBin(c) || c.gap || c.still) { toast('マークは、タイムラインに置いたクリップか、コンポジションの目盛りに付けます', null, 3000); return; }
+      const j = srcFrameAt(c, vTime(c.video)), k = markFrame(clipPieces(c), { s: srcBounds(c)[j] });
+      if (k == null) { toast('イン点〜アウト点の外には、マークを付けられません'); return; }
+      commit();
+      const ps = clipPieces(c), old = c.marks.filter((m) => m.h == null && srcFrameAt(c, m.s) === j);
+      c.marks = old.length ? c.marks.filter((m) => !old.includes(m)) : [...c.marks, { id: uid(), s: srcBounds(c)[j] }];
+      said(`${c.name}：${k - ps[0].f0 + 1} フレーム目`, !old.length);
+      refreshAll({ skipInspector: true });
+      return;
+    }
+    const F = Math.round(totalDur * fps);
+    if (!F) return;
+    const k = clamp(Math.floor(state.progT * fps + 1e-6), 0, F - 1);
+    // まとめて選んでいるときは、そのうち、白い線の所にあるクリップ全部
+    const many = tailInfo(), group = many && many.clips.size ? [...many.clips].filter((c) => !c.gap) : null, one = pickedClip();
+    if (group || one) {
+      const hit = (group || [one]).filter((c) => clipPieces(c).some((p) => k >= p.f0 && k < p.f0 + p.frames));
+      if (!hit.length) { toast('白い線が、選んだクリップの外にあります。白い線をクリップの中へ動かすか、Esc で選択を外すと（目盛りに付きます）、マークを付けられます', null, 4000); return; }
+      commit();
+      const on = hit.map((c) => toggleClipMark(c, k));
+      said(hit.length > 1 ? `${hit.length} 本のクリップ` : `${hit[0].name}：${k - clipPieces(hit[0])[0].f0 + 1} フレーム目`, on.some(Boolean));
+    } else {
+      commit();
+      const old = tlMarks.filter((m) => Math.round(m.t * fps) === k);
+      tlMarks = old.length ? tlMarks.filter((m) => !old.includes(m)) : [...tlMarks, { id: uid(), t: k / fps }];
+      said(`タイムラインの ${k + 1} フレーム目`, !old.length);
+    }
+    renderProgramTimeline();
+  }
+  // マークの印。押すと、そのフレームへ。右クリックで消す（c：クリップのマーク。なければ、目盛りのマーク）
+  function markEl(m, k, left, c) {
+    const d = el('div', { class: 'tlm' + (c ? ' in-clip' : ''), style: `left:${left}`, title: `マーク：${c ? 'クリップの ' + (k - clipPieces(c)[0].f0 + 1) : k + 1} フレーム目（押すと移動・右クリックで消す）` });
+    d.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      stop();
+      if (state.mode !== 'program') setMode('program');
+      if (c && !liveRec()) pickClip(c);
+      seekProgram(k / settings.fps);
+      const p = pieces[state.pieceIdx];
+      if (!c && p && p.clip.id !== state.selectedId) state.autoSel = state.selectedId = p.clip.id;
+      refreshAll();
+    });
+    d.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (blockedWhileRec()) return;
+      commit();
+      if (c) c.marks = c.marks.filter((x) => x.id !== m.id); else tlMarks = tlMarks.filter((x) => x.id !== m.id);
+      toast('マークを消しました（Ctrl+Z で戻せます）');
+      refreshAll({ skipInspector: true });
+    });
+    return d;
+  }
+  const markDoc = (list) => list.map((m) => (m.h == null ? [m.s] : [m.s, m.h, m.k]));
+  function marksFromDoc(list) {
+    const num = (x) => typeof x === 'number' && isFinite(x) && x >= 0;
+    return (Array.isArray(list) ? list : []).filter((m) => Array.isArray(m) && num(m[0]) && (m.length < 2 || (num(m[1]) && ['start', 'end', 'key'].includes(m[2]))))
+      .map((m) => (m.length < 2 ? { id: uid(), s: m[0] } : { id: uid(), s: m[0], h: m[1], k: m[2] }));
   }
   const CLIP_HOLD_MS = 500; // 長押しと見なす時間（素材の一覧の長押しメニューと同じ）
   // クリップの右クリックは、操作のボタンを出すだけ（下の contextmenu）。再生位置・クリップ・端・キーは動かさない
@@ -8597,7 +8723,7 @@
     // マウスで、目盛りのほかの所をドラッグ：囲んで、まとめて選ぶ（1211j から。白い線は動かさない）。空いている所は、動かさずに離したら、その位置へ移動
     const canBox = e.button === 0 && e.pointerType === 'mouse' && !mobileUi && !liveRec() && !e.target.closest('#ruler');
     let boxing = null, scrub = !canBox && (!onClip || !!liveRec());
-    if (scrub) progSeekAt(e.clientX); else if (onClip) pickClip(clipEl._clip);
+    if (scrub) { progSeekAt(e.clientX); if (!onClip && !e.target.closest('#ruler') && !liveRec()) unpickClip(); } else if (onClip) pickClip(clipEl._clip);
     if (onClip) setTab('clip'); // タイムラインのクリップを選んだら、プロパティにそのクリップの情報を出す
     const x0 = e.clientX, y0 = e.clientY;
     let mover = null, last = e;
@@ -8639,7 +8765,7 @@
       if (timer) clearTimeout(timer);
       if (mover) mover.end(!!ev && ev.type === 'pointercancel');
       else if (boxing) boxing.end(!!ev && ev.type === 'pointercancel');
-      else if (canBox && !onClip) progSeekAt(x0);
+      else if (canBox && !onClip) { progSeekAt(x0); unpickClip(); } // 何もない所を押したら、クリップの選択を外す
     });
   });
   // クリップの右クリック：操作のボタンを出す（ブラウザのメニューは出さない）
@@ -8775,7 +8901,7 @@
           if (!r) { renderProgramTimeline(); return; }
           if (srcTr.id !== activeTid) setActiveTrack(srcTr.id, false);
           buildPieces();
-          state.selAudio = null; state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+          state.selAudio = null; state.autoSel = null; state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
           const st = clipStartOut(c);
           if (st != null) {
             if (state.mode !== 'program') setMode('program');
@@ -8808,7 +8934,7 @@
       }
       // 動かしたクリップの頭へ
       buildPieces();
-      state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+      state.autoSel = null; state.selectedId = c.id; state.selectedKeyId = null; state.selectedSeg = 0;
       const st = clipStartOut(c);
       if (st != null) {
         if (state.mode !== 'program') setMode('program');
@@ -9017,7 +9143,7 @@
     state.selAudio = null; state.selectedKeyId = null; state.selectedSeg = 0;
     buildPieces();
     const i = trackPieceAt(activeTrack(), state.progT), sel = selectedClip();
-    if (!sel || (!isBin(sel) && !trackOf(sel).clips.includes(sel))) { const c = i >= 0 ? activeTrack().pieces[i].clip : clips[0]; state.selectedId = c ? c.id : null; }
+    if (!sel || (!isBin(sel) && !trackOf(sel).clips.includes(sel))) { const c = i >= 0 ? activeTrack().pieces[i].clip : clips[0]; state.selectedId = state.autoSel = c ? c.id : null; }
     applyOutputSize();
     if (state.mode === 'program') seekProgram(Math.min(state.progT, totalDur));
     refreshAll();
@@ -9176,7 +9302,7 @@
         const home = trackOf(t.c);
         if (home.id !== activeTid) setActiveTrack(home.id, false);
         buildPieces();
-        state.selAudio = null; state.selectedId = t.c.id; state.selectedKeyId = null; state.selectedSeg = 0;
+        state.selAudio = null; state.autoSel = null; state.selectedId = t.c.id; state.selectedKeyId = null; state.selectedSeg = 0;
         const st = clipStartOut(t.c);
         if (st != null) { if (state.mode !== 'program') setMode('program'); seekProgram(st); }
         refreshAll();
@@ -9327,7 +9453,7 @@
         f = clamp(base + steps * settings.viewDrag, 0, n - 1);
         seekProgram(f / settings.fps);
         const p = pieces[state.pieceIdx];
-        if (p && p.clip.id !== state.selectedId) { state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
+        if (p && p.clip.id !== state.selectedId) { state.autoSel = state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
       }
       const d = f - base;
       showTip(ev.clientX, ev.clientY, `${f + 1} / ${n} フレーム（${d > 0 ? '+' : ''}${d} フレーム）`);
@@ -9403,7 +9529,7 @@
     const pos = currentSourcePos();
     if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
-    commitLen(c, inSide(c));
+    commitLen(c, inSide(c), true);
     setIn(c, srcBounds(c)[j]); // いま映っているフレームから
     toast(`イン点：${nearestBound(c, c.in) + 1} フレーム目から（${fmt(c.in)}）`);
     settleLen();
@@ -9414,7 +9540,7 @@
     const pos = currentSourcePos();
     if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
-    commitLen(c, outSide(c));
+    commitLen(c, outSide(c), true);
     setOut(c, srcBounds(c)[j + 1]); // いま映っているフレームまで（そのフレームを含む）
     toast(`アウト点：${nearestBound(c, c.out)} フレーム目まで（${fmt(c.out)}）`);
     settleLen();
@@ -10005,15 +10131,16 @@
   }
   // すき間をうめる透明の画像（出力の大きさ）
   let blankPng = null;
-  async function blankFile() {
+  function blankNow() {
     const [W, H] = outputSize();
     if (blankPng && blankPng.w === W && blankPng.h === H) return blankPng.file;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
-    const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
-    blankPng = { w: W, h: H, file: new File([blob], 'blank.png', { type: 'image/png' }) };
+    const bin64 = atob(cv.toDataURL('image/png').split(',')[1]), u8 = Uint8Array.from(bin64, (x) => x.charCodeAt(0));
+    blankPng = { w: W, h: H, file: new File([u8], 'blank.png', { type: 'image/png' }) };
     return blankPng.file;
   }
+  async function blankFile() { return blankNow(); }
   // 参考画を置く時刻（ソース表示なら、そのソース位置が全体のどこか）
   function refStartTime() {
     if (state.mode === 'program') return state.progT;
@@ -11769,6 +11896,7 @@
       };
       if (c.op !== 1) d.op = c.op;
       if (c.opKeys.length) d.opKeys = c.opKeys.map((k) => [k.t, k.v]);
+      if (c.marks.length && !c.gap) d.marks = markDoc(c.marks); // マーク（1211n から）。それより前の版では、読み飛ばされる
       if (c.sep) d.sep = c.sep; // 音を分離している（組の id）
       if (c.pm && window.PersonMask.get(c.pm.id)) { d.pm = { ...c.pm }; pmIds.add(c.pm.id); } // 人物マスクの設定（中身は doc.personMasks）
       if (c.gap) d.gap = true;
@@ -11789,6 +11917,7 @@
       tracks: [], media,
       texts: texts.map(({ id, ...x }) => x), textVisible: textTool.visible,
     };
+    if (tlMarks.length) doc.marks = tlMarks.map((m) => m.t); // 目盛りのマーク
     if (sayCount()) doc.say = sayDoc(); // 読み上げの声（音の中身ごと）
     for (const tr of tracks) {
       const cl = [];
@@ -13019,7 +13148,7 @@
       Object.assign(n, { track: c.track, bin: c.bin });
       if (c.tags) n.tags = c.tags.slice();
       if (c.memo) n.memo = c.memo;
-      waits.push(hookClip(n, { ...JSON.parse(JSON.stringify({ in: c.in, out: c.bin && all ? 1e9 : c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd, muted: c.muted, volume: c.volume, flipH: c.flipH, flipV: c.flipV, reverse: c.reverse, keys: c.keys, tf: c.tf, tfKeys: c.tfKeys, op: c.op, opKeys: c.opKeys.map((k) => [k.t, k.v]), key: c.key, pm: c.pm, sep: c.sep || undefined })) }));
+      waits.push(hookClip(n, { ...JSON.parse(JSON.stringify({ in: c.in, out: c.bin && all ? 1e9 : c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd, muted: c.muted, volume: c.volume, flipH: c.flipH, flipV: c.flipV, reverse: c.reverse, keys: c.keys, tf: c.tf, tfKeys: c.tfKeys, op: c.op, opKeys: c.opKeys.map((k) => [k.t, k.v]), key: c.key, pm: c.pm, sep: c.sep || undefined, marks: markDoc(c.marks) })) }));
       c.video.pause();
       revRelease(c);
       if (selected === c.id) state.selectedId = n.id;
@@ -13102,6 +13231,7 @@
       tf: { ...tfDefault(), ...(d.tf || {}) }, key: { ...keyDefault(), ...(d.key || {}) },
       op: clamp(num(d.op, 1), 0, 1), opKeys: (volFromDoc(d.opKeys, Infinity) || []).map((k) => ({ ...k, v: Math.min(1, k.v) })),
     });
+    c.marks = marksFromDoc(d.marks);
     c.pm = d.pm && window.PersonMask.get(d.pm.id) ? { id: d.pm.id, mode: ['person', 'bg'].includes(d.pm.mode) ? d.pm.mode : 'off', grow: clamp(num(d.pm.grow, 0), -10, 10), soft: clamp(num(d.pm.soft, 1.5), 0, 20), fit: d.pm.fit !== false } : null;
     if (c.still || c.gap) return;
     c.sep = !c.seq && !isBin(c) && typeof d.sep === 'string' && d.sep ? d.sep : null; // 音を分離している（組の id）
@@ -13224,6 +13354,7 @@
     if (!hasSources) for (const c of allClips()) if (c.ready && !c.still && !c.gap && !bin.some((x) => sameMedia(x, c))) addSourceFrom(c); // 参考画（静止画）は、素材にしない
     const stack = Array.isArray(doc.stack) ? doc.stack.filter((id, i, a) => trackById(id) && a.indexOf(id) === i) : [];
     stackOrder = stack.length === tracks.length ? stack : trackIds();
+    tlMarks = (Array.isArray(doc.marks) ? doc.marks : []).filter((t) => typeof t === 'number' && isFinite(t) && t >= 0).map((t) => ({ id: uid(), t: snapOut(t) }));
     texts = (Array.isArray(doc.texts) ? doc.texts : []).filter((x) => x && typeof x.text === 'string').map((x) => ({ ...x, id: uid() }));
     sayLoadDoc(doc.say, true);
     for (const x of texts) {
@@ -13258,7 +13389,7 @@
     }
     state.selAudio = null;
     for (const c of everyClip()) updateClipGain(c);
-    if (!selectedClip()) state.selectedId = clips[0] ? clips[0].id : bin[0] ? bin[0].id : null;
+    if (!selectedClip()) state.selectedId = state.autoSel = clips[0] ? clips[0].id : bin[0] ? bin[0].id : null;
     applyOutputSize();
     buildPieces();
     refreshAll();
@@ -13375,6 +13506,7 @@
     Object.assign(project, { id: null, name: '', handle: null, dirty: false, dir: null });
     renderProjectName();
     if (textTool.on) setTextTool(false, true);
+    tlMarks = [];
     texts = []; textTool.selId = null; textTool.visible = true; textTool.ver++;
     sayLoadDoc(null);
     sepStopAll();
@@ -14520,7 +14652,7 @@
     // Shift なし（小文字）でそのまま反応するように。
     let k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
     // タイムラインの拡大・縮小のキー（- + ;）も、日本語入力がオンのときは物理キーで判定する
-    if (k === 'Process') k = { Minus: '-', NumpadSubtract: '-', Semicolon: ';', NumpadAdd: '+' }[e.code] || k;
+    if (k === 'Process') k = { Minus: '-', NumpadSubtract: '-', Semicolon: ';', NumpadAdd: '+', NumpadMultiply: '*', ...(e.shiftKey ? { Quote: '*' } : {}) }[e.code] || k; // * は、日本語キーボードの Shift + : のキー
     // 鉛筆がオンのときの Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y は、書き込みの元に戻す / やり直し
     if ((e.ctrlKey || e.metaKey) && anno.on && /^[zZyY]$/.test(k)) { e.preventDefault(); (k === 'y' || k === 'Y' || e.shiftKey) ? redoAnno() : undoAnno(); return; }
     if ((e.ctrlKey || e.metaKey) && /^[zZyY]$/.test(k) && blockedWhileRec()) { e.preventDefault(); return; }
@@ -14544,7 +14676,7 @@
     }
     const fps = settings.fps;
     if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'l', 'Escape'].includes(k)) {
-      if (['i', 'o', 'k', 'b', 'x', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
+      if (['i', 'o', 'k', 'b', 'x', 'm', '*', '＊', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
     if (k !== 'ArrowLeft' && k !== 'ArrowRight') setStepHold(0);
@@ -14575,6 +14707,7 @@
       case 'i': e.preventDefault(); cmdSetIn(); break;
       case 'o': e.preventDefault(); cmdSetOut(); break;
       case 'k': e.preventDefault(); cmdKey(); break;
+      case '*': case '＊': e.preventDefault(); if (!e.repeat) cmdMark(); break;
       case 'b': e.preventDefault(); if (!e.repeat) cmdCut(); break;
       case 'a': e.preventDefault(); if (!e.repeat) selectTail(null, e.shiftKey); break;
       // タイムラインの拡大・縮小（コンポジション表示のとき）。+ は、日本語キーボードの ; のキー、英語キーボードの = のキーでも
@@ -14594,7 +14727,7 @@
       case 'w': e.preventDefault(); if (!e.repeat) setSrcWide(!srcWideOn()); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
-      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (tail) { e.preventDefault(); clearTail(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } break;
+      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (tail) { e.preventDefault(); clearTail(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } else if (pickedClip()) { e.preventDefault(); unpickClip(); } break;
       case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -14642,7 +14775,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
