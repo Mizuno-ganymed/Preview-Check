@@ -11,6 +11,7 @@
   --key: #ff6b9a;
   --tf: #4fd1c5;
   --vol: #ffd166;
+  --mark: #63e05a; /* マーク */
   --op: #ff9ecb;
   /* 点灯の色：切り替え・オンオフのボタンは黄色、重ねて表示のボタンと、タイムラインの表示（目）・音声は緑、道具（鉛筆・マスク・スライド）と、タイムラインのマスクは赤。
      「チェック動画の録画」「通常レンダリング」「動画を追加」（青）と同じ調子の色違い：地は暗め、輪郭は明るく、文字は白 */
@@ -676,6 +677,8 @@ body.mobile .aclip .avk { pointer-events: none; }
 .tl-over { position: absolute; top: 0; bottom: 0; right: 0; border-left: 1px solid #5a6378; background: repeating-linear-gradient(135deg, #ffffff0a 0 5px, transparent 5px 10px); pointer-events: none; }
 .pclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; border: 1px solid #000; background: #0d0f13; }
 .pclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; }
+/* 白い線に付いてきて、自動で選ばれたクリップ：枠を細く、うすく（自分で押して選んだものと見分ける。マークの付け先が変わる） */
+.pclip.sel.auto { outline: 1px dashed #7fb2ff99; outline-offset: -1px; }
 .pclip:hover { z-index: 4; }
 /* まとめて選んでいるクリップ・音・テキスト（1211h から） */
 @media (max-width: 1439px) { #boardBtn .tl-split-lbl { display: none; } }
@@ -728,6 +731,12 @@ body.clip-moving, body.clip-moving * { cursor: grabbing !important; }
 }
 .tfk:hover { background: #a8fff5; }
 .tfk.sel { background: #fff; box-shadow: 0 0 0 2px var(--tf); }
+/* マーク（* キー）：目盛りとクリップの上の印 */
+.tlm { position: absolute; bottom: 0; width: 11px; height: 13px; margin-left: -5.5px; background: var(--mark); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); z-index: 3; cursor: pointer; }
+.tlm.in-clip { top: 0; bottom: auto; z-index: 5; }
+.tlm:hover { background: #d6ffd0; }
+.tlm-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mark); opacity: .55; z-index: 5; pointer-events: none; }
+.tlm-line.src { width: 2px; margin-left: -1px; opacity: .9; }
 /* クリップの不透明度の線と点 */
 .opl { position: absolute; left: 0; right: 0; top: 19px; bottom: 4px; z-index: 4; pointer-events: none; }
 .opl.up { bottom: 7px; } /* スライドのキー（下の端）と重ならないように */
