@@ -4893,8 +4893,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211o'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-29 12:54:51'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211p'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 13:48:44'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5995,6 +5995,34 @@
     }
     applyOutputSize();
     refreshAll();
+  }
+  /*
+   * Delete（1211p から）：1 つだけ選んでいるクリップ・空白を消す。左のソースで素材を選んでいるときは、その素材（何本か選んでいれば全部）を、一覧から外す
+   *   白い線に付いてきて自動で選ばれただけのクリップ（点線の枠）は、消さない。消したあと、次のクリップは自動の選択になるので、続けて押しても、次々には消えない
+   */
+  function removeSelected(c) {
+    if (blockedWhileRec()) return;
+    if (isBin(c)) {
+      const list = pickedSources();
+      if (list.length < 2) { removeSource(c.id); return; }
+      stop();
+      commit();
+      const vis = visibleSources(), after = vis.slice(vis.indexOf(list[list.length - 1]) + 1).concat(vis.slice().reverse()).find((x) => !list.includes(x));
+      for (const s of list) { bin.splice(bin.indexOf(s), 1); s.video.pause(); }
+      srcPick.ids.clear();
+      const next = after || bin[0] || clips[0] || null;
+      state.selectedId = next ? next.id : null;
+      if (state.mode === 'source') { activeVideo = next ? next.video : null; pauseAllExcept(activeVideo); if (!next) drawFrame(null); }
+      applyOutputSize();
+      refreshAll();
+      toast(`${list.length} 本の素材を、一覧から外しました（タイムラインに置いたクリップは、そのままです。Ctrl+Z で戻せます）`, null, 3000);
+      return;
+    }
+    if (state.autoSel === c.id) { toast('消したいクリップを押して選んでから（青い実線の枠）、Delete を押してください', null, 3000); return; }
+    removeClip(c.id);
+    const next = selectedClip();
+    if (state.mode === 'source') { activeVideo = next ? next.video : null; pauseAllExcept(activeVideo); if (!next) drawFrame(null); }
+    else seekProgram(Math.min(state.progT, totalDur));
   }
   // 使っていない素材（1211j から）：タイムラインのどのトラックにも、♪ の段（分離した音も）にもないもの。読み込みの途中のものは、入れない
   //   絞り込んでいるときは、見えている素材の中だけ
@@ -14758,7 +14786,8 @@
         const c = selectedClip();
         if (c && state.selOkey != null && deleteOpKey(c, state.selOkey)) { e.preventDefault(); break; } // 不透明度のキーを選んでいるときは、そのキーだけ
         if (c && state.selectedKeyId != null) { e.preventDefault(); deleteKey(c, state.selectedKeyId); break; }
-        if (tail) { e.preventDefault(); removeTail(); } // まとめて選んでいるもの
+        if (tail) { e.preventDefault(); removeTail(); break; } // まとめて選んでいるもの
+        if (c) { e.preventDefault(); if (!e.repeat) removeSelected(c); } // 1 つだけ選んでいるクリップ・素材
         break;
       }
       default: return;

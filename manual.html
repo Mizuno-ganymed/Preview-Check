@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211o の画面で説明しています</span>
+    <span class="ver">版 1211p の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -776,6 +776,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </figure>
   <ul>
     <li><b>クリップを選ぶ</b>：クリップを押すと、選ばれて、<span class="ui">プロパティ</span> にそのクリップの情報が出ます。再生位置（白い線）は、動きません（1211i から）。再生位置を動かすときは、目盛りを押すか、目盛りをドラッグします。<br>白い線が、選んだクリップの外にあるときは、<span class="ui">In</span>・<span class="ui">Out</span>・<span class="ui">◆ キー</span> は働かず、お知らせが出ます（ほかのクリップを、まちがって変えないためです）。白い線を、そのクリップの中へ動かしてから押してください。</li>
+    <li><b>クリップを消す</b>：クリップを押して選び、<kbd>Delete</kbd> を押します（1211p から。右クリックで出る <span class="ui">✕</span> でも同じ）。後ろのクリップは、前へ詰まります。</li>
     <li><b>クリップを動かす（順番・トラック）</b>：クリップを、上下の段へドラッグすると、ほかのタイムラインへ移せます（A から B、C から B など）。段が多くて見えていないときは、クリップを上下の端まで持っていくと、縦に送られます。クリップのどこをつかんでもかまいません。クリップの絵の部分は、上下に動かし始めたときだけクリップが動き、左右に動かし始めたときは、<a href="#boxsel">囲んで選ぶ枠</a>が出ます（スマホ・タブレットでは、再生位置が動きます）。クリップ名の帯（「1. ファイル名」の部分）は、どの向きにドラッグしてもクリップが動きます（左右に動かして、順番だけを変えるときに使います）。青い線の位置に入ります（移す先の段には、黄色の枠が出ます）。スマホ・タブレットでは、クリップを長押し（0.5 秒）してから、そのまま指を動かします。</li>
     <li><b>イン点・アウト点を変える</b>：クリップの左端をドラッグするとイン点、右端をドラッグするとアウト点が、1 フレームずつ動きます（動かしている間、その端の絵が動画ビューに出ます）。元の動画の端より外へは伸びません。逆再生のクリップでは、左端がアウト点、右端がイン点です。となりに空白があれば、空白が伸び縮みして、ほかのクリップは動きません（<a href="#keeppos">くわしく</a>）。</li>
     <li><b>長さを変える（伸縮率）</b>：<kbd>Ctrl</kbd>（Mac は <kbd>⌘</kbd> でも可）を押しながら、クリップの端を左右にドラッグします（伸ばすとスロー、縮めると早送り）。</li>
@@ -1486,7 +1487,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>a</kbd></td><td>選んでいるクリップから後ろを、全部選ぶ（まとめて動かせます。もう一度か <kbd>Esc</kbd> で解除）。<kbd>Shift</kbd> を押しながらで、全トラック</td></tr>
     <tr><td><kbd>t</kbd></td><td>スライドのオン／オフ</td></tr>
     <tr><td><kbd>x</kbd></td><td>テキストのオン／オフ</td></tr>
-    <tr><td><kbd>Delete</kbd></td><td>まとめて選んでいるクリップ・音・テキストを削除。選んでいるテキストを削除（テキストがオンのとき）。選んでいる、音のブロックを削除（音量のキーの点を選んでいるときは、そのキーだけ）。クリップの不透明度の点を選んでいるときは、その点</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>選んでいるクリップ・空白を削除（1 つでも、まとめてでも。点線の枠のクリップは、押して選んでから）。左のソースで選んでいる素材は、一覧から外す。まとめて選んでいる音・テキストを削除。選んでいるテキストを削除（テキストがオンのとき）。選んでいる、音のブロックを削除（音量のキーの点を選んでいるときは、そのキーだけ）。クリップの不透明度の点を選んでいるときは、その点</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>z</kbd></td><td>元に戻す</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd></td><td>やり直し（<kbd>Ctrl</kbd>+<kbd>y</kbd> でも）</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>s</kbd></td><td>プロジェクトを保存（<kbd>Shift</kbd> も押すと、別の名前で保存）</td></tr>
@@ -1584,7 +1585,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211o）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211p）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
