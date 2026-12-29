@@ -237,6 +237,8 @@ body.mobile .tool-bars, body.fit-view .tool-bars { display: contents; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #0000; background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 0 0 1px #0008 inset; }
 .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
 .stage.pencil { cursor: crosshair; }
+.stage.pencil.path-hit { cursor: pointer; }
+.trow[hidden], .prop-tool .trow[hidden] { display: none; }
 .tf-bar { display: flex; align-items: center; gap: 8px; }
 .tf-hint { font-size: 11px; color: var(--tf); white-space: nowrap; }
 .tf-hint[hidden] { display: none; }
@@ -665,7 +667,7 @@ body.mobile .aclip .avk { pointer-events: none; }
 .btn.small.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 /* 重ねて表示のボタン（構図ガイド・クリップ尺・フレーム番号・サムネイル）は、オンのとき緑に点灯。道具（鉛筆・マスク・スライド）は、オンのとき赤に点灯 */
 #guidesToggle.on, #ovBadge.on, #ovFrame.on, #ovPip.on { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
-#pencilBtn.on, #maskToolBtn.on, #tfToolBtn.on, #textToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
+#pencilBtn.on, #pathBtn.on, #maskToolBtn.on, #tfToolBtn.on, #textToolBtn.on, .btn.small.tf-prop.on { background: var(--lit-r); border-color: var(--lit-r-edge); color: var(--lit-r-ink); }
 .ruler { position: sticky; top: 0; z-index: 4; background: var(--panel); height: 16px; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
 .ruler span { position: absolute; top: 0; padding-left: 3px; border-left: 1px solid #444b5a; height: 14px; line-height: 14px; white-space: nowrap; }
 .ruler span.over { opacity: .5; }
@@ -920,7 +922,8 @@ body.live-recording #recBtn { display: none; }
 #exportDoneText.ng { color: var(--danger); }
 .lbl-short { display: none; }
 /* 上のバーを 1 段に収めるため、画面の幅が足りないときは、ボタンの名前を短くする（＋ 新規プロジェクト → ＋ 新規、クリップ尺の倍率表示 → 倍率表示、サムネイル表示 → サムネイル、？ ヘルプ → ？）。説明はツールチップに出る */
-@media (max-width: 1619px) { body:not(.mobile) .lbl-wide { display: none; } }
+@media (max-width: 1679px) { body:not(.mobile) .lbl-wide { display: none; } }
+@media (max-width: 1479px) { .top-tools #pathBtn .ico { display: none; } .top-tools .btn.small { padding-left: 4px; padding-right: 4px; } .top-tools .tool-bars, .top-tools .pencil-bar, .top-tools .tf-bar { gap: 4px; } } /* 1440px で 1 段に収める（1211m：「パス」を足したぶん） */
 /* 録画・レンダリングの結果：上のボタンの下に出す小さなパネル */
 .export-result { position: fixed; top: 50px; left: 14px; z-index: 60; width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 70px); overflow: auto; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
 .export-result[hidden] { display: none; }

@@ -18,6 +18,11 @@
     <circle cx="7" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2" mask="url(#icoMaskCut)"/>
     <path d="M6.8 9.2 7.58 6.3 13.34 .54 15.46 2.66 9.7 8.42Z" fill="currentColor"/>
   </symbol>
+  <!-- パス：点とハンドルのある曲線 -->
+  <symbol id="icoPath" viewBox="0 0 16 16">
+    <path d="M2.5 13C2.5 6.5 6 3.5 13 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    <rect x="1" y="11.5" width="3.2" height="3.2" fill="currentColor"/><rect x="11.6" y="1.9" width="3.2" height="3.2" fill="currentColor"/>
+  </symbol>
 </svg>
 <div class="browser-note" id="browserNote" hidden>
   <span id="browserNoteText"></span>
@@ -166,12 +171,16 @@
       <div class="tool-bars" id="toolBars">
       <div class="pencil-bar" id="pencilBar">
         <button class="btn small" id="pencilBtn" title="鉛筆：プレビューに書き込む（p）。書いた線は「チェック動画の録画」の動画に入ります（「通常レンダリング」には入りません）。メニューの「静止画として置く」で、タイムラインに残せます">✎ 鉛筆</button>
+        <button class="btn small" id="pathBtn" title="パス：プレビューに点を置いて、なめらかな曲線を引く（Shift+P）。&#10;・押す：点を置く（曲線でつながる）／ ドラッグ：曲がり方を自分で決める&#10;・Enter：確定 ／ 始めの点を押す：閉じる ／ Delete：点を消す&#10;色・太さ・消しゴム・「静止画として置く」は、鉛筆と同じです"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoPath"/></svg>パス</button>
         <div class="pencil-tools" id="pencilTools" hidden>
           <div class="trow"><span class="lbl">道具</span>
           <div class="seg-toggle tool-toggle">
             <button id="toolPen" class="on" title="ペン">✎</button>
             <button id="toolEraser" title="消しゴム（e）：なぞった部分の書き込みを消す">消しゴム</button>
           </div></div>
+          <div class="trow" id="pathRow" hidden><span class="lbl">パス</span>
+          <button class="btn small" id="pathDone" title="引いている線を確定します（Enter。最後の点をもう一度押しても）" disabled>確定</button>
+          <button class="btn small" id="pathCorner" title="選んでいる点（青い点）を、角と曲線で切り替えます（Alt を押しながら点を押しても）" disabled>角にする</button></div>
           <div class="trow"><span class="lbl">色</span>
           <div class="swatches" id="penColors" role="radiogroup" aria-label="線の色">
             <button class="swatch on" data-color="#ff3b30" title="赤" style="--c:#ff3b30"></button>
@@ -274,9 +283,10 @@
     <div class="tab-body" data-tab-body="clip">
       <!-- 道具のメニュー：鉛筆・マスク・動きのボタンを押している間、ここに出す（中身は app.js の placeToolMenus が移す） -->
       <div class="group prop-tool" id="propPencil" hidden>
-        <div class="group-title">✎ 鉛筆<button class="btn small" data-tool-end="pencil" title="鉛筆を終了 (p)">終了</button></div>
+        <div class="group-title"><span id="propPencilName">✎ 鉛筆</span><button class="btn small" data-tool-end="pencil" title="書き込みを終了">終了</button></div>
         <div id="propPencilSlot"></div>
-        <p class="note">プレビューをドラッグして書き込みます。書いた線は、画面に出ているだけです（「チェック動画の録画」には入ります）。<b>静止画として置く</b> を押すと、いまの位置からタイムラインに残り、通常レンダリングにも入ります。</p>
+        <p class="note" id="propPathNote" hidden>押した所に点を置くと、なめらかな曲線でつながります。<b>点を置くときにドラッグ</b>すると、曲がり方を自分で決められます。確定するまでは、点と黄色いハンドルをドラッグして直せます。<br>・<b>Enter</b>（最後の点をもう一度押しても）：確定<br>・始めの点を押す：線を閉じる<br>・<b>Delete</b>：選んでいる点を消す<br>・<b>Ctrl+Z</b>：1 つ戻す（確定した直後なら、また直せます）<br>書いた線の扱い（録画・静止画として置く）は、鉛筆と同じです。</p>
+        <p class="note" id="propPencilNote">プレビューをドラッグして書き込みます。書いた線は、画面に出ているだけです（「チェック動画の録画」には入ります）。<b>静止画として置く</b> を押すと、いまの位置からタイムラインに残り、通常レンダリングにも入ります。</p>
       </div>
       <div class="group prop-tool" id="propMask" hidden>
         <div class="group-title"><span class="with-ico"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</span><button class="btn small" data-tool-end="mask" title="マスクの編集を終了">終了</button></div>
