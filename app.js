@@ -4893,8 +4893,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211n'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-29 12:48:50'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211o'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 12:54:51'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -6756,15 +6756,15 @@
     // トリム
     const trim = el('div', { class: 'group' },
       el('div', { class: 'group-title' }, 'in点とout点',
-        el('button', { class: 'btn small', onclick: () => { commitLen(c, inSide(c), true); c.in = 0; settleLen(); lenHold = holdAround(c, outSide(c), true); c.out = c.duration; refreshAll(); } }, 'リセット')),
+        el('button', { class: 'btn small', onclick: () => { commit(); cutRange(c, 'in', () => { c.in = 0; }); cutRange(c, 'out', () => { c.out = c.duration; }); refreshAll(); } }, 'リセット')),
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'イン点'),
         el('div', { class: 'time-field' },
-          numInput(nearestBound(c, c.in) + 1, { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commitLen(c, inSide(c), true); setIn(c, srcBounds(c)[clamp(Math.round(v) - 1, 0, srcFrameCount(c) - 1)]); refreshAll(); } }),
+          numInput(nearestBound(c, c.in) + 1, { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commit(); cutRange(c, 'in', () => setIn(c, srcBounds(c)[clamp(Math.round(v) - 1, 0, srcFrameCount(c) - 1)])); refreshAll(); } }),
           el('span', { class: 'muted', title: fmt(c.in) }, 'フレーム目から'),
           el('button', { class: 'btn small', title: 'いま映っているフレームをイン点に (i)', onclick: () => cmdSetIn() }, '現在位置'))),
       el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'アウト点'),
         el('div', { class: 'time-field' },
-          numInput(nearestBound(c, c.out), { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commitLen(c, outSide(c), true); setOut(c, srcBounds(c)[clamp(Math.round(v), 1, srcFrameCount(c))]); refreshAll(); } }),
+          numInput(nearestBound(c, c.out), { step: 1, min: 1, max: srcFrameCount(c), width: 64, onchange: (v) => { commit(); cutRange(c, 'out', () => setOut(c, srcBounds(c)[clamp(Math.round(v), 1, srcFrameCount(c))])); refreshAll(); } }),
           el('span', { class: 'muted', title: fmt(c.out) }, 'フレーム目まで'),
           el('button', { class: 'btn small', title: 'いま映っているフレームをアウト点に（そのフレームまで使う） (o)', onclick: () => cmdSetOut() }, '現在位置'))),
       el('p', { class: 'note' }, `頭 ${nearestBound(c, c.in)} フレーム / お尻 ${srcFrameCount(c) - nearestBound(c, c.out)} フレーム をカット中。「現在位置」は、いま映っているフレームから（イン点）／ いま映っているフレームまで（アウト点）です。`),
@@ -7025,7 +7025,7 @@
   function stepTfKey(c, t, dir) {
     const ks = tfSorted(c);
     const half = 0.5 / settings.fps;
-    const k = dir < 0 ? ks.filter((x) => x.t < t - half).pop() : ks.find((x) => x.t > t + half);
+    const k = dir < 0 ? ks.filter((x) => x.t < t - half && x.t > -EPS).pop() : ks.find((x) => x.t > t + half);
     if (k) seekTfTime(c, k.t);
   }
 
@@ -7062,7 +7062,7 @@
     const key = tfKeyNear(c, t);
     const ks = tfSorted(c);
     const half = 0.5 / fps;
-    const hasPrev = ks.some((x) => x.t < t - half), hasNext = ks.some((x) => x.t > t + half);
+    const hasPrev = ks.some((x) => x.t < t - half && x.t > -EPS), hasNext = ks.some((x) => x.t > t + half);
     const r1 = (n) => Math.round(n * 10) / 10;
     const inp = (val, opt) => numInput(val, { width: 68, ...opt });
     box.append(
@@ -7087,14 +7087,14 @@
     if (ks.length) {
       const ul = el('ul', { class: 'key-list' });
       for (const k of ks) {
-        const outside = k.t > dur + EPS;
+        const outside = k.t > dur + EPS || k.t < -EPS;
         ul.append(el('li', {
           class: (k === key ? 'sel' : '') + (outside ? ' out-range' : ''),
-          title: (outside ? 'クリップが短くなったため、このキーの位置は使われていません' : 'クリックでこのキーへ移動') + `\n位置 X ${Math.round(k.x * W)} Y ${Math.round(k.y * H)} px ／ スケール ${r1(k.s * 100)}% ／ 回転 ${r1(k.r)}°`,
-          onclick: (e) => { if (!e.target.closest('input,button,label')) seekTfTime(c, Math.min(k.t, dur)); },
+          title: (outside ? 'クリップの範囲の外にあるキーです（イン点・アウト点を広げると、また出ます）' : 'クリックでこのキーへ移動') + `\n位置 X ${Math.round(k.x * W)} Y ${Math.round(k.y * H)} px ／ スケール ${r1(k.s * 100)}% ／ 回転 ${r1(k.r)}°`,
+          onclick: (e) => { if (!e.target.closest('input,button,label')) seekTfTime(c, clamp(k.t, 0, dur)); },
         },
         el('span', { class: 'dia', style: 'color:var(--tf)' }, '◆'),
-        el('span', { class: 'grow' }, fmt(k.t)),
+        el('span', { class: 'grow' }, k.t < -EPS ? `頭の ${fmt(-k.t)} 前` : fmt(k.t)),
         el('span', { class: 'muted tf-vals' }, `${r1(k.s * 100)}%  ${r1(k.r)}°`),
         el('label', { class: 'chk', title: 'このキーの前後をなめらかに動かす（イーズイン・アウト）' },
           el('input', { type: 'checkbox', checked: !!k.ease, onchange: (e) => { if (blockedWhileRec()) { e.target.checked = !!k.ease; return; } commit(); k.ease = e.target.checked; tfChanged(); } }), 'なめらか'),
@@ -7189,12 +7189,12 @@
     if (!ks.length || !(dur > 0)) return;
     const NS = 'http://www.w3.org/2000/svg', box = el('div', { class: 'opl' + (c.tfKeys.length ? ' up' : '') }), svg = document.createElementNS(NS, 'svg'), pl = document.createElementNS(NS, 'polyline');
     svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
-    const pts = ks.filter((k) => k.t <= dur + EPS).map((k) => [X(k.t), k.v]);
+    const pts = ks.filter((k) => k.t <= dur + EPS && k.t > -EPS).map((k) => [X(k.t), k.v]);
     pl.setAttribute('points', [[0, opAt(c, 0)], ...pts, [100, opAt(c, dur)]].map(([x, v]) => `${x.toFixed(3)},${((1 - v) * 100).toFixed(2)}`).join(' '));
     svg.append(pl);
     box.append(svg);
     for (const k of ks) {
-      if (k.t > dur + EPS) continue;
+      if (k.t > dur + EPS || k.t < -EPS) continue;
       const p = el('div', { class: 'opk' + (k.id === state.selOkey ? ' sel' : ''), 'data-ok': k.id, style: `left:clamp(4px, ${X(k.t).toFixed(3)}%, calc(100% - 4px));top:${((1 - k.v) * 100).toFixed(2)}%`,
         title: `不透明度のキー：クリップの ${Math.round(k.t * fps) + 1} フレーム目、${Math.round(k.v * 100)}%\n上下のドラッグで不透明度、左右のドラッグで時間（Shift を押しながらだと、どちらか片方だけ）。Delete で削除` });
       p.addEventListener('pointerdown', (e) => { if (e.button !== 0 || document.body.classList.contains('mobile')) return; useTrack(tr); startOpKeyDrag(e, c, k, block, dur, tr); });
@@ -7248,7 +7248,7 @@
     const { c, dur } = tg, ks = c.opKeys, off = ks.length > 0 && !!tg.outside; let t = tg.t; const key = ks.length && !off ? opKeyNear(c, t) : null, h = 0.5 / fps;
     box.append(el('div', { class: 'group-title' }, ks.length ? '不透明度のアニメーション' : '不透明度',
       ks.length || c.op !== 1 ? el('button', { class: 'btn small', id: 'opResetBtn', title: 'このクリップの不透明度のキーをすべて消して、100% に戻す', onclick: (e) => resetOp(c, e.currentTarget) }, 'リセット') : null));
-    const go = (k) => { state.selOkey = k.id; seekTfTime(c, Math.min(k.t, dur)); opChanged(); };
+    const go = (k) => { state.selOkey = k.id; seekTfTime(c, clamp(k.t, 0, dur)); opChanged(); };
     if (off) box.append(el('p', { class: 'note' }, '再生位置が、このクリップの外にあります。'),
       el('button', { class: 'btn small', id: 'opHeadBtn', onclick: () => seekTfTime(c, 0) }, 'このクリップの頭へ移動して編集'));
     else {
@@ -7273,9 +7273,9 @@
       if (ks.length) box.append(el('div', { class: 'row tf-now' }, el('span', { class: 'lbl' }, '現在位置'), el('span', { title: 'クリップの頭から数えたフレーム' }, `${Math.min(Math.round(t * fps) + 1, clipOutFrames(c))} / ${clipOutFrames(c)} フレーム`),
         key ? el('span', { class: 'tf-onkey', title: 'この位置に、不透明度のキーがあります' }, '◆ キー') : el('span', { class: 'muted' }, '（キーの間）')));
       box.append(el('div', { class: 'row vol-row' }, el('span', { class: 'lbl' }, '不透明度'), sl, num, el('span', { class: 'muted' }, '%')));
-      const step = (dir) => { const k = dir < 0 ? ks.filter((x) => x.t < t - h).pop() : ks.find((x) => x.t > t + h); if (k) go(k); };
+      const step = (dir) => { const k = dir < 0 ? ks.filter((x) => x.t < t - h && x.t > -EPS).pop() : ks.find((x) => x.t > t + h); if (k) go(k); };
       box.append(el('div', { class: 'row tf-keybar' },
-        ks.length ? el('button', { class: 'btn small', title: '前の不透明度のキーへ', disabled: !ks.some((x) => x.t < t - h), onclick: () => step(-1) }, '◀◆') : null,
+        ks.length ? el('button', { class: 'btn small', title: '前の不透明度のキーへ', disabled: !ks.some((x) => x.t < t - h && x.t > -EPS), onclick: () => step(-1) }, '◀◆') : null,
         key ? el('button', { class: 'btn small on', id: 'opKeyBtn', title: 'この位置の不透明度のキーを削除', onclick: () => deleteOpKey(c, key.id) }, '◆ キーを削除')
           : el('button', { class: 'btn small', id: 'opKeyBtn', title: '現在位置に、いまの不透明度でキーを打つ', onclick: (e) => addOpKey(c, e.currentTarget) }, '◆ キーを打つ'),
         ks.length ? el('button', { class: 'btn small', title: '次の不透明度のキーへ', disabled: !ks.some((x) => x.t > t + h), onclick: () => step(1) }, '◆▶') : null));
@@ -7289,10 +7289,10 @@
     if (ks.length) {
       const ul = el('ul', { class: 'key-list', id: 'opKeyList' });
       for (const k of ks) {
-        const out = k.t > dur + EPS;
-        ul.append(el('li', { class: (k === key ? 'sel' : '') + (out ? ' out-range' : ''), title: out ? 'クリップが短くなったため、このキーの位置は使われていません' : 'クリックでこのキーへ移動', onclick: (e) => { if (!e.target.closest('input,button')) go(k); } },
+        const out = k.t > dur + EPS || k.t < -EPS;
+        ul.append(el('li', { class: (k === key ? 'sel' : '') + (out ? ' out-range' : ''), title: out ? 'クリップの範囲の外にあるキーです（イン点・アウト点を広げると、また出ます）' : 'クリックでこのキーへ移動', onclick: (e) => { if (!e.target.closest('input,button')) go(k); } },
           el('span', { class: 'dia', style: 'color:var(--op)' }, '◆'),
-          el('span', { class: 'grow' }, `${Math.round(k.t * fps) + 1} フレーム目`),
+          el('span', { class: 'grow' }, k.t < -EPS ? `頭の ${Math.round(-k.t * fps)} フレーム前` : `${Math.round(k.t * fps) + 1} フレーム目`),
           numInput(Math.round(k.v * 100), { step: 5, min: 0, max: 100, width: 58, onchange: (x) => { if (!blockedWhileRec()) { commit(); k.v = clamp(x / 100, 0, 1); } opChanged(); } }),
           el('span', { class: 'muted' }, '%'),
           el('button', { class: 'btn small danger', title: '削除', onclick: () => deleteOpKey(c, k.id) }, '✕')));
@@ -7763,10 +7763,11 @@
     stop();
     if (state.mode !== 'source') setMode('source');
     commit();
-    const hold = holdAround(c, which === 'in' ? inSide(c) : outSide(c), true); // となりの空白で受け止める
+    const hold = holdAround(c, which === 'in' ? inSide(c) : outSide(c), true), keys = headKeys(c, which === 'in' ? inSide(c) : outSide(c)); // となりの空白で受け止める
     drag(e, (ev) => {
       const t = srcTimeFromX(ev.clientX, c);
       if (which === 'in') setIn(c, t); else setOut(c, t);
+      keys();
       if (hold) settleLen(hold);
       // 映すのは、使う範囲の最初のフレーム / 最後のフレーム
       const b = srcBounds(c), ji = nearestBound(c, c.in), jo = nearestBound(c, c.out);
@@ -8140,7 +8141,7 @@
       // 動きのキー（◆）：クリックでその位置へ、ドラッグで時間をずらす
       const dur = end - start;
       for (const k of c.tfKeys) {
-        if (k.t > dur + EPS) continue;
+        if (k.t > dur + EPS || k.t < -EPS) continue;
         const on = curTf && curTf.clip === c && Math.abs(curTf.t - k.t) < 0.5 / settings.fps;
         const d = el('div', { class: 'tfk' + (on ? ' sel' : ''), style: `left:${pct(k.t, dur)}`, title: `スライドのキー ${fmt(k.t)}（クリックで移動・ドラッグで時間をずらす）` });
         d.addEventListener('pointerdown', (e) => { useTrack(tr); startTfKeyDrag(e, c, k, dur); });
@@ -8458,12 +8459,33 @@
   }
   // 数字・ボタンで長さを変えるとき：commit の代わりに呼ぶ。次に画面を描き直すとき（refreshAll）に、空白で受け止める
   let lenHold = null;
-  function commitLen(c, side, keep) { commit(); lenHold = holdAround(c, side, keep); }
+  function commitLen(c, side) { commit(); lenHold = holdAround(c, side); }
   function settleLen(h = lenHold) {
     if (h === lenHold) lenHold = null;
     if (!h) return;
     const { push } = h.apply();
     if (push > 0) toast(`空白が ${push} フレーム足りないので、後ろのクリップが、その分だけ後ろへずれました`, null, 3400);
+  }
+  /*
+   * イン点（逆再生は、アウト点）を変えて、クリップの頭の位置が動くとき：スライドと不透明度のキーを、絵からずれないように、その分だけずらす（1211o から）
+   *   キーの t は、クリップの頭から数えるので、そのままだと、切った分だけ絵とずれる。頭より前へ出たキー（t が負）は、消さずに隠す：
+   *   絵の動きは、切る前と同じ。範囲を元に戻すと、キーも元の所に出る。変える前に呼び、返ってきた関数を、変えたあとに呼ぶ（何度でも）
+   */
+  function headKeys(c, side) {
+    if (side !== 'L' || !(c.tfKeys.length || c.opKeys.length)) return () => {};
+    const L0 = clipOutFrames(c), base = [...c.tfKeys, ...c.opKeys].map((k) => [k, k.t]);
+    return () => {
+      const d = (clipOutFrames(c) - L0) / settings.fps;
+      for (const [k, t] of base) k.t = d ? snapOut(t + d) : t;
+      tfVersion++; opVersion++;
+    };
+  }
+  // イン点・アウト点を決める（fn が c.in / c.out を変える）：キーは絵に付けたまま、切った分は空白で受け止める
+  function cutRange(c, which, fn) {
+    const side = which === 'in' ? inSide(c) : outSide(c), hold = holdAround(c, side, true), keys = headKeys(c, side);
+    fn();
+    keys();
+    settleLen(hold);
   }
   const inSide = (c) => (c.reverse ? 'R' : 'L'), outSide = (c) => (c.reverse ? 'L' : 'R'); // イン点・アウト点は、タイムラインのどちらの端か（逆再生は、反対）
   const FULL_TIP = ' ／ 空白がなくなりました（Alt を押しながらだと、後ろのクリップをずらして続けます）';
@@ -8483,12 +8505,12 @@
     const which = (edge === 'L') !== !!c.reverse ? 'in' : 'out';
     const pxPerSec = progTl.getBoundingClientRect().width / tlDur();
     const x0 = e.clientX, in0 = c.in, out0 = c.out, sp = p.nominal;
-    let moved = false, hold = null;
+    let moved = false, hold = null, keys = null;
     grip.classList.add('active');
     drag(e, (ev) => {
       const fps = settings.fps;
       let dn = Math.round(((ev.clientX - x0) / pxPerSec) * fps); // 動かしたフレーム数（完成動画のフレーム）
-      if (!moved) { if (!dn) return; moved = true; commit(); hold = holdAround(c, edge); }
+      if (!moved) { if (!dn) return; moved = true; commit(); hold = holdAround(c, edge); keys = headKeys(c, edge); }
       const free = !hold || ev.altKey, room = free ? Infinity : hold.room, up = edge === 'R' ? 1 : -1; // up：長くなる向き
       let want, full = false;
       const set = () => {
@@ -8501,6 +8523,7 @@
       if (dn * up > room) { dn = room * up; full = true; }
       set();
       while (!free && dn * up > 0 && hold.grown() > room) { dn -= up; full = true; set(); } // 元の動画のフレームの区切りの都合で、1 フレーム多くなったとき
+      keys();
       const held = hold ? hold.apply(free) : null;
       // 元の動画の端・反対側の点に当たって、これ以上は動かないか（端の押し込みを、そこで止める）
       const sb = srcBounds(c), wj = nearestBound(c, want);
@@ -9529,10 +9552,9 @@
     const pos = currentSourcePos();
     if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
-    commitLen(c, inSide(c), true);
-    setIn(c, srcBounds(c)[j]); // いま映っているフレームから
+    commit();
+    cutRange(c, 'in', () => setIn(c, srcBounds(c)[j])); // いま映っているフレームから
     toast(`イン点：${nearestBound(c, c.in) + 1} フレーム目から（${fmt(c.in)}）`);
-    settleLen();
     if (state.mode === 'program') seekProgram(state.progT);
     refreshAll();
   }
@@ -9540,10 +9562,9 @@
     const pos = currentSourcePos();
     if (pickedElsewhere(pos) || !pos) return;
     const c = pos.clip, j = srcFrameAt(c, pos.t);
-    commitLen(c, outSide(c), true);
-    setOut(c, srcBounds(c)[j + 1]); // いま映っているフレームまで（そのフレームを含む）
+    commit();
+    cutRange(c, 'out', () => setOut(c, srcBounds(c)[j + 1])); // いま映っているフレームまで（そのフレームを含む）
     toast(`アウト点：${nearestBound(c, c.out)} フレーム目まで（${fmt(c.out)}）`);
-    settleLen();
     if (state.mode === 'program') seekProgram(state.progT);
     refreshAll();
   }
@@ -11035,7 +11056,7 @@
           : k0.ease && k1.ease ? `${u}*${u}*(3-2*${u})`
           : k0.ease ? `${u}*${u}*(2-${u})`
           : `${u}*(1+${u}-${u}*${u})`;
-        e = `if(lt(ld(0),${ffNum(k1.t)}),(st(1,(ld(0)-${ffNum(k0.t)})/${ffNum(dt)});${ffNum(k0[p])}+(${ffNum(k1[p] - k0[p])})*${f}),${e})`;
+        e = `if(lt(ld(0),${ffNum(k1.t)}),(st(1,(ld(0)-(${ffNum(k0.t)}))/${ffNum(dt)});${ffNum(k0[p])}+(${ffNum(k1[p] - k0[p])})*${f}),${e})`;
       }
       return `if(lt(ld(0),${ffNum(sub[0].t)}),${ffNum(sub[0][p])},${e})`;
     };
@@ -13229,7 +13250,7 @@
       keys: (Array.isArray(d.keys) ? d.keys : []).map((k) => ({ ...k, id: uid() })),
       tfKeys: (Array.isArray(d.tfKeys) ? d.tfKeys : []).map((k) => ({ ...k, id: uid() })),
       tf: { ...tfDefault(), ...(d.tf || {}) }, key: { ...keyDefault(), ...(d.key || {}) },
-      op: clamp(num(d.op, 1), 0, 1), opKeys: (volFromDoc(d.opKeys, Infinity) || []).map((k) => ({ ...k, v: Math.min(1, k.v) })),
+      op: clamp(num(d.op, 1), 0, 1), opKeys: (volFromDoc(d.opKeys, Infinity, -Infinity) || []).map((k) => ({ ...k, v: Math.min(1, k.v) })),
     });
     c.marks = marksFromDoc(d.marks);
     c.pm = d.pm && window.PersonMask.get(d.pm.id) ? { id: d.pm.id, mode: ['person', 'bg'].includes(d.pm.mode) ? d.pm.mode : 'off', grow: clamp(num(d.pm.grow, 0), -10, 10), soft: clamp(num(d.pm.soft, 1.5), 0, 20), fit: d.pm.fit !== false } : null;
@@ -13247,12 +13268,12 @@
     if (num(d.out, dur) > dur + 1e-3) c.keys = c.keys.filter((k) => k.t > c.in + EPS && k.t < c.out - EPS);
   }
   // 保存してある音量のキー [[t, v], …] を読む。おかしなものは除く
-  function volFromDoc(list, d) {
+  function volFromDoc(list, d, from = 0) { // from：いちばん前の時刻。クリップの不透明度は、頭より前に隠れているキーもある（headKeys）
     const num = (x) => typeof x === 'number' && isFinite(x), out = [];
     for (const k of Array.isArray(list) ? list : []) {
-      if (!Array.isArray(k) || !num(k[0]) || !num(k[1]) || k[0] < -EPS || k[0] > d + EPS || out.some((x) => Math.abs(x.t - k[0]) < 1e-4)) continue;
-      const s = snapOut(Math.max(0, k[0])); // OTIO は、1000 分の 1 秒に丸めてあるので、フレームの頭に戻す
-      out.push({ id: uid(), t: Math.abs(s - k[0]) < 0.002 ? s : Math.max(0, k[0]), v: clamp(k[1], 0, 2) });
+      if (!Array.isArray(k) || !num(k[0]) || !num(k[1]) || k[0] < from - EPS || k[0] > d + EPS || out.some((x) => Math.abs(x.t - k[0]) < 1e-4)) continue;
+      const s = snapOut(Math.max(from, k[0])); // OTIO は、1000 分の 1 秒に丸めてあるので、フレームの頭に戻す
+      out.push({ id: uid(), t: Math.abs(s - k[0]) < 0.002 ? s : Math.max(from, k[0]), v: clamp(k[1], 0, 2) });
     }
     return out.length ? volSort(out) : null;
   }
