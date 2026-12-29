@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211k の画面で説明しています</span>
+    <span class="ver">版 1211m の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -242,7 +242,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <figcaption>パソコン用の画面（動画を 2 本読み込み、コンポジション表示にしたところ）</figcaption>
   </figure>
   <dl class="legend">
-    <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">開く</span>・<span class="ui">保存</span>（<a href="#project">プロジェクト</a>）、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。その右に、仕切り線をはさんで <span class="n">3</span> のボタンが続きます。書き出しの進み具合と結果は、このバーのすぐ下（画面の左上）に出ます。ウインドウの幅がせまいとき（およそ 1620 より下）は、1 段に収まるように、ボタンの名前が短くなります（<span class="ui">＋ 新規</span>、<span class="ui">？</span>、<span class="ui">倍率表示</span>、<span class="ui">サムネイル</span>）。</dd>
+    <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">開く</span>・<span class="ui">保存</span>（<a href="#project">プロジェクト</a>）、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。その右に、仕切り線をはさんで <span class="n">3</span> のボタンが続きます。書き出しの進み具合と結果は、このバーのすぐ下（画面の左上）に出ます。ウインドウの幅がせまいとき（およそ 1680 より下）は、1 段に収まるように、ボタンの名前が短くなります（<span class="ui">＋ 新規</span>、<span class="ui">？</span>、<span class="ui">倍率表示</span>、<span class="ui">サムネイル</span>）。</dd>
     <dt><span class="n">2</span></dt><dd><b>ソース</b>読み込んだ素材の置き場です。動画の追加と、素材の一覧があります。検索・タグで絞り込んだり、一覧を動画ビューの所まで広げたりできます（→ <a href="#srcwide">4 章</a>）。素材を、下のコンポジションタイムラインへドラッグして、タイムラインを組み立てます（→ <a href="#place">タイムラインに置く</a>）。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
@@ -1019,7 +1019,27 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <p>鉛筆の線は、<b>チェック動画の録画には入りますが、通常レンダリングには入りません</b>。通常レンダリングにも入れたいときは、下の「静止画として置く」を使います。</p>
   </div>
 
-  <h4 id="pencilstill">書き込みを、静止画としてタイムラインに置く</h4>
+  <h3 id="path">きれいな曲線を引く（パス）</h3>
+  <p>点を置いていくと、なめらかな曲線でつながります（1211m から）。軌道や、フォルムの直しを、手の震えなしで書きたいときに使います。</p>
+  <figure>
+    <img src="manual-img/path.webp" width="1190" height="637" alt="パスをオンにして、動画ビューに 5 つの点を置き、放物線のような赤い曲線を引いた画面。選んでいる点から、黄色いハンドルが出ている。右のパネルにパスのメニューが出ている">
+    <figcaption>青い点が、選んでいる点。黄色い丸（ハンドル）をドラッグすると、曲がり方が変わります</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>上のバーの <span class="ui">パス</span>（<span class="ui">✎ 鉛筆</span> の隣。または <kbd>Shift</kbd>+<kbd>p</kbd>）をオンにします。</p></li>
+    <li><p>動画ビューを、順に押していきます。押した所を通る曲線になります。<b>押したままドラッグ</b>すると、その点の曲がり方を、自分で決められます。</p></li>
+    <li><p>必要なら直します。点をドラッグで移動、点を押すと出る黄色いハンドルをドラッグで、曲がり方を変えられます。</p></li>
+    <li><p><kbd>Enter</kbd>（または、最後の点をもう一度押す）で確定します。続けて押すと、次の線が始まります。</p></li>
+  </ol>
+  <ul>
+    <li><b>閉じる</b>：点が 3 つ以上あるとき、始めの点を押すと、輪になります（円周に 4 つ置くと、ほぼ円になります）。</li>
+    <li><b>角にする</b>：点を選んで <span class="ui">角にする</span>（または <kbd>Alt</kbd> を押しながら点を押す）。もう一度で、曲線に戻ります。</li>
+    <li><b>片側だけ曲げる</b>：<kbd>Alt</kbd> を押しながら、ハンドルをドラッグします。</li>
+    <li><b>点を消す</b>：点を選んで <kbd>Delete</kbd>。<b>1 つ戻す</b>：<kbd>Ctrl</kbd>+<kbd>z</kbd>。確定した直後に戻すと、もう一度、点を直せます。</li>
+    <li>色・太さ・消しゴム・全部消す・<a href="#pencilstill">静止画として置く</a>は、鉛筆と同じです。録画に入り、通常レンダリングには入らないことも、同じです。点とハンドルは、録画には入りません。</li>
+  </ul>
+
+  <h3 id="pencilstill">書き込みを、静止画としてタイムラインに置く</h3>
   <p>画面に書いた線は、そのままでは再生しても動かず、プロジェクトにも保存されません。<b>静止画として置く</b>と、線だけの透明な絵のクリップになり、決めたフレームの間だけ、映像の上に出ます。</p>
   <ol class="steps">
     <li><p>書き込みを出したいフレームに合わせて、鉛筆で書きます。</p></li>
@@ -1168,6 +1188,25 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>保存できなかったときは、パネルが自動で開き、そこのボタンから保存し直せます。</li>
   </ul>
   <p>ファイル名は、<code>joined_日時.mp4</code> のように自動で付きます（保存先を聞かれたときは、その場で変えられます）。</p>
+
+  <h3 id="board">カットの頭の絵を、画像で書き出す（AI に渡す絵コンテ）</h3>
+  <p>タイムラインに並んだ<b>カットの頭</b>の絵を、順番に 1 枚ずつ、画像で保存できます（1211l から）。トラックを重ねた完成の絵に、テキストツールで書いた文字も入ります。</p>
+  <figure>
+    <img src="manual-img/board.webp" width="1440" height="900" alt="絵コンテ出力の画面。枚数と大きさ、クリップの始まりの数、ファイル名を書く欄、できる名前の見本、出力する・やめるのボタンがある">
+    <figcaption>コンポジションタイムラインの見出しの「絵コンテ」を押すと出る画面</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>コンポジション表示にして、コンポジションタイムラインの見出しの <span class="ui">▦ 絵コンテ</span>（<span class="ui">OTIO</span> の隣。幅が狭いときは <span class="ui">▦</span> だけ）を押します。</p></li>
+    <li><p><b>ファイル名</b>を確かめます。はじめは「プロジェクト名 + <code>cut***</code>」で、<code>***</code> の所が、カットの番号（<code>001</code> から）になります。自由に書き替えられます（例：<code>ep01_***_board</code> → <code>ep01_001_board.png</code>）。<code>***</code> を消したときは、うしろに番号が付きます。</p></li>
+    <li><p><span class="ui">出力する</span> を押して、保存するフォルダを選びます。同じ名前のファイルがあるときは、上書きするかどうかを聞きます。</p></li>
+  </ol>
+  <ul>
+    <li><b>どのフレームが出るか</b>：表示しているトラック（A・B・C と、追加したトラック）の、クリップが始まるフレーム全部です。クリップを切った所も入ります。いくつかのトラックが同じフレームで切り替わるときは、1 枚にまとめます。空白の始まりは、数えません。</li>
+    <li><b>テキスト</b>：カットの頭のフレームに出ている文字だけが入ります。途中から出る文字があるときは、この画面で知らせるので、文字の始まりを、カットの頭にそろえてください。</li>
+    <li><b>入らないもの</b>：非表示のトラック、倍率・フレーム番号・サムネイル表示、構図ガイド、鉛筆の書き込み（静止画としてトラックに置いたものは、入ります）。</li>
+    <li>大きさは、出力サイズと同じです。形式（PNG / JPG）は、<span class="ui">⚙ 環境設定</span> の <b>画像保存</b> の形式を使います。</li>
+    <li>フォルダを選べない環境（Safari・Firefox など）では、1 つの ZIP ファイルにまとめて保存します。録画中は、押せません。スマホ用の画面には、このボタンはありません。</li>
+  </ul>
 
   <h3 id="otio">編集結果を、OTIO のファイルで書き出す（ほかの編集ソフトへ渡す）</h3>
   <p>タイムラインの<b>並び・時間・速さ</b>を、OTIO（OpenTimelineIO。拡張子 <code>.otio</code>）のファイルに書き出せます（1210zo から）。OTIO は、編集ソフトの間で、タイムラインを受け渡すための形式です。DaVinci Resolve など、OTIO を読める編集ソフトで開くと、同じ並びのタイムラインができます（読み込みは、<a href="#otioin">この下</a>）。<b>動画そのものは入りません</b>（「どの素材の、どこからどこまでを、どの順に」だけを書いた、小さなファイルです）。</p>
@@ -1432,6 +1471,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h3>鉛筆</h3>
   <div class="tbl"><table class="keys">
     <tr><td><kbd>p</kbd></td><td>鉛筆のオン／オフ</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>p</kbd></td><td>パスのオン／オフ（引いている間は、<kbd>Enter</kbd> で確定、<kbd>Delete</kbd> で点を消す）</td></tr>
     <tr><td><kbd>e</kbd></td><td>ペン／消しゴムの切り替え</td></tr>
     <tr><td><kbd>c</kbd></td><td>書き込みを全部消す</td></tr>
   </table></div>
@@ -1519,7 +1559,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211k）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211m）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

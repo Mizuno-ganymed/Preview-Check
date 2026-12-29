@@ -688,6 +688,7 @@
     if (tfTool.on) drawTfBox(dpr);
     if (maskTool.on) drawMaskOutline(dpr);
     if (textTool.on) drawTextSel(dpr);
+    if (anno.draft) drawPathEdit(dpr);
   }
   // 動きツールで動かすクリップ（再生位置のクリップ）と、その頭からの時間
   function tfToolTarget() {
@@ -2836,7 +2837,9 @@
   //   stroke: { tool: 'pen' | 'eraser', color, width（1080p 換算の px）, pts: [[x, y], ...]（0〜1 の相対座標） }
   //   clear : { clear: true }（全部消す。これも元に戻せる）
   const anno = {
-    canvas: document.createElement('canvas'), on: false, tool: 'pen', color: '#ff3b30', width: 6,
+    canvas: document.createElement('canvas'), on: false, tool: 'pen', ink: 'pen', // ink：線を引く道具（'pen' 鉛筆 ／ 'path' パス）。消しゴムから戻る先
+    draft: null, cursor: null, base: document.createElement('canvas'), baseInk: false, // 引いている途中のパス（drawDraft）
+    color: '#ff3b30', width: 6,
     actions: [], redo: [], dirty: false, hasInk: false,
     len: 0, placing: false, // len：静止画として置く長さ（フレーム。0 = 決めていない）
   };
@@ -2861,6 +2864,7 @@
   }
   function drawStroke(g, st, from = 0) {
     const [W, H] = strokeStyle(g, st);
+    if (st.tool === 'path') { tracePath(g, pathSegs(st, W, H), st.closed); g.stroke(); return; }
     const p = st.pts;
     if (from === 0) { g.beginPath(); g.arc(p[0][0] * W, p[0][1] * H, g.lineWidth / 2, 0, Math.PI * 2); g.fill(); }
     if (p.length > 1) {
@@ -2878,9 +2882,15 @@
     let start = 0;
     for (let i = anno.actions.length - 1; i >= 0; i--) if (anno.actions[i].clear) { start = i + 1; break; }
     let ink = false;
-    for (let i = start; i < anno.actions.length; i++) { drawStroke(g, anno.actions[i]); if (anno.actions[i].tool === 'pen') ink = true; }
+    for (let i = start; i < anno.actions.length; i++) { drawStroke(g, anno.actions[i]); if (anno.actions[i].tool === 'pen' || anno.actions[i].tool === 'path') ink = true; }
     anno.hasInk = ink;
     anno.dirty = true;
+    if (anno.draft) { // 引いている途中のパス：ほかの書き込みを取っておいて、その上に描く
+      anno.base.width = anno.canvas.width; anno.base.height = anno.canvas.height;
+      anno.base.getContext('2d').drawImage(anno.canvas, 0, 0);
+      anno.baseInk = ink;
+      drawDraft();
+    }
   }
   function refreshScreen() {
     if (activeVideo) drawFrame(activeVideo); else drawFrame(null);
@@ -2891,11 +2901,24 @@
     if (anno.hasInk) sctx.drawImage(anno.canvas, 0, 0);
   }
   function updatePencilButtons() {
-    $('#penUndo').disabled = !anno.actions.length;
-    $('#penRedo').disabled = !anno.redo.length;
+    const d = anno.draft;
+    $('#penUndo').disabled = !anno.actions.length && !(d && d.hist.length);
+    $('#penRedo').disabled = d ? !d.redo.length && !d.again : !anno.redo.length;
     $('#penClear').disabled = $('#penPlace').disabled = !anno.hasInk;
     if (document.activeElement !== $('#penLen')) $('#penLen').value = anno.len || Math.max(1, toFrames(INK_SEC));
-    $('#toolPen').classList.toggle('on', anno.tool === 'pen');
+    const path = anno.ink === 'path';
+    $('#toolPen').classList.toggle('on', anno.tool !== 'eraser');
+    $('#toolPen').textContent = path ? 'パス' : '✎';
+    $('#toolPen').title = path ? 'パス' : 'ペン';
+    $('#pencilBtn').classList.toggle('on', anno.on && !path);
+    $('#pathBtn').classList.toggle('on', anno.on && path);
+    $('#propPencilName').textContent = path ? 'パス' : '✎ 鉛筆';
+    $('#propPencilNote').hidden = path;
+    $('#propPathNote').hidden = $('#pathRow').hidden = !path;
+    $('#pathDone').disabled = !(d && d.nodes.length > 1);
+    const q = d && d.nodes[d.sel];
+    $('#pathCorner').disabled = !q;
+    $('#pathCorner').textContent = q && q.t === 'corner' ? '曲線にする' : '角にする';
     $('#toolEraser').classList.toggle('on', anno.tool === 'eraser');
     stage.classList.toggle('eraser', anno.on && anno.tool === 'eraser');
   }
@@ -2904,18 +2927,31 @@
     if (on && tfTool.on) setTfTool(false, true);
     if (on && maskTool.on) setMaskTool(false, true);
     if (on && textTool.on) setTextTool(false, true);
+    if (!on) finishPath(); // 引いている途中のパスは、確定する
     anno.on = on;
-    $('#pencilBtn').classList.toggle('on', on);
     $('#pencilTools').hidden = !on;
     placeToolMenus(on);
     stage.classList.toggle('pencil', on);
     updatePencilButtons();
-    toast(on ? '鉛筆：プレビューをドラッグして書き込めます（p で終了）' : '鉛筆を終了しました');
+    const path = anno.ink === 'path';
+    toast(on ? (path ? PATH_HELP : '鉛筆：プレビューをドラッグして書き込めます（p で終了）') : path ? 'パスを終了しました' : '鉛筆を終了しました', null, on && path ? 3500 : undefined);
   }
+  const PATH_HELP = 'パス：押した所に点を置くと、なめらかな曲線でつながります\n（Enter か、最後の点をもう一度押すと確定。Shift+P で終了）';
   function setTool(tool) {
+    if (tool !== 'path') finishPath();
+    const was = anno.ink;
     anno.tool = tool;
+    if (tool !== 'eraser') anno.ink = tool;
     if (!anno.on) setPencil(true);
+    else if (was !== 'path' && tool === 'path') toast(PATH_HELP, null, 3500);
+    stage.classList.remove('path-hit');
     updatePencilButtons();
+  }
+  // 上のバーの「鉛筆」「パス」：押すとオン、もう一度押すとオフ。もう片方がオンのときは、切り替える
+  function toggleInk(ink) {
+    if (anno.on && anno.ink === ink) setPencil(false);
+    else if (!anno.on && anno.ink === ink) setPencil(true);
+    else setTool(ink);
   }
   function pushAction(a) {
     anno.actions.push(a);
@@ -2923,13 +2959,16 @@
     if (anno.actions.length > 500) anno.actions.shift();
   }
   function clearAnnotations() {
+    finishPath();
     if (!anno.hasInk) return;
     pushAction({ clear: true });
     redrawAnno();
     refreshScreen();
   }
   function undoAnno() {
-    if (!anno.actions.length || anno.placing) return;
+    if (anno.placing) return;
+    if (draftUndo()) return;
+    if (!anno.actions.length) { refreshScreen(); return; }
     const a = topOf(anno.actions);
     if (a.placed && onTimeline(a.placed)) { // 静止画として置いたところまで戻った：配置も、いっしょに戻す
       if (blockedWhileRec()) return;
@@ -2942,7 +2981,8 @@
     refreshScreen();
   }
   function redoAnno() {
-    if (!anno.redo.length || anno.placing) return;
+    if (anno.placing || draftRedo()) return;
+    if (!anno.redo.length) return;
     const a = topOf(anno.redo);
     if (a.placed && !onTimeline(a.placed)) { // 静止画として置いたところ：配置も、いっしょにやり直す
       if (blockedWhileRec()) return;
@@ -2957,7 +2997,235 @@
     const r = screen.getBoundingClientRect();
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
   }
+
+  // ====================================================================
+  // パスツール（1211m から）：点を置いて、なめらかな曲線を引く。書き込みの 1 つなので、色・太さ・消しゴム・静止画として置く は、鉛筆と同じ
+  // ====================================================================
+  /*
+   * 記録：{ tool: 'path', color, width, closed, nodes: [{ x, y, t, hi, ho }] }（座標は 0〜1。hi / ho は、点からの差）
+   *   t：'auto' 押しただけの点。前後の点から、曲線を自動で決める ／ 'smooth' ハンドルを引いた点（左右がまっすぐ） ／ 'free' ハンドルの左右が別々 ／ 'corner' 角
+   * 引いている間は anno.draft に持つ（点と曲線を直せる）。確定すると、書き込み（anno.actions）に入る
+   */
+  function pathSegs(st, W, H) {
+    const ns = st.nodes, n = ns.length, P = ns.map((q) => [q.x * W, q.y * H]), out = [];
+    if (n < 2) return out;
+    const has = (i) => st.closed || (i > 0 && i < n - 1);
+    // 自動の点の向き：前・いま・次の 3 点を通る円の接線（円周に点を置くと、円になる）
+    const tan = ns.map((q, i) => {
+      if (q.t !== 'auto' || !has(i)) return null;
+      const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
+      const d1 = Math.hypot(b[0] - a[0], b[1] - a[1]), d2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      if (d1 < 1e-6 || d2 < 1e-6) return null;
+      const x = ((b[0] - a[0]) / d1) * d2 + ((c[0] - b[0]) / d2) * d1, y = ((b[1] - a[1]) / d1) * d2 + ((c[1] - b[1]) / d2) * d1, l = Math.hypot(x, y);
+      return l < 1e-6 * (d1 + d2) ? [-(b[1] - a[1]) / d1, (b[0] - a[0]) / d1] : [x / l, y / l];
+    });
+    for (let i = 0; i < (st.closed ? n : n - 1); i++) {
+      const j = (i + 1) % n, a = P[i], b = P[j], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy), u = d ? [dx / d, dy / d] : [0, 0];
+      const man = (q, k) => (q[k] && (q.t === 'smooth' || q.t === 'free') ? [q[k][0] * W, q[k][1] * H] : null);
+      const arc = (t, s) => { if (!t) return null; const L = (s * d * (2 / 3)) / (1 + Math.max(0, t[0] * u[0] + t[1] * u[1])); return [t[0] * L, t[1] * L]; }; // 円弧に合う長さ
+      let h1 = man(ns[i], 'ho') || arc(tan[i], 1), h2 = man(ns[j], 'hi') || arc(tan[j], -1);
+      const flip = (h) => { const k = 2 * (h[0] * u[0] + h[1] * u[1]); return [h[0] - k * u[0], h[1] - k * u[1]]; }; // 端・角：反対側の曲がり方に、左右対称に合わせる
+      if (!h1 && !h2) { h1 = [dx / 3, dy / 3]; h2 = [-dx / 3, -dy / 3]; } else if (!h1) h1 = flip(h2); else if (!h2) h2 = flip(h1);
+      out.push([a, [a[0] + h1[0], a[1] + h1[1]], [b[0] + h2[0], b[1] + h2[1]], b]);
+    }
+    return out;
+  }
+  function tracePath(g, segs, closed) {
+    g.beginPath();
+    segs.forEach((s, i) => { if (!i) g.moveTo(...s[0]); g.bezierCurveTo(...s[1], ...s[2], ...s[3]); });
+    if (closed) g.closePath();
+  }
+  // 引いている線を、書き込みのキャンバスに描き直す（ほかの書き込みは anno.base に取ってあるので、点を動かしている間も軽い）
+  function drawDraft() {
+    const cv = anno.canvas, g = anno.ctx, d = anno.draft;
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.drawImage(anno.base, 0, 0);
+    if (d && d.nodes.length > 1) drawStroke(g, d);
+    anno.hasInk = anno.baseInk || !!(d && d.nodes.length > 1);
+    anno.dirty = true;
+  }
+  let draftRaf = 0;
+  function showDraft() {
+    if (!draftRaf) draftRaf = requestAnimationFrame(() => { draftRaf = 0; if (anno.draft) drawDraft(); refreshScreen(); drawOverlay(); });
+  }
+  const draftState = () => JSON.stringify([anno.draft.nodes, anno.draft.closed, anno.draft.sel]);
+  const setDraftState = (s) => { [anno.draft.nodes, anno.draft.closed, anno.draft.sel] = JSON.parse(s); };
+  function draftCommit(before) { const d = anno.draft; d.hist.push(before); d.redo.length = 0; d.again = false; }
+  // 確定する（点が 1 つだけなら、なかったことにする）
+  function finishPath() {
+    const d = anno.draft;
+    if (!d) return false;
+    anno.draft = null;
+    anno.cursor = null;
+    if (d.nodes.length > 1) pushAction({ tool: 'path', color: d.color, width: d.width, nodes: d.nodes, closed: d.closed, hist: d.hist });
+    redrawAnno();
+    refreshScreen();
+    drawOverlay();
+    return d.nodes.length > 1;
+  }
+  function draftUndo() {
+    const d = anno.draft;
+    if (!d) { // パスツールのときに戻すと、確定した線は、また直せるようになる
+      const a = topOf(anno.actions);
+      if (!(anno.on && anno.tool === 'path' && a && a.tool === 'path')) return false;
+      anno.actions.pop();
+      anno.draft = { tool: 'path', color: a.color, width: a.width, nodes: JSON.parse(JSON.stringify(a.nodes)), closed: a.closed, sel: a.nodes.length - 1, hist: a.hist.slice(), redo: [], again: true };
+      redrawAnno();
+    } else {
+      if (!d.hist.length) { anno.draft = null; redrawAnno(); return false; }
+      d.redo.push(draftState());
+      setDraftState(d.hist.pop());
+      d.again = false;
+    }
+    showDraft();
+    return true;
+  }
+  function draftRedo() {
+    const d = anno.draft;
+    if (!d) return false;
+    if (d.redo.length) { d.hist.push(draftState()); setDraftState(d.redo.pop()); showDraft(); return true; }
+    if (d.again) finishPath();
+    return d.again || d.nodes.length > 0;
+  }
+  function draftDelete() {
+    const d = anno.draft;
+    if (!d || !d.nodes.length) return;
+    const b = draftState(), i = clamp(d.sel, 0, d.nodes.length - 1);
+    draftCommit(b);
+    d.nodes.splice(i, 1);
+    if (d.nodes.length < 3) d.closed = false;
+    d.sel = Math.max(0, Math.min(i, d.nodes.length - 1));
+    showDraft();
+  }
+  function draftCorner(i = anno.draft ? anno.draft.sel : 0) {
+    const d = anno.draft, q = d && d.nodes[i];
+    if (!q) return;
+    draftCommit(draftState());
+    d.sel = i;
+    q.t = q.t === 'corner' ? 'auto' : 'corner';
+    q.hi = q.ho = null;
+    showDraft();
+  }
+  // 選んでいる点のハンドル（画面の px。点からの差）
+  function draftHandles(W, H) {
+    const d = anno.draft, n = d.nodes.length, q = d.nodes[d.sel];
+    if (!q || q.t === 'corner') return {};
+    const s = pathSegs(d, W, H), i = d.sel, a = [q.x * W, q.y * H], o = {};
+    const inS = i > 0 ? s[i - 1] : d.closed ? s[n - 1] : null, outS = i < n - 1 || d.closed ? s[i] : null;
+    if (inS) o.hi = [inS[2][0] - a[0], inS[2][1] - a[1]]; else if (q.hi) o.hi = [q.hi[0] * W, q.hi[1] * H];
+    if (outS) o.ho = [outS[1][0] - a[0], outS[1][1] - a[1]]; else if (q.ho) o.ho = [q.ho[0] * W, q.ho[1] * H];
+    return o;
+  }
+  // 押した所にあるもの：{ h: 'hi' | 'ho' }（ハンドル） ／ { i }（点）
+  function draftHit(e) {
+    const d = anno.draft;
+    if (!d || !d.nodes.length) return null;
+    const r = screen.getBoundingClientRect(), W = r.width, H = r.height, x = e.clientX - r.left, y = e.clientY - r.top, tol = e.pointerType === 'touch' ? 18 : 9;
+    const h = draftHandles(W, H), q = d.nodes[d.sel];
+    let best = null, bd = tol;
+    const near = (px, py, v) => { const k = Math.hypot(px - x, py - y); if (k < bd) { bd = k; best = v; } };
+    d.nodes.forEach((p, i) => near(p.x * W, p.y * H, { i }));
+    if (!best) for (const k of ['hi', 'ho']) if (h[k]) near(q.x * W + h[k][0], q.y * H + h[k][1], { h: k });
+    return best;
+  }
+  function startPath(e) {
+    syncAnnoSize();
+    let d = anno.draft, hit = draftHit(e);
+    if (d && d.closed && !hit) { finishPath(); d = null; } // 閉じた線の外を押した：確定して、次の線を始める
+    const p0 = screenPoint(e), x0 = e.clientX, y0 = e.clientY;
+    if (!d) {
+      d = anno.draft = { tool: 'path', color: anno.color, width: anno.width, nodes: [], closed: false, sel: 0, hist: [], redo: [] };
+      redrawAnno();
+    }
+    const before = draftState();
+    let moved = false, saved = false;
+    const save = () => { if (!saved) { saved = true; draftCommit(before); } };
+    const far = (ev) => (moved = moved || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4);
+    anno.cursor = null;
+    if (hit && hit.i != null && e.altKey) { e.preventDefault(); draftCorner(hit.i); return; }
+    if (!hit) { // 点を置く。そのままドラッグすると、曲線の向きと強さ（ハンドル）
+      save();
+      const q = { x: p0[0], y: p0[1], t: 'auto', hi: null, ho: null };
+      d.nodes.push(q);
+      d.sel = d.nodes.length - 1;
+      showDraft();
+      drag(e, (ev) => {
+        if (!far(ev)) return;
+        const p = screenPoint(ev);
+        q.t = 'smooth'; q.ho = [p[0] - q.x, p[1] - q.y]; q.hi = [-q.ho[0], -q.ho[1]];
+        showDraft();
+      }, null, { capture: stage });
+      return;
+    }
+    if (hit.h) { // ハンドルを動かす。Alt を押しながらだと、片側だけ
+      const q = d.nodes[d.sel], r = screen.getBoundingClientRect(), W = r.width, H = r.height, h = draftHandles(W, H), other = hit.h === 'hi' ? 'ho' : 'hi';
+      drag(e, (ev) => {
+        if (!far(ev)) return;
+        save();
+        const p = screenPoint(ev), v = [(p[0] - q.x) * W, (p[1] - q.y) * H], l = Math.hypot(...v) || 1;
+        const free = ev.altKey || q.t === 'free', ol = h[other] ? Math.hypot(...h[other]) : l;
+        const o = free ? h[other] : [(-v[0] / l) * ol, (-v[1] / l) * ol];
+        q.t = free ? 'free' : 'smooth';
+        q[hit.h] = [v[0] / W, v[1] / H];
+        q[other] = o ? [o[0] / W, o[1] / H] : null;
+        showDraft();
+      }, null, { capture: stage });
+      return;
+    }
+    // 点：ドラッグで動かす。押しただけのときは、始めの点なら閉じる、最後の点なら確定（ダブルクリックでも）
+    const i = hit.i, q = d.nodes[i], n = d.nodes.length, o = [q.x - p0[0], q.y - p0[1]];
+    d.sel = i;
+    showDraft();
+    drag(e, (ev) => {
+      if (!far(ev)) return;
+      save();
+      const p = screenPoint(ev);
+      q.x = p[0] + o[0]; q.y = p[1] + o[1];
+      showDraft();
+    }, () => {
+      if (moved || d.closed || anno.draft !== d) return;
+      if (i === 0 && n > 2) { save(); d.closed = true; showDraft(); toast('線を閉じました（Enter で確定）'); } else if (i === n - 1 && n > 1) finishPath();
+    }, { capture: stage });
+  }
+  function pathHover(e) {
+    if (!anno.on || anno.tool !== 'path') return;
+    const hit = e && !e.buttons ? draftHit(e) : null;
+    anno.cursor = e && !e.buttons && e.pointerType !== 'touch' && !hit ? screenPoint(e) : null;
+    stage.classList.toggle('path-hit', !!hit);
+    if (anno.draft) drawOverlay();
+  }
+  stage.addEventListener('pointermove', pathHover);
+  stage.addEventListener('pointerleave', () => pathHover(null));
+  // 点・ハンドル・次の線の見当（画面に重ねるだけ。録画にも、置いた絵にも入らない）
+  function drawPathEdit(dpr) {
+    const d = anno.draft;
+    if (!d || !d.nodes.length) return;
+    const g = octx, W = overlay.width, H = overlay.height, two = (f) => { g.strokeStyle = '#000a'; g.lineWidth = 3 * dpr; f(); g.strokeStyle = '#fff'; g.lineWidth = 1.2 * dpr; f(); };
+    g.save();
+    if (anno.cursor && !d.closed) {
+      const s = pathSegs({ nodes: [...d.nodes, { x: anno.cursor[0], y: anno.cursor[1], t: 'auto' }] }, W, H);
+      g.setLineDash([5 * dpr, 4 * dpr]);
+      two(() => { tracePath(g, s.slice(-1)); g.stroke(); });
+      g.setLineDash([]);
+    }
+    const q = d.nodes[d.sel], h = draftHandles(W, H);
+    for (const k of ['hi', 'ho']) {
+      if (!h[k]) continue;
+      const a = [q.x * W, q.y * H], b = [a[0] + h[k][0], a[1] + h[k][1]];
+      two(() => { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); });
+      g.beginPath(); g.arc(...b, 4.5 * dpr, 0, 7); g.fillStyle = '#ffd60a'; g.fill(); g.strokeStyle = '#000'; g.lineWidth = dpr; g.stroke();
+    }
+    d.nodes.forEach((p, i) => {
+      const r = (i === d.sel ? 5 : 4) * dpr, x = p.x * W, y = p.y * H;
+      g.beginPath();
+      if (p.t === 'corner') g.rect(x - r, y - r, r * 2, r * 2); else g.arc(x, y, r, 0, 7);
+      g.fillStyle = i === d.sel ? '#4f8cff' : '#fff'; g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1.4 * dpr; g.stroke();
+    });
+    g.restore();
+  }
+
   function startStroke(e) {
+    if (anno.tool === 'path') { startPath(e); return; }
     syncAnnoSize();
     const st = { tool: anno.tool, color: anno.color, width: anno.width, pts: [screenPoint(e)] };
     const g = anno.ctx;
@@ -3041,7 +3309,8 @@
   async function placeInk(anchor) {
     if (blockedWhileRec() || anno.placing) return null;
     if (state.exporting) { toast('書き出し中です。終わってから置いてください', anchor); return null; }
-    if (!anno.hasInk) { toast('先に、鉛筆で書き込んでください', anchor); return null; }
+    finishPath();
+    if (!anno.hasInk) { toast('先に、鉛筆かパスで書き込んでください', anchor); return null; }
     anno.placing = true;
     try {
       stop();
@@ -4623,8 +4892,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211k'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-27 11:05:38'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211m'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 10:56:26'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -9426,6 +9695,7 @@
     webm: { description: 'WebM 動画', mime: 'video/webm', startIn: 'videos' },
     png: { description: 'PNG 画像', mime: 'image/png', startIn: 'pictures' },
     jpg: { description: 'JPEG 画像', mime: 'image/jpeg', startIn: 'pictures' },
+    zip: { description: 'ZIP ファイル', mime: 'application/zip', startIn: 'pictures' }, // 絵コンテの出力（1211l から）
     otio: { description: 'OpenTimelineIO', mime: 'application/json', startIn: 'documents' }, // 編集結果の書き出し（1210zo から）
   };
   const isImageExt = (ext) => ext === 'png' || ext === 'jpg';
@@ -9436,7 +9706,7 @@
     if (window.showSaveFilePicker && !(desktop && desktop.fs)) {
       try {
         const handle = await window.showSaveFilePicker({
-          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : ext === 'otio' ? 'motioncheck-otio' : 'clipjoiner-export', startIn: ty.startIn,
+          suggestedName: name, id: isImageExt(ext) ? 'checkeditor-frame' : ext === 'otio' ? 'motioncheck-otio' : ext === 'zip' ? 'motioncheck-board' : 'clipjoiner-export', startIn: ty.startIn,
           types: [{ description: ty.description, accept: { [ty.mime]: ext === 'jpg' ? ['.jpg', '.jpeg'] : ['.' + ext] } }],
         });
         return { kind: 'handle', handle, name: handle.name, label: handle.name };
@@ -9445,7 +9715,7 @@
         // 別のサイトの枠の中（公開ページ）などでは使えない：次の方法へ
       }
     }
-    if (desktop && desktop.fs) return chooseDesktopPath(name, ext === 'otio' ? 'otio' : isImageExt(ext));
+    if (desktop && desktop.fs) return chooseDesktopPath(name, ext === 'otio' || ext === 'zip' ? ext : isImageExt(ext));
     return { kind: 'download', name, label: name };
   }
   // デスクトップアプリ：保存先のパスを入れてもらう（前回のフォルダを覚えておく）
@@ -9458,7 +9728,7 @@
     msg.textContent = '';
     msg.classList.remove('ng');
     const okLabel = image ? 'ここに保存' : 'ここに保存して書き出す';
-    const what = image === 'project' ? 'プロジェクト' : image === 'otio' ? 'OTIO のファイル' : '画像';
+    const what = image === 'project' ? 'プロジェクト' : image === 'otio' ? 'OTIO のファイル' : image === 'zip' ? '絵コンテ（ZIP）' : '画像';
     ok.textContent = okLabel;
     $('#saveDialogText').textContent = image ? `${what}を保存する場所とファイル名です。` : '書き出した動画を保存する場所とファイル名です。書き出しが終わると、ここにそのまま保存します。';
     d.showModal();
@@ -10210,7 +10480,7 @@
     $('#renderVeil').classList.toggle('on', !!on);
     if (!on) return;
     $('#renderVeilTitle').textContent = title;
-    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : title === NEST_TITLE ? 'プロジェクトの読み込みをやめます' : 'キャッシュの作成をやめます';
+    $('#renderVeilCancel').title = title === 'レンダリング中' ? 'レンダリングをやめます（保存しません）' : title === BOARD_TITLE ? '絵コンテの出力をやめます' : title === NEST_TITLE ? 'プロジェクトの読み込みをやめます' : 'キャッシュの作成をやめます';
     const r = clamp(ratio, 0, 1);
     $('#renderVeilBar').style.width = (r * 100).toFixed(1) + '%';
     $('#renderVeilPct').textContent = Math.floor(r * 100) + '%';
@@ -11904,6 +12174,162 @@
   }
 
   // ====================================================================
+  // 絵コンテの出力（1211l から）：カットの頭の絵を、順番に画像で保存する
+  // ====================================================================
+  /*
+   * 表示しているトラック（A・B・C …）のどれかで、クリップが始まるフレームを「カットの頭」として、その時の完成した絵（重ね合わせ＋テキスト）を 1 枚ずつ保存する。
+   *   ・同じフレームで、いくつかのトラックが切り替わるときは、1 枚にまとめる。空白の始まりは、カットに数えない
+   *   ・倍率・フレーム番号・サムネイル表示・鉛筆の書き込み（その場限りのもの）は入らない（AI に渡す絵なので）
+   *   ・保存：フォルダを選べるブラウザは、選んだフォルダへ 1 枚ずつ。選べないとき（スマホ・別のサイトの枠の中・デスクトップアプリなど）は、1 つの ZIP
+   */
+  const BOARD_TITLE = '絵コンテを出力中';
+  function boardCuts() {
+    buildPieces();
+    const vis = tracks.filter((tr) => tr.visible && tr.pieces.length), at = new Set(), by = [];
+    for (const tr of vis) {
+      const own = new Set();
+      let last = null;
+      for (const p of tr.pieces) { if (p.clip !== last && !p.clip.gap) own.add(p.f0); last = p.clip; }
+      own.forEach((f) => at.add(f));
+      by.push({ id: tr.id, n: own.size });
+    }
+    return { frames: [...at].sort((a, b) => a - b), by };
+  }
+  const boardDefaultName = () => `${(project.name || '').replace(/[*＊]/g, '_')}cut***`;
+  // 名前の「***」を、番号にする（なければ、うしろに 3 けた）。使えない文字は _ に
+  function boardFileName(pattern, i, n) {
+    const ext = settings.imgFormat === 'jpg' ? 'jpg' : 'png';
+    let s = String(pattern || '').trim().replace(/\.(png|jpe?g)$/i, '') || 'cut***';
+    if (!/[*＊]/.test(s)) s += '***';
+    const num = String(i + 1).padStart(Math.max(s.match(/[*＊]+/)[0].length, String(n).length), '0');
+    return s.replace(/[*＊]+/, '\u0000').replace(/[\\/:*＊?"<>|\u0001-\u001f]/g, '_').replace('\u0000', num) + '.' + ext;
+  }
+  function boardSummary() {
+    const { frames, by } = boardCuts(), n = frames.length, [W, H] = outputSize(), pat = $('#boardName').value, fps = settings.fps;
+    const list = $('#boardSummary'), li = (t) => el('li', {}, t);
+    list.innerHTML = '';
+    list.append(li(`${n} 枚（${W} × ${H}・${imgFormatLabel()}）`), li(`クリップの始まり：${by.map((b) => `${b.id} ${b.n}`).join('・')}${by.reduce((s, b) => s + b.n, 0) > n ? '（同じフレームの切れ目は、1 枚にまとめます）' : ''}`));
+    $('#boardPreview').textContent = n ? boardFileName(pat, 0, n) + (n > 1 ? ` 〜 ${boardFileName(pat, n - 1, n)}` : '') : '';
+    const ng = [], shown = texts.filter((x) => x.text);
+    if (shown.length && !textTool.visible) ng.push('テキストは、いま非表示なので、絵に入りません（入れるときは、テキストの目のボタンで表示してください）');
+    else {
+      const miss = shown.filter((x) => !frames.some((f) => textShownAt(x, f / fps)));
+      if (miss.length) ng.push(`カットの頭に出ていないテキストが ${miss.length} つあり、絵に入りません：${miss.slice(0, 3).map((x) => `「${x.text.replace(/\s+/g, ' ').slice(0, 12)}」`).join('')}${miss.length > 3 ? ' ほか' : ''}。入れるときは、テキストの始まりを、カットの頭にそろえてください`);
+    }
+    const hid = tracks.filter((tr) => !tr.visible && tr.clips.some((c) => !c.gap)).map((tr) => tr.id);
+    if (hid.length) ng.push(`非表示のトラック（${hid.join('・')}）は、入りません`);
+    const wait = tracks.filter((tr) => tr.visible).flatMap((tr) => tr.clips).filter((c) => !c.ready).length;
+    if (wait) ng.push(`読み込みが終わっていないクリップ ${wait} 本は、入りません`);
+    $('#boardNote').hidden = !ng.length;
+    $('#boardNote').textContent = ng.join('\n');
+    $('#boardSave').disabled = !n;
+    return n;
+  }
+  function openBoardDialog() {
+    if (blockedWhileRec() || state.exporting) return;
+    stop();
+    applyOutputSize();
+    if (!boardCuts().frames.length) { toast('絵コンテにするものがありません（先に、タイムラインにクリップを置いてください）', $('#boardBtn'), 3000); return; }
+    const inp = $('#boardName');
+    inp.value = boardDefaultName();
+    boardSummary();
+    $('#boardHow').textContent = canPickBoardDir() ? '「出力する」を押すと、保存するフォルダを選ぶ画面が出ます。' : 'この環境では、フォルダへまとめて保存できないので、1 つの ZIP ファイルにして保存します。';
+    $('#boardDialog').showModal();
+    inp.focus();
+    inp.setSelectionRange(0, inp.value.length - 3); // 「***」の前までを選んでおく
+  }
+  const canPickBoardDir = () => canPickDir();
+  // 1 枚の絵を、選んである形式のファイルにする
+  async function boardBlob(cv) {
+    const jpg = settings.imgFormat === 'jpg';
+    const b = await new Promise((res) => (jpg ? cv.toBlob(res, 'image/jpeg', IMG_JPG_QUALITY) : cv.toBlob(res, 'image/png')));
+    if (!b) throw new Error('絵を作れませんでした（絵が大きすぎる可能性があります）');
+    return b;
+  }
+  // 圧縮なしの ZIP（絵は、もう圧縮されているため）。名前は UTF-8
+  async function zipStore(files) {
+    const table = new Uint32Array(256).map((_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+    const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const out = [], dir = [];
+    let pos = 0;
+    for (const f of files) {
+      const u8 = new Uint8Array(await f.blob.arrayBuffer()), name = new TextEncoder().encode(f.name);
+      let crc = -1;
+      for (let i = 0; i < u8.length; i++) crc = table[(crc ^ u8[i]) & 255] ^ (crc >>> 8);
+      const head = (central) => {
+        const v = new DataView(new ArrayBuffer(central ? 46 : 30));
+        let o = 0;
+        const w2 = (n) => { v.setUint16(o, n, true); o += 2; }, w4 = (n) => { v.setUint32(o, n >>> 0, true); o += 4; };
+        w4(central ? 0x02014b50 : 0x04034b50);
+        if (central) w2(20);
+        w2(20); w2(0x0800); w2(0); w2(time); w2(date); w4(crc ^ -1); w4(u8.length); w4(u8.length); w2(name.length); w2(0);
+        if (central) { w2(0); w2(0); w2(0); w4(0); w4(pos); }
+        return v.buffer;
+      };
+      dir.push(head(true), name);
+      out.push(head(false), name, f.blob);
+      pos += 30 + name.length + u8.length;
+    }
+    const size = dir.reduce((n, x) => n + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, pos, true);
+    return new Blob([...out, ...dir, e.buffer], { type: 'application/zip' });
+  }
+  async function saveBoard() {
+    if (state.exporting || blockedWhileRec()) return false;
+    const { frames } = boardCuts(), n = frames.length;
+    if (!n) return false;
+    const pat = $('#boardName').value, names = frames.map((_, i) => boardFileName(pat, i, n));
+    // ※ フォルダを選ぶ画面は、押した直後にしか出せない。この前に await を入れないこと
+    let dir = null, target = null;
+    if (canPickBoardDir()) {
+      try { dir = await window.showDirectoryPicker({ id: 'motioncheck-board', mode: 'readwrite', startIn: 'pictures' }); }
+      catch (e) {
+        if (e && e.name === 'AbortError') return false; // やめた（画面は出したまま）
+        dir = null; // 使えない環境：ZIP へ
+      }
+    }
+    if (dir) {
+      let same = 0;
+      for (const f of names) { try { await dir.getFileHandle(f); same++; } catch { /* まだない */ } }
+      if (same && !(await askDialog(`「${dir.name}」に、同じ名前のファイルが ${same} 個あります。\n上書きしますか？`, '上書きする'))) return false;
+    } else {
+      target = await chooseSaveTarget('zip', boardFileName(pat, 0, n).replace(/\d+(?=\D*$)/, '').replace(/\.\w+$/, '') + '.zip');
+      if (!target) return false;
+    }
+    if (state.exporting) return false;
+    $('#boardDialog').close();
+    stop();
+    applyOutputSize();
+    const [W, H] = outputSize(), controller = new AbortController(), zip = [];
+    let done = 0;
+    setSrcWide(false);
+    state.exporting = { offline: true, controller, running: false };
+    setExportBusy(true);
+    const show = () => renderVeil(true, done / n, `${done} / ${n} 枚`, BOARD_TITLE);
+    show();
+    try {
+      await window.ClipJoinerOffline.stills(programJob(W, H), frames, async (cv, i) => {
+        const blob = await boardBlob(cv);
+        if (dir) await saveToTarget({ kind: 'dir', dir, name: names[i] }, blob); else zip.push({ name: names[i], blob });
+        done++;
+        show();
+      }, controller.signal);
+      if (!dir && (await saveToTarget(target, await zipStore(zip))) === false) return false;
+      toast(`絵コンテを ${n} 枚保存しました\n${dir ? `${dir.name} / ${names[0]}${n > 1 ? ` 〜 ${names[n - 1]}` : ''}` : target.label || target.name}`, null, 4500);
+      return true;
+    } catch (e) {
+      const part = dir && done ? `（${done} 枚は、もう保存してあります）` : '';
+      if (e && e.name === 'AbortError') toast(`絵コンテの出力を中止しました${part}`, null, 3000);
+      else { console.error(e); if (target && target.kind === 'path') showPermissionHelp(e); showMessage(`絵コンテを出力できませんでした${part}: ` + (target && target.kind === 'path' ? explainDesktopError(e) : (e && e.message) || e)); }
+      return false;
+    } finally {
+      state.exporting = null;
+      setExportBusy(false);
+      renderVeil(false);
+    }
+  }
+
+  // ====================================================================
   // OTIO（OpenTimelineIO）の読み込み（1210zp から）
   // ====================================================================
   /*
@@ -13293,6 +13719,11 @@
   $('#unusedBtn').addEventListener('click', (e) => { e.currentTarget.blur(); removeUnusedSources(e.currentTarget); });
   $('#tailBtn').addEventListener('click', (e) => { e.currentTarget.blur(); selectTail(null, e.shiftKey); });
   onTap($('#otioBtn'), () => openOtioDialog($('#otioBtn')));
+  onTap($('#boardBtn'), () => openBoardDialog());
+  $('#boardSave').addEventListener('click', () => { saveBoard(); });
+  $('#boardCancel').addEventListener('click', () => $('#boardDialog').close());
+  $('#boardName').addEventListener('input', boardSummary);
+  $('#boardName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#boardSave').click(); } });
   $('#otioSave').addEventListener('click', () => { saveOtio(); });
   $('#otioCancel').addEventListener('click', () => $('#otioDialog').close());
   $('#otioImport').addEventListener('click', () => { $('#otioDialog').close(); openProjectPick(); }); // 読み込み：「開く」と同じ（.otio を選ぶ）
@@ -13591,7 +14022,10 @@
   {
     $('#pipScaleBar').addEventListener('change', (e) => { settings.pipScale = +e.target.value; syncPipScaleUI(); if (activeVideo) drawFrame(activeVideo); });
   }
-  $('#pencilBtn').addEventListener('click', () => setPencil(!anno.on));
+  $('#pencilBtn').addEventListener('click', () => toggleInk('pen'));
+  $('#pathBtn').addEventListener('click', () => toggleInk('path'));
+  $('#pathDone').addEventListener('click', (e) => { e.currentTarget.blur(); finishPath(); });
+  $('#pathCorner').addEventListener('click', (e) => { e.currentTarget.blur(); draftCorner(); });
   $('#tfToolBtn').addEventListener('click', () => setTfTool(!tfTool.on));
   $('#maskToolBtn').addEventListener('click', () => setMaskTool(!maskTool.on));
   const maskEdit = (fn) => { if (blockedWhileRec()) { syncMaskTools(); return; } commit(); fn(activeTrack().mask); syncMaskTools(); drawOverlay(); renderLaneHeads(); };
@@ -13610,12 +14044,13 @@
   $('#penLen').addEventListener('change', (e) => { const n = Math.round(+e.target.value); anno.len = n >= 1 ? Math.min(n, 100000) : 0; e.target.value = anno.len || Math.max(1, toFrames(INK_SEC)); });
   $('#penUndo').addEventListener('click', undoAnno);
   $('#penRedo').addEventListener('click', redoAnno);
-  $('#toolPen').addEventListener('click', () => setTool('pen'));
+  $('#toolPen').addEventListener('click', () => setTool(anno.ink));
   $('#toolEraser').addEventListener('click', () => setTool('eraser'));
-  $('#penWidth').addEventListener('change', (e) => { anno.width = +e.target.value; });
+  $('#penWidth').addEventListener('change', (e) => { anno.width = +e.target.value; if (anno.draft) { anno.draft.width = anno.width; showDraft(); } });
   $$('#penColors .swatch').forEach((b) => b.addEventListener('click', () => {
     anno.color = b.dataset.color;
-    setTool('pen');
+    if (anno.draft) { anno.draft.color = anno.color; showDraft(); }
+    setTool(anno.ink);
     $$('#penColors .swatch').forEach((x) => x.classList.toggle('on', x === b));
   }));
   if (!offlineOk) { // 通常レンダリングが使えないブラウザ
@@ -14102,6 +14537,11 @@
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // パスを引いている間：Enter・Esc で確定、Delete で、選んでいる点を消す
+    if (anno.draft && anno.draft.nodes.length) {
+      if (k === 'Enter' || k === 'Escape') { e.preventDefault(); finishPath(); return; }
+      if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); draftDelete(); return; }
+    }
     const fps = settings.fps;
     if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'l', 'Escape'].includes(k)) {
       if (['i', 'o', 'k', 'b', 'x', 'm', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
@@ -14143,10 +14583,10 @@
       case '=': if (e.code === 'Equal' && state.mode === 'program' && !tlZoomOff()) { e.preventDefault(); tlZoomBy(TL_ZOOM_STEP); } break;
       case 'm': e.preventDefault(); setMode(state.mode === 'source' ? 'program' : 'source'); break;
       case '?': e.preventDefault(); openShortcuts(); break;
-      case 'p': e.preventDefault(); setPencil(!anno.on); break;
+      case 'p': e.preventDefault(); if (!e.repeat) toggleInk(e.shiftKey ? 'path' : 'pen'); break;
       case 't': e.preventDefault(); setTfTool(!tfTool.on); break;
       case 'x': e.preventDefault(); if (!document.body.classList.contains('mobile')) setTextTool(!textTool.on); break;
-      case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? 'pen' : 'eraser'); } break;
+      case 'e': if (anno.on) { e.preventDefault(); setTool(anno.tool === 'eraser' ? anno.ink : 'eraser'); } break;
       case 'c': if (anno.hasInk) { e.preventDefault(); clearAnnotations(); } break;
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
       case 'l': e.preventDefault(); if (!e.repeat) setLoop(!loopOn); break;
@@ -14202,7 +14642,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
