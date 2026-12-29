@@ -1750,6 +1750,33 @@
     refreshAll();
     return r;
   }
+  /*
+   * ブロックを複製する（1211r から）。鳴らす範囲・音量・音量のキーも写す。分離した音は、組（group）も同じ：「分離をやめる」と、いっしょに消える
+   *   置くのは、同じ段の、すぐ後ろ。ほかのブロックがあるときは、その後ろの、入る所。
+   *   完成動画の終わりより後ろになるとき（全体に敷いた BGM など）は、見えない所に置かないように、元と同じ位置に（空いている段があれば、そこへ）
+   */
+  const cloneAclip = (a) => ({ ...a, id: uid(), ...(a.vkeys ? { vkeys: a.vkeys.map((k) => ({ ...k, id: uid() })) } : {}) });
+  function duplicateAclip(a, anchor) {
+    if (blockedWhileRec() || !a || !aclips.includes(a)) return null;
+    stop();
+    commit();
+    buildPieces();
+    const fps = settings.fps, up = (t) => Math.ceil(t * fps - 1e-6) / fps, d = aclipDur(a), c = cloneAclip(a);
+    c.t0 = up(a.t0 + d);
+    for (const x of aclips.filter((x) => atrackOf(x) === atrackOf(a)).sort((p, q) => p.t0 - q.t0)) {
+      if (x.t0 < c.t0 + d - EPS && x.t0 + aclipDur(x) > c.t0 + EPS) c.t0 = up(x.t0 + aclipDur(x));
+    }
+    const over = totalDur > 0 && c.t0 > totalDur - 0.5 / fps;
+    if (over) { c.t0 = a.t0; c.track = freeAtrack(a.t0, d).id; }
+    aclips.splice(aclips.indexOf(a) + 1, 0, c);
+    state.selVkey = null;
+    state.selAudio = c.id; // 続けて動かせるように、複製したほうを選ぶ
+    sepStopAll();
+    toast(over ? `♪ ${a.name}：複製しました。後ろに置く所がないので、同じ位置に重ねました（ドラッグで動かせます。重なっている間は、音が大きくなります）`
+      : `♪ ${a.name}：複製して、${Math.round(c.t0 * fps) + 1} フレーム目に置きました`, anchor, over ? 4500 : undefined);
+    refreshAll();
+    return c;
+  }
   function removeAclip(a, anchor) {
     if (blockedWhileRec() || !a || !aclips.includes(a)) return false;
     stop();
@@ -1866,7 +1893,8 @@
     const fps = settings.fps, W = progTl.clientWidth || 1, x0 = e.clientX, y0 = e.clientY, f0 = Math.round(a.t0 * fps);
     const N = Math.max(1, Math.round((totalDur || tlDur()) * fps));
     const lanes = [...progTrack.querySelectorAll('.alane')], home = block.parentElement;
-    let moved = false, to = home, last = e;
+    let moved = false, to = home, last = e, copy = null; // copy：Alt＋ドラッグ（複製して動かす）で、元の場所に残すほう
+    const track0 = a.track;
     const move = (ev) => {
       last = ev;
       const df = Math.round(((ev.clientX - x0) / W) * tlDur() * fps);
@@ -1874,6 +1902,14 @@
         if (Math.abs(ev.clientX - x0) < 3 && !(lanes.length > 1 && Math.abs(ev.clientY - y0) >= 6)) return;
         commit();
         moved = true;
+        if (e.altKey) {
+          copy = cloneAclip(a);
+          aclips.splice(aclips.indexOf(a), 0, copy);
+          const g = block.cloneNode(true), w0 = block.querySelector('canvas'), w1 = g.querySelector('canvas');
+          if (w0 && w1 && w0.width && w0.height) w1.getContext('2d').drawImage(w0, 0, 0);
+          g.classList.remove('sel');
+          home.insertBefore(g, block);
+        }
         home.classList.add('from');
       }
       a.t0 = clamp(f0 + df, 0, N - 1) / fps;
@@ -1881,13 +1917,15 @@
       to = lanes.find((l) => ev.clientY < l.getBoundingClientRect().bottom + 2) || lanes[lanes.length - 1];
       block.style.transform = to === home ? '' : `translateY(${to.offsetTop - home.offsetTop}px)`;
       for (const l of lanes) l.classList.toggle('drop-lane', l === to && l !== home);
-      showTip(ev.clientX, ev.clientY, `${to === home ? '' : `音声トラック ♪${to._atrack.id}：`}${Math.round(a.t0 * fps) + 1} フレーム目から（${Math.max(1, Math.round(aclipDur(a) * fps))} フレーム）`);
+      showTip(ev.clientX, ev.clientY, `${copy ? '複製 → ' : ''}${to === home ? '' : `音声トラック ♪${to._atrack.id}：`}${Math.round(a.t0 * fps) + 1} フレーム目から（${Math.max(1, Math.round(aclipDur(a) * fps))} フレーム）`);
       if (lanes.length > 1) scroller.at(ev.clientY);
     };
     const scroller = laneAutoScroll(() => move(last));
     drag(e, move, () => {
       scroller.stop();
       if (moved) { a.track = to._atrack.id; sepStopAll(); }
+      if (copy && to === home && Math.round(a.t0 * fps) === f0) { aclips.splice(aclips.indexOf(copy), 1); a.track = track0; copy = null; } // 元の場所に戻して離した：複製しない
+      if (copy) toast(`♪ ${a.name}：複製しました`);
       selectAclip(a.id);
       // ダブルクリック：その位置に、音量のキーを打つ（1 回目で画面を描き直すので、dblclick は使わずに、自分で数える）
       const now = performance.now(), dbl = !moved && aclipTap.id === a.id && now - aclipTap.at < 420 && Math.abs(x0 - aclipTap.x) < 5;
@@ -2070,7 +2108,7 @@
       const b = el('div', {
         class: 'aclip' + (a.id === state.selAudio ? ' sel' : '') + (st === 'ok' ? '' : ' wait'), 'data-id': a.id,
         style: `left:${pct(a.t0, tlDur())};width:${pct(d, tlDur())};top:${(r / rows) * 100}%;height:${100 / rows}%`,
-        title: `♪ ${a.name}（${a.snd ? '音声ファイル' : '分離した音'}）\n${f1}〜${f1 + n - 1} フレーム目（${n} フレーム）\nドラッグで移動${atracks.length > 1 ? '（上下で、ほかの音声トラックへ）' : ''}。選んでから b キーで、白い線の位置を切る。ダブルクリックで、音量のキーを打つ。Delete で削除。右クリックで、操作のメニュー`,
+        title: `♪ ${a.name}（${a.snd ? '音声ファイル' : '分離した音'}）\n${f1}〜${f1 + n - 1} フレーム目（${n} フレーム）\nドラッグで移動${atracks.length > 1 ? '（上下で、ほかの音声トラックへ）' : ''}。Alt を押しながらドラッグで、複製。選んでから b キーで、白い線の位置を切る。ダブルクリックで、音量のキーを打つ。Delete で削除。右クリックで、操作のメニュー`,
       }, cv, el('span', { class: 'label' }, '♪ ' + a.name + (st === 'ok' ? '' : st === 'fail' ? '（音を読めません）' : '（読み込み中…）')));
       if (tlDur() > 0) drawAwave(cv, a, (W * d) / tlDur());
       drawVolLine(b, a);
@@ -2154,6 +2192,7 @@
     };
     box.append(
       el('div', { class: 'cm-title' }, `♪ ${a.name}`),
+      item('⧉', '複製（すぐ後ろに置く）', (cur) => duplicateAclip(cur)),
       item('✂', '白い線の位置で切る (b)', (cur) => splitAclip(cur, state.progT)),
       item('◆', '白い線の位置に、音量のキーを打つ (k)', (cur) => addVolKey(cur)),
       ...(vk ? [item('◇', 'この音量のキーを削除', (cur) => deleteVolKey(cur, vk), { danger: true })] : []),
@@ -2198,6 +2237,7 @@
         return sel;
       })()) : null,
       el('div', { class: 'row' },
+        el('button', { class: 'btn small', id: 'aclipDupBtn', title: 'このブロックを複製して、すぐ後ろに置きます（音量・音量のキーも写します）。Alt を押しながらドラッグしても、複製できます', onclick: (e) => duplicateAclip(a, e.currentTarget) }, '⧉ 複製'),
         el('button', { class: 'btn small', id: 'aclipSplitBtn', title: '白い線の位置で、このブロックを 2 つに切ります (b)', onclick: (e) => splitAclip(a, state.progT, e.currentTarget) }, '✂ 切る'),
         el('button', { class: 'btn small', id: 'aclipDelBtn', title: 'このブロックを削除 (Delete)', onclick: (e) => removeAclip(a, e.currentTarget) }, '✕ 削除')),
       el('p', { class: 'note' }, 'タイムラインのいちばん下の ♪ の段で、ブロックを左右にドラッグすると、鳴らす位置を動かせます。速さは、いつも等倍です（クリップの伸縮・静止・逆再生は、付いてきません）。映像の終わりより後ろは、鳴りません。'),
@@ -4899,8 +4939,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211q'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-29 14:17:58'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211r'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 14:57:39'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -14935,7 +14975,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { duplicateAclip, get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
