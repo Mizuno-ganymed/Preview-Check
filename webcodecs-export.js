@@ -16,6 +16,7 @@
  * ■ 字幕エディタ（subtitle.html）が使っている入口（名前・引数・戻り値を変えると、字幕エディタが壊れる。変えるときは両方を直す）
  *   - ClipJoinerOffline.supported()
  *   - ClipJoinerOffline.render(job, onProgress, signal)
+ *       job.range = { a, b }（秒。なくてもよい）：その範囲だけを書き出す。できた動画の 0 秒が、a になる
  *       job の tracks / pieces / leadPieces / totalDur / width / height / fps / fit / bitrate / withAudio / clipAudible / overlay / drawOver / mixAudio
  *       戻り値の blob / frames / seconds / videoCodec / audioCodec / color / notes
  *       （映像の色は BT.709・リミテッドレンジで記録する。color は、エンコーダーが実際に記録した色）
@@ -720,12 +721,13 @@
     } catch { return null; } // 音声トラックなし・読めない形式
   }
 
-  async function renderAudio(job, onProgress, signal) {
+  // range：この範囲（秒）だけを使う。並べる長さは全体のまま（mixAudio に渡す長さを変えない）で、最後に切り出す
+  async function renderAudio(job, onProgress, signal, range) {
     const total = Math.max(1, Math.round(job.totalDur * SR));
     const L = new Float32Array(total), R = new Float32Array(total);
     const cache = new Map();
     const FADE = 144; // 3ms：区間のつなぎ目のプチノイズを防ぐ
-    const plays = job.pieces.filter((p) => p.type === 'play' && job.clipAudible(p.clip));
+    const plays = job.pieces.filter((p) => p.type === 'play' && job.clipAudible(p.clip) && (!range || (p.outStart < range.b && p.outStart + p.outDur > range.a)));
     let done = 0;
     for (const p of plays) {
       if (signal.aborted) throw abortError();
@@ -760,6 +762,14 @@
     }
     // [-1, 1] に収める（重ねた音に、数でない値が混ざっていたら、無音にする）
     for (let i = 0; i < total; i++) { L[i] = clamp(L[i] || 0, -1, 1); R[i] = clamp(R[i] || 0, -1, 1); }
+    if (range) {
+      const i0 = Math.min(total - 1, Math.round(range.a * SR)), i1 = clamp(Math.round(range.b * SR), i0 + 1, total), n = i1 - i0;
+      return [L, R].map((ch) => {
+        const o = ch.slice(i0, i1);
+        for (let i = 0; i < Math.min(FADE, n >> 1); i++) { if (i0 > 0) o[i] *= i / FADE; if (i1 < total) o[n - 1 - i] *= i / FADE; } // 途中で切った所のプチノイズを防ぐ
+        return o;
+      });
+    }
     return [L, R];
   }
 
@@ -947,7 +957,10 @@
   }
   async function render(job, onProgress, signal) {
     const W = job.width, H = job.height, fps = job.fps;
-    const F = Math.max(1, Math.round(job.totalDur * fps));
+    // 書き出すのは、全体の F0 フレームから F 枚（job.range がなければ、全部）
+    const all = Math.max(1, Math.round(job.totalDur * fps)), rg = job.range;
+    const F0 = rg ? clamp(Math.round(rg.a * fps), 0, all - 1) : 0, F = rg ? clamp(Math.round(rg.b * fps) - F0, 1, all - F0) : all;
+    const cut = F < all ? { a: F0 / fps, b: (F0 + F) / fps } : null;
     const notes = [];
     const started = performance.now();
 
@@ -959,7 +972,7 @@
     let pcm = null;
     if (asel) {
       onProgress({ phase: 'audio', ratio: 0, text: '音声を準備中…' });
-      pcm = await renderAudio(job, (r) => onProgress({ phase: 'audio', ratio: r * 0.08, text: '音声を準備中…' }), signal);
+      pcm = await renderAudio(job, (r) => onProgress({ phase: 'audio', ratio: r * 0.08, text: '音声を準備中…' }), signal, cut);
     }
 
     const muxer = new Mp4Muxer.Muxer({
@@ -1045,7 +1058,7 @@
       for (let f = 0; f < F; f++) {
         if (signal.aborted) throw abortError();
         if (encError) throw encError;
-        const t = f / fps + 1e-7;
+        const t = (F0 + f) / fps + 1e-7;
         g.fillStyle = '#000';
         g.fillRect(0, 0, W, H);
         for (const tr of trs) {
@@ -1070,7 +1083,7 @@
             compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, t - tr.firstOut.get(clip)) : 1), tr.mask); // 不透明度：トラック × クリップ
           }
           // このクリップを使い終わったら解放
-          if (tr.lastIndexOf.get(clip) === tr.pi && (f + 1) / fps >= p.outStart + p.outDur) { source.close(); tr.source = null; tr.sourceClip = null; }
+          if (tr.lastIndexOf.get(clip) === tr.pi && (F0 + f + 1) / fps >= p.outStart + p.outDur) { source.close(); tr.source = null; tr.sourceClip = null; }
         }
         // 重ねて表示（編集中のトラックの、いまの区間）
         while (li < lead.length - 1 && t >= lead[li].outStart + lead[li].outDur) li++;
@@ -1101,13 +1114,13 @@
           drawPipTimeline(g, W, H, ov.pipScale || 0.5, ov.pipCaption, draw, ov.pipPos);
         } else if (ov.pip && clip) {
           // 元の速さ（1倍）のまま、クリップの頭でそろえた位置
-          if (!pipSource || pipSource.clip !== clip) {
-            if (pipSource) pipSource.src.close();
-            pipSource = { clip, src: await openSource(clip, clip.in, notes) };
-          }
           // 逆再生のクリップは、元の速さのまま、後ろから
           const pd = t - leadFirst.get(clip);
           const pt = clamp(clip.reverse ? clip.out - 0.001 - pd : clip.in + pd, clip.in, clip.out - 0.001); // アウト点の手前で止める
+          if (!pipSource || pipSource.clip !== clip) {
+            if (pipSource) pipSource.src.close();
+            pipSource = { clip, src: await openSource(clip, clip.reverse ? clip.in : pt, notes) }; // 範囲の途中から始まるときは、その位置から読む
+          }
           const pimg = await pipSource.src.frameAt(pt);
           const [pw, ph] = pimg ? pipSource.src.size(pimg) : [0, 0];
           drawPip(g, W, H, pimg, pw, ph, pipSource.src.rotation, ov.pipScale || 0.5, ov.pipCaption, clip.flipH, clip.flipV, ov.pipPos);
