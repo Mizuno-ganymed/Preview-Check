@@ -1329,6 +1329,7 @@
    *    t0・dur は、完成動画のフレームの境目に置く。並びの後ろのものほど、手前に描く。
    *  音声入力は、字幕エディタと同じ音声認識（Whisper。subtitle-worker.js）を、このブラウザの中で動かす。声は外へ送らない。
    */
+  let workArea = null; // ワークエリア（playRange の説明を参照）
   let texts = [], tlMarks = []; // tlMarks：目盛りのマーク（cmdMark の説明を参照）
   const textTool = { on: false, selId: null, visible: true, ver: 0, sig: '', fresh: null };
   const textStyle = { size: 6, color: '#ffffff', bg: true }; // 次に置く文字の見た目（最後に使ったもの）
@@ -4090,7 +4091,7 @@
         if (!cacheValid()) { buildCache().then((ok) => { if (ok && cacheWanted() && !state.playing) play(); }); return; }
         startCachePlay();
       } else {
-        if (state.progT >= playEnd() - 0.02) state.progT = 0;
+        if (!inPlayRange(state.progT)) state.progT = playRange().a;
         state.playing = true;
         state.lastTick = 0;
         seekProgram(state.progT);
@@ -4143,10 +4144,11 @@
   // 最後まで来た：先頭から続ける（再生は止めない）
   function loopRestart() {
     dropCut();
-    state.progT = 0;
+    const a = playRange().a;
+    state.progT = a;
     state.lastTick = 0;
     state.playStartedAt = performance.now();
-    seekProgram(0);
+    seekProgram(a);
   }
   function togglePlay() {
     if (state.exporting && state.exporting.offline) return;
@@ -4437,7 +4439,7 @@
   function tickProgram(now) {
     const dt = state.lastTick ? Math.min(0.1, (now - state.lastTick) / 1000) : 0;
     state.lastTick = now;
-    const end = playEnd();
+    const R = playRange(), end = R.b;
     const lead = currentLead();
     if (lead) {
       leadTid = lead.id;
@@ -4509,7 +4511,8 @@
         if (state.progT >= p.outStart + p.outDur) done = true;
         else if (p.rev) revShow(lead, p, state.progT);
       }
-      if (done) {
+      if (done && R.on && p.outStart + p.outDur >= end - 1e-6) state.progT = end; // ワークエリアの終わりが、区間の切れ目：次の区間（次のカットの絵）には入らない
+      else if (done) {
         if (lead.idx + 1 < lead.pieces.length) enterTrackPiece(lead, lead.idx + 1, lead.pieces[lead.idx + 1].outStart, false);
         else { state.progT = Math.max(state.progT, lead.total); releaseTrack(lead); leadTid = null; }
       }
@@ -4522,9 +4525,10 @@
     }
     if (state.progT >= end - 1e-6) {
       const autoStop = liveRec() && $('#recAutoStop').checked; // 録画を「最後まで再生したら止める」にしているときは、繰り返さない
-      if (loopOn && !autoStop && end > 2 / settings.fps) { loopRestart(); return; }
+      if (loopOn && !autoStop && end - R.a > 2 / settings.fps) { loopRestart(); return; }
       state.progT = end;
       stop();
+      if (R.on) seekProgram(end - 1 / settings.fps); // 範囲の最後のフレームで止める
       if (autoStop) finishExport();
     }
     for (const tr of tracks) if (tr.id !== leadTid) syncTrack(tr, state.progT);
@@ -4545,21 +4549,23 @@
    *   ・チェック動画の録画の間は、使わない（録画は、音声を動画ごとに取り込んでいる）
    */
   const CACHE_MAX_BYTES = 600e6;
-  const pcache = { rateHd: 20e6, rate4k: 40e6, on: false, video: null, url: '', sig: '', frames: 0, dur: 0, bytes: 0, bitrate: 0, seconds: 0, building: false, checkAt: 0, builds: 0 };
+  const pcache = { rateHd: 20e6, rate4k: 40e6, on: false, video: null, url: '', sig: '', frames: 0, from: 0, dur: 0, bytes: 0, bitrate: 0, seconds: 0, building: false, checkAt: 0, builds: 0 };
   const cacheCan = () => !!(window.ClipJoinerOffline && window.ClipJoinerOffline.supported());
   // 作り置きの中身を決めるもの全部（編集の内容・コンポジション設定・表示の設定）。これが変わったら、作り置きは使えない
   function cacheSig() {
     buildPieces();
     return snapshot(false) + JSON.stringify([outputSize(), settings, playEnd(), allClips().map((c) => [c.id, !!c.ready, !!c.failed, c.hasAudio, !!c.frameTimes, isMovSeq(c) && c.seq.mov.premul])]);
   }
-  const cacheValid = () => !!pcache.video && pcache.sig === cacheSig();
+  // ワークエリアがあるときは、その範囲だけを作り置きする（from〜dur 秒）。範囲を狭めたときは、そのまま使える
+  const cacheCovers = () => { const r = playRange(); return pcache.from <= r.a + EPS && pcache.dur >= r.b - EPS; };
+  const cacheValid = () => !!pcache.video && cacheCovers() && pcache.sig === cacheSig();
   // いまの再生で、キャッシュを使うか
   const cacheWanted = () => pcache.on && state.mode === 'program' && cacheCan() && !state.exporting;
   function dropCache() {
     const v = pcache.video;
     if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* 手放せなくても続ける */ } }
     if (pcache.url) URL.revokeObjectURL(pcache.url);
-    Object.assign(pcache, { video: null, url: '', sig: '', frames: 0, dur: 0, bytes: 0 });
+    Object.assign(pcache, { video: null, url: '', sig: '', frames: 0, from: 0, dur: 0, bytes: 0 });
     syncCacheBtn();
   }
   function syncCacheBtn() {
@@ -4607,7 +4613,7 @@
     applyOutputSize();
     const [W, H] = outputSize();
     const sig = cacheSig();
-    const dur = playEnd();
+    const range = playRange(), dur = range.b - range.a;
     // 画質：選んでいる画質と、20 Mbps（4K 級は 40 Mbps）の高い方。長いタイムラインは、全体が 600MB ほどに収まるまで下げる
     const want = Math.max(+$('#bitrate').value || 8e6, W * H > 2560 * 1440 ? pcache.rate4k : pcache.rateHd);
     const bitrate = Math.round(clamp((CACHE_MAX_BYTES * 8) / Math.max(1, dur), 4e6, want));
@@ -4617,7 +4623,7 @@
     setExportBusy(true);
     renderVeil(true, 0, '準備中…', 'キャッシュ作成中');
     try {
-      const res = await window.ClipJoinerOffline.render(cacheJob(W, H, bitrate), ({ ratio, text }) => renderVeil(true, ratio, text, 'キャッシュ作成中'), controller.signal);
+      const res = await window.ClipJoinerOffline.render({ ...cacheJob(W, H, bitrate), range }, ({ ratio, text }) => renderVeil(true, ratio, rangeLabel(range) + text, 'キャッシュ作成中'), controller.signal);
       const url = URL.createObjectURL(res.blob);
       const v = document.createElement('video');
       v.preload = 'auto';
@@ -4630,7 +4636,7 @@
         });
       } catch (e) { URL.revokeObjectURL(url); throw e; }
       if (controller.signal.aborted) { URL.revokeObjectURL(url); throw Object.assign(new Error('aborted'), { name: 'AbortError' }); }
-      Object.assign(pcache, { video: v, url, sig, frames: res.frames, dur: res.frames / settings.fps, bytes: res.blob.size, bitrate, seconds: res.seconds, stale: false });
+      Object.assign(pcache, { video: v, url, sig, frames: res.frames, from: range.a, dur: range.a + res.frames / settings.fps, bytes: res.blob.size, bitrate, seconds: res.seconds, stale: false });
       pcache.builds++;
       cacheWatchFrames(v);
       return true;
@@ -4663,7 +4669,7 @@
   }
   function cacheDropFeed(v, now, mt, pf) {
     if (!state.playing || !state.cachePlay || document.hidden || v.seeking || !(mt >= 0)) return;
-    const fps = settings.fps, n = Math.floor(mt * fps + 0.5);
+    const fps = settings.fps, n = Math.floor((mt + pcache.from) * fps + 0.5);
     const d = v._dp;
     // 再生を始めた時・位置を動かした時の最初の 1 枚は、動き出すまでの待ちを含む：そこから数え直す（引っかかりと数えない）
     if (!d || d.gen !== dropGen) { v._dp = { gen: dropGen, n, wall: now, pf, seq: drawSeq, first: true }; drop.fed++; dropTotal.fed++; return; }
@@ -4682,19 +4688,19 @@
     }
     Object.assign(d, { n, wall: now, pf, seq: drawSeq, first: false });
   }
+  // （作り置きの動画の 0 秒は、完成動画の pcache.from 秒）
   // 作り置きの動画の位置を、完成動画の時刻 t（フレームの頭）へ。フレームの境目ちょうどは、前後どちらの絵にもなりうるので、少し中へ入れる
   function cacheSeek(t) {
     const v = pcache.video, fps = settings.fps;
     const end = Math.min(playEnd(), pcache.dur);
-    state.progT = clamp(Math.floor(clamp(t, 0, end) * fps + 1e-6) / fps, 0, Math.max(0, end - 1 / fps));
-    v.currentTime = state.progT + 0.25 / fps;
+    state.progT = clamp(Math.floor(clamp(t, 0, end) * fps + 1e-6) / fps, pcache.from, Math.max(pcache.from, end - 1 / fps));
+    v.currentTime = state.progT - pcache.from + 0.25 / fps;
     state.pieceIdx = trackPieceAt(activeTrack(), state.progT);
     dropCut();
   }
   function startCachePlay() {
     const v = pcache.video;
-    const end = Math.min(playEnd(), pcache.dur);
-    if (state.progT >= end - 0.02) state.progT = 0;
+    if (!inPlayRange(state.progT)) state.progT = playRange().a;
     // 映していた動画・小窓の動画は止める（位置はそのまま。止めたあと、いつもどおり合わせ直す）
     for (const c of everyClip()) { if (!c.video.paused) c.video.pause(); c.video._hold = false; if (c.pipVideo && !c.pipVideo.paused) c.pipVideo.pause(); }
     state.cachePlay = true;
@@ -4723,11 +4729,11 @@
       pcache.checkAt = now;
       if (pcache.sig !== cacheSig()) { pcache.stale = true; leaveCachePlay(true); syncCacheBtn(); return; }
     }
-    const end = Math.min(playEnd(), pcache.dur);
-    if (!v.seeking) state.progT = clamp(v.currentTime, 0, end);
-    if (!v.seeking && (v.ended || v.currentTime >= end - 0.002)) {
-      if (loopOn && end > 2 / fps) { state.playStartedAt = now; cacheSeek(0); if (v.paused) v.play().catch(() => {}); return; }
-      state.progT = end;
+    const R = playRange(), end = Math.min(R.b, pcache.dur), vt = v.currentTime + pcache.from;
+    if (!v.seeking) state.progT = clamp(vt, 0, end);
+    if (!v.seeking && (v.ended || vt >= end - 0.002)) {
+      if (loopOn && end - R.a > 2 / fps) { state.playStartedAt = now; cacheSeek(R.a); if (v.paused) v.play().catch(() => {}); return; }
+      state.progT = R.on ? end - 1 / fps : end; // 範囲の終わり：最後のフレームで止める
       stop();
       return;
     }
@@ -4893,8 +4899,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211p'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-29 13:48:44'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211q'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-29 14:17:58'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5053,7 +5059,7 @@
   // withBin = false：タイムラインの中身だけ（キャッシュ再生の作り置きが、まだ使えるかを見るとき。素材の一覧を変えても、作り直さない）
   function snapshot(withBin = true) {
     return JSON.stringify({
-      bin: withBin ? bin.map((c) => ({ id: c.id, in: c.in, out: c.out, muted: c.muted, volume: c.volume, hold: c.still ? c.holdEnd : undefined, tags: c.tags && c.tags.length ? c.tags.slice() : undefined })) : undefined,
+      work: withBin && workArea ? workArea : undefined, bin: withBin ? bin.map((c) => ({ id: c.id, in: c.in, out: c.out, muted: c.muted, volume: c.volume, hold: c.still ? c.holdEnd : undefined, tags: c.tags && c.tags.length ? c.tags.slice() : undefined })) : undefined,
       active: activeTid,
       stack: stackOrder.slice(),
       marks: tlMarks.length ? tlMarks : undefined, texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible, say: { ...sayOpt },
@@ -5102,6 +5108,7 @@
     stackOrder = s.stack.slice();
     activeTid = s.active;
     tlMarks = s.marks || [];
+    workArea = s.work || null;
     texts = (s.texts || []).map((x) => ({ ...x }));
     textTool.visible = s.textVisible !== false;
     if (s.say) Object.assign(sayOpt, s.say);
@@ -8051,6 +8058,7 @@
         progTrack.append(el('div', { class: 'tlm-line', style: `left:${left}` }));
       }
     }
+    renderWork();
     const curTf = tfToolTarget();
     // テキストの段：いちばん上（文字があるとき・テキストの道具を使っているときだけ出す）
     progTl.classList.toggle('with-text', textLaneOn());
@@ -8318,6 +8326,12 @@
       mobileUi ? null : addBtn('addATrack', '＋ 音声', '音声トラック（♪ の段）を足します。いくつでも足せます。分離した音のブロックを、段に分けて置けます', addAudioTrack));
     const hasDel = tracks.length > BASE_TIDS.length;
     box.classList.toggle('has-del', hasDel);
+    // ワークエリア（cmdWork）：再生・レンダリングする範囲を、白い線の位置で決める。スマホ用には出さない
+    if (!mobileUi) adds.append(el('span', { class: 'wa-group' + (playRange().on ? ' on' : ''), id: 'waGroup', role: 'group', 'aria-label': 'ワークエリア（再生・レンダリングする範囲）' },
+      el('span', { class: 'wa-lbl', title: playRange().on ? `ワークエリア：${rangeText(playRange())}\nこの範囲だけを、再生・レンダリングします` : 'ワークエリア：再生・レンダリングする範囲（いまは、全体）' }, '範囲'),
+      addBtn('waIn', '始', 'ワークエリアの始まりを、現在位置（白い線）のフレームにします (Shift+I)。\nこの範囲だけを、再生・レンダリングします', () => cmdWork('in')),
+      addBtn('waOut', '終', 'ワークエリアの終わりを、現在位置（白い線）のフレームにします (Shift+O)。そのフレームも入ります', () => cmdWork('out')),
+      (() => { const b = addBtn('waClear', '✕', 'ワークエリアを解除します（全体を再生・レンダリングします）', () => cmdWork(null)); b.disabled = !workArea; return b; })()));
     if (!mobileUi) box.append(adds);
     if (textLaneOn()) box.append(textLaneHead());
     const audioHeads = audioLaneOn() ? atracks.map(audioLaneHead) : [];
@@ -8719,6 +8733,93 @@
     }
     renderProgramTimeline();
   }
+  /*
+   * ワークエリア（1211q から）：タイムラインの一部だけを、再生・レンダリングする範囲 { a, b }（秒。フレームの頭。b は、最後のフレームの次）
+   *   ・効くもの：コンポジション表示の再生・繰り返し・キャッシュ再生、通常レンダリング、チェック動画の録画、ffmpeg のコマンド
+   *   ・効かないもの（いつも全体）：コマ送り・スクラブ、字幕エディタへ渡す動画、絵コンテ、OTIO、プロジェクトを素材にするとき
+   *   ・編集で完成動画が短くなり、範囲がまるごと外に出たときは、ないものとして扱う（覚えてはいる。長くなれば、また効く）
+   */
+  function playRange() {
+    const end = playEnd();
+    if (workArea) {
+      const a = Math.min(workArea.a, end), b = Math.min(workArea.b, end);
+      if (b - a > 0.5 / settings.fps && (a > EPS || b < end - EPS)) return { a, b, on: true };
+    }
+    return { a: 0, b: end, on: false };
+  }
+  // いまの位置から再生を始めてよいか（範囲の外・範囲の最後のフレームなら、頭から）
+  function inPlayRange(t) {
+    const r = playRange();
+    return r.on ? t >= r.a - EPS && t < r.b - 1 / settings.fps - EPS : t < r.b - 0.02;
+  }
+  const rangeText = (r) => { const f = (x) => Math.round(x * settings.fps); return `${f(r.a) + 1}〜${f(r.b)} フレーム目・${f(r.b) - f(r.a)} フレーム`; };
+  const rangeLabel = (r) => (r.on ? `ワークエリア（${rangeText(r)}）｜ ` : '');
+  function workOk([a, b]) {
+    if (![a, b].every((x) => typeof x === 'number' && isFinite(x) && x >= 0)) return null;
+    a = snapOut(a); b = snapOut(b);
+    return b - a > 0.5 / settings.fps ? { a, b } : null;
+  }
+  // 範囲が変わったあと：作り置き（キャッシュ再生）が足りなくなったら、手放す
+  function workChanged() {
+    if (pcache.video && !cacheCovers()) { if (state.cachePlay) leaveCachePlay(true); dropCache(); }
+    renderProgramTimeline();
+  }
+  // which：'in' = いまのフレームから、'out' = いまのフレームまで（そのフレームも入る）、null = 解除
+  function cmdWork(which) {
+    if (blockedWhileRec()) return;
+    buildPieces();
+    if (which && state.mode !== 'program') { toast('ワークエリアは、コンポジション表示で決めます（m で切り替え）'); return; }
+    if (which ? !totalDur : !workArea) return;
+    commit();
+    if (!which) workArea = null;
+    else {
+      const fps = settings.fps, k = clamp(Math.floor(state.progT * fps + 1e-6), 0, Math.round(totalDur * fps) - 1);
+      let { a, b } = workArea || { a: 0, b: totalDur };
+      if (which === 'in') { a = k / fps; if (b < a + 0.5 / fps) b = totalDur; } else { b = (k + 1) / fps; if (a > b - 0.5 / fps) a = 0; }
+      workArea = { a, b };
+    }
+    workChanged();
+    toast(!which ? 'ワークエリアを解除しました（全体を再生・レンダリングします）' : playRange().on ? `ワークエリア：${rangeText(playRange())}` : 'ワークエリア：全体');
+  }
+  // 目盛りの上の帯（両端のつまみ・帯のドラッグ）と、範囲の外の影
+  function renderWork() {
+    for (const x of progTl.querySelectorAll('.wa, .wa-shade')) x.remove();
+    const D = tlDur(), on = playRange().on;
+    for (const id of ['#renderBtn', '#recBtn']) $(id).classList.toggle('ranged', on);
+    if (!workArea || !(D > 0) || workArea.a >= D) return;
+    const { a } = workArea, b = Math.min(workArea.b, D);
+    const bar = el('div', { class: 'wa', style: `left:${pct(a, D)};width:${pct(b - a, D)}`, title: `ワークエリア：${rangeText({ a, b })}\nこの範囲だけを、再生・レンダリングします。端をドラッグで変更、帯をドラッグで移動、右クリックで解除` },
+      el('i', { class: 'wa-l' }), el('i', { class: 'wa-r' }));
+    bar.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.button === 0) startWorkDrag(e, e.target.classList.contains('wa-l') ? 'a' : e.target.classList.contains('wa-r') ? 'b' : 'move');
+    });
+    bar.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); cmdWork(null); });
+    $('#ruler').append(bar);
+    progTrack.append(el('div', { class: 'wa-shade', style: `left:0;width:${pct(a, D)}` }), el('div', { class: 'wa-shade', style: `left:${pct(b, D)};right:0` }));
+  }
+  function startWorkDrag(e, part) {
+    if (blockedWhileRec()) return;
+    const fps = settings.fps, F = Math.round(totalDur * fps), f = (x) => Math.round(x * fps), a0 = f(workArea.a), b0 = Math.min(f(workArea.b), F), x0 = e.clientX;
+    if (b0 <= a0) return;
+    // くっつく所：カットの切れ目・白い線・目盛りのマーク
+    const cuts = [0, F, f(state.progT), ...tlMarks.map((m) => f(m.t)), ...tracks.flatMap((tr) => tr.pieces.flatMap((p) => [f(p.outStart), f(p.outStart + p.outDur)]))];
+    let moved = false;
+    drag(e, (ev) => {
+      const perPx = (tlDur() * fps) / progTl.getBoundingClientRect().width, d = (ev.clientX - x0) * perPx;
+      if (!moved) { if (Math.abs(ev.clientX - x0) < 3) return; moved = true; commit(); }
+      const near = (n) => cuts.reduce((s, c) => (Math.abs(c - n) <= 6 * perPx && Math.abs(c - n) < Math.abs(s - n) ? c : s), Infinity);
+      const fit = (n) => { const c = near(n); return isFinite(c) ? c : Math.round(n); };
+      let a = a0, b = b0;
+      if (part === 'a') a = clamp(fit(a0 + d), 0, b0 - 1);
+      else if (part === 'b') b = clamp(fit(b0 + d), a0 + 1, F);
+      else { a = clamp(Math.round(a0 + d), 0, F - (b0 - a0)); b = a + b0 - a0; }
+      workArea = { a: a / fps, b: b / fps };
+      renderWork();
+      showTip(clamp(ev.clientX, 60, window.innerWidth - 60), progTl.getBoundingClientRect().top - 26, `範囲 ${rangeText(workArea)}`);
+    }, () => { if (moved) workChanged(); }, { capture: progTl });
+  }
+
   // マークの印。押すと、そのフレームへ。右クリックで消す（c：クリップのマーク。なければ、目盛りのマーク）
   function markEl(m, k, left, c) {
     const d = el('div', { class: 'tlm' + (c ? ' in-clip' : ''), style: `left:${left}`, title: `マーク：${c ? 'クリップの ' + (k - clipPieces(c)[0].f0 + 1) : k + 1} フレーム目（押すと移動・右クリックで消す）` });
@@ -10774,7 +10875,7 @@
     if (!target || state.exporting) return; // 保存先を選ばなかった
     stop();
     applyOutputSize();
-    const [W, H] = outputSize();
+    const [W, H] = outputSize(), range = playRange();
     const controller = new AbortController();
     setSrcWide(false);
     state.exporting = { offline: true, controller, running: false };
@@ -10785,13 +10886,15 @@
     $('#exportStatus').textContent = '準備中…';
     renderVeil(true, 0, '準備中…');
     try {
-      const res = await window.ClipJoinerOffline.render(programJob(W, H), ({ ratio, text }) => {
+      const res = await window.ClipJoinerOffline.render({ ...programJob(W, H), range }, ({ ratio, text: tx }) => {
+        const text = rangeLabel(range) + tx;
         $('#exportBar').style.width = (clamp(ratio, 0, 1) * 100).toFixed(1) + '%';
         $('#exportStatus').textContent = text;
         renderVeil(true, ratio, text);
       }, controller.signal);
       showExportResult(res.blob, target, [
         `${res.frames} フレーム（${settings.fps} fps）を ${res.seconds.toFixed(1)} 秒で書き出しました。映像 ${res.videoCodec}${res.audioCodec ? ' / 音声 ' + res.audioCodec : ' / 音声なし'}`,
+        ...(range.on ? [`ワークエリア（${rangeText(range)}）だけを書き出しました。全体を書き出すときは、タイムラインの目盛りの左にある「範囲」の ✕ で、ワークエリアを解除します`] : []),
         ...res.notes,
         ...[qtNote('mp4', res.videoCodec, res.audioCodec, res.color, true)].filter(Boolean),
       ]);
@@ -10973,7 +11076,7 @@
     $('#exportStatus').textContent = '準備中…';
 
     // 先頭にシークしてフレームが出るのを待つ
-    seekProgram(0);
+    seekProgram(playRange().a); // ワークエリアがあるときは、その頭から
     await waitSeeked(activeVideo);
     drawComposite();
     if (!state.exporting || state.exporting.cancelled) return;
@@ -10995,7 +11098,7 @@
     });
   }
   function updateExportProgress() {
-    const r = playEnd() > 0 ? state.progT / playEnd() : 0;
+    const R = playRange(), r = R.b > R.a ? clamp((state.progT - R.a) / (R.b - R.a), 0, 1) : 0;
     $('#exportBar').style.width = (r * 100).toFixed(1) + '%';
     const rec = (performance.now() - state.exporting.startWall) / 1000;
     const st = $('#exportStatus');
@@ -11254,6 +11357,9 @@
     if (withAudio) args.push('-map', '[outa]');
     args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-r', String(fps));
     if (withAudio) args.push('-c:a', 'aac', '-b:a', '192k'); else args.push('-an');
+    // ワークエリア：つないだあとで、その範囲だけを残す
+    const R = playRange(), last = pieces[pieces.length - 1], tEnd = last.outStart + last.outDur;
+    if (R.on && R.a < tEnd - EPS) args.push('-ss', ffNum(R.a), '-t', ffNum(Math.min(R.b, tEnd) - R.a));
     args.push('-movflags', '+faststart', output);
     return args;
   }
@@ -11967,6 +12073,7 @@
       texts: texts.map(({ id, ...x }) => x), textVisible: textTool.visible,
     };
     if (tlMarks.length) doc.marks = tlMarks.map((m) => m.t); // 目盛りのマーク
+    if (workArea) doc.work = [workArea.a, workArea.b]; // ワークエリア（1211q から。それより前の版では、読み飛ばされる）
     if (sayCount()) doc.say = sayDoc(); // 読み上げの声（音の中身ごと）
     for (const tr of tracks) {
       const cl = [];
@@ -13062,7 +13169,7 @@
   // 同じ内容かどうかの印：編集の内容と、中のファイルの大きさ・日時から作る（保存のたびに変わる番号・日時は、除く）
   //   頭の数字は、作り方の版（2 = 1211g から。音のある素材が 1 フレーム長くなるのを直した）
   function nestKey(doc, res) {
-    const { id, saved, build, progT, active, ...rest } = doc;
+    const { id, saved, build, progT, active, work, ...rest } = doc;
     let s = JSON.stringify(rest);
     doc.media.forEach((m, i) => { s = s.split(JSON.stringify(m.id)).join(`"#${i}"`); });
     s += JSON.stringify(doc.media.map((m) => { const r = res.get(m.id); return needsFile(m) && r && r.state === 'ok' ? (r.files || [r.file]).map((f) => [f.name, f.size, f.lastModified]) : m.kind === 'nest' ? m.key : r ? r.state === 'ok' : null; }));
@@ -13404,6 +13511,7 @@
     const stack = Array.isArray(doc.stack) ? doc.stack.filter((id, i, a) => trackById(id) && a.indexOf(id) === i) : [];
     stackOrder = stack.length === tracks.length ? stack : trackIds();
     tlMarks = (Array.isArray(doc.marks) ? doc.marks : []).filter((t) => typeof t === 'number' && isFinite(t) && t >= 0).map((t) => ({ id: uid(), t: snapOut(t) }));
+    workArea = workOk(Array.isArray(doc.work) ? doc.work : []);
     texts = (Array.isArray(doc.texts) ? doc.texts : []).filter((x) => x && typeof x.text === 'string').map((x) => ({ ...x, id: uid() }));
     sayLoadDoc(doc.say, true);
     for (const x of texts) {
@@ -13556,6 +13664,7 @@
     renderProjectName();
     if (textTool.on) setTextTool(false, true);
     tlMarks = [];
+    workArea = null;
     texts = []; textTool.selId = null; textTool.visible = true; textTool.ver++;
     sayLoadDoc(null);
     sepStopAll();
@@ -13989,6 +14098,7 @@
     if (liveRec()) { e.target.value = String(settings.fps); blockedWhileRec(); return; }
     stop();
     settings.fps = +e.target.value;
+    if (workArea) workArea = workOk([workArea.a, workArea.b]);
     buildPieces();
     if (state.mode === 'program') seekProgram(state.progT); else state.progT = clamp(snapOut(state.progT), 0, totalDur);
     refreshAll();
@@ -14515,7 +14625,7 @@
         return;
       }
     }
-    const total = totalDur;
+    const R = playRange(), total = R.on ? R.b - R.a : totalDur;
     const log = $('#ffLog');
     log.textContent = '';
     log.classList.add('hidden');
@@ -14753,8 +14863,8 @@
       }
       case 'Home': e.preventDefault(); $('#toStartBtn').click(); break;
       case 'End': e.preventDefault(); $('#toEndBtn').click(); break;
-      case 'i': e.preventDefault(); cmdSetIn(); break;
-      case 'o': e.preventDefault(); cmdSetOut(); break;
+      case 'i': e.preventDefault(); if (!e.shiftKey) cmdSetIn(); else if (!e.repeat) cmdWork('in'); break;
+      case 'o': e.preventDefault(); if (!e.shiftKey) cmdSetOut(); else if (!e.repeat) cmdWork('out'); break;
       case 'k': e.preventDefault(); cmdKey(); break;
       case '*': case '＊': e.preventDefault(); if (!e.repeat) cmdMark(); break;
       case 'b': e.preventDefault(); if (!e.repeat) cmdCut(); break;
@@ -14825,7 +14935,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
