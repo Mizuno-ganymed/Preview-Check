@@ -162,14 +162,33 @@
    *   それぞれに別々のクリップを並べ、重ねて表示する。A・B・C は、いつもある（消せるのは、足したものだけ）
    *   clips      : いま編集中のトラック（activeTrack）のクリップ。ソース表示・編集はこれを使う（左の一覧は、素材 = bin）
    *   stackOrder : 重ねる順番（下から上）
-   *   トラックごと: 表示 / 非表示、不透明度、音声 off、マスク（手描きの範囲。反転・ぼかし）
+   *   トラックごと: 表示 / 非表示、不透明度、音声 off
    *   再生中の状態: pieces（区間）, total（長さ）, idx（再生位置の区間）, video（映している動画）
    */
   const BASE_TIDS = ['A', 'B', 'C'];
   const TID_RE = /^[A-Z]{1,3}$/;
   const tidAt = (n) => { let t = ''; for (let k = n + 1; k > 0; k = Math.floor(k / 26)) { k--; t = String.fromCharCode(65 + (k % 26)) + t; } return t; }; // 0 → A、25 → Z、26 → AA
-  const newMask = () => ({ on: false, invert: false, feather: 0, pts: [] });
-  const makeTrackLook = () => ({ visible: true, opacity: 1, muted: false, mask: newMask() }); // トラックの設定の、はじめの値
+  const makeTrackLook = () => ({ visible: true, opacity: 1, muted: false }); // トラックの設定の、はじめの値
+  /*
+   * マスク（手描きの範囲）：クリップが 1 つずつ持つ（1211w から。それまでは、トラックが 1 つ持って、トラック全体にかかっていた）
+   *   c.mask = null か { on, invert, feather, pts, stay }。形と描き方は、webcodecs-export.js の clipMask
+   *   変えるときは、中身を書き換えずに、新しいものに入れ替える（画面の更新は、入れ替わったかどうかで見る）
+   */
+  const hasMask = (c) => !!c && !!c.mask && c.mask.pts.length >= 3;
+  const maskLive = (c) => hasMask(c) && c.mask.on;
+  const copyMask = (m) => (m ? JSON.parse(JSON.stringify(m)) : null);
+  function maskFromDoc(m) {
+    if (!m || !Array.isArray(m.pts)) return null;
+    const pts = m.pts.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]);
+    return pts.length < 3 ? null : { on: !!m.on, invert: !!m.invert, feather: Number.isFinite(m.feather) ? clamp(m.feather, 0, 200) : 0, pts, ...(m.stay ? { stay: true } : {}) };
+  }
+  // 保存されていたトラックの、クリップの並び。1211v までのプロジェクトは、トラックがマスクを持っているので、同じ見た目になるように、クリップに 1 つずつ写す
+  function clipDocs(td) {
+    const list = td.clips || [], m = maskFromDoc(td.mask);
+    if (!m) return list;
+    const moves = (d) => d.flipH || d.flipV || clipHasTf({ tf: { ...tfDefault(), ...(d.tf || {}) }, tfKeys: Array.isArray(d.tfKeys) ? d.tfKeys : [] }); // 動かしているクリップ：前は、マスクは動かなかった
+    return list.map((d) => (d.gap || d.mask ? d : { ...d, mask: { ...m, ...(moves(d) ? { stay: true } : {}) } }));
+  }
   const trackPool = new Map(); // 名前 → トラック。消したトラックを、元に戻す・もう一度足すときも、同じものを使う
   function makeTrack(id) {
     let tr = trackPool.get(id);
@@ -337,6 +356,7 @@
       op: 1, opKeys: [],         // 不透明度（0〜1）。opAt 参照
       key: keyDefault(),         // 色抜き（キーイング）：{ on, color, tol, soft }
       pm: null,                  // 人物マスク：{ id, mode, grow, soft, fit }（中身は person-mask.js の store）
+      mask: null,                // マスク（手描きの範囲）：{ on, invert, feather, pts, stay }。hasMask のところを参照
       track: activeTid,          // 入っているトラックの名前
       thumbs: [], thumb: '',
       scrub: null,               // スクラブ用の作り置き画像（buildScrubCache 参照）
@@ -499,7 +519,7 @@
   const tfDefault = () => ({ x: 0, y: 0, s: 1, r: 0 });
   const tfPick = (k) => ({ x: k.x, y: k.y, s: k.s, r: k.r });
   const tfTool = { on: false, sig: '', hover: null, drag: null }; // プレビューをドラッグして動かすツール
-  const maskTool = { on: false, sig: '', drawing: null }; // トラックのマスク（手描きの範囲）を描くツール
+  const maskTool = { on: false, sig: '', mask: null, drawing: null }; // クリップのマスク（手描きの範囲）を描くツール
   const keyPick = { clip: null };          // 色抜きの色を、プレビューから拾っている最中のクリップ
   let tfVersion = 0;                      // 動きを変えるたびに増やす（表示の更新用）
   function tfSorted(c) { return c.tfKeys.slice().sort((a, b) => a.t - b.t); }
@@ -902,11 +922,12 @@
     if (layerCv.width !== screen.width || layerCv.height !== screen.height) { layerCv.width = screen.width; layerCv.height = screen.height; }
     return layerCv;
   }
+  // いまの位置での、クリップのスライド・マスク（compositeLayer に渡す形）
+  const tfNow = (c) => { const st = clipStartOut(c); return st == null ? null : tfForDraw(c, state.progT - st); };
+  const maskNow = (c) => (maskLive(c) ? window.ClipJoinerOverlay.clipMask(c, tfNow(c), screen.width, screen.height) : null);
   // 1 本のトラックの絵を、画面の大きさのキャンバスに描く（動き・反転・色抜き・人物マスクを入れる。不透明度と範囲のマスクは入れない）。s：その絵の、元の動画の中の時刻
   function drawTrackLayer(g, c, img, w, h, s) {
-    const O = window.ClipJoinerOverlay;
-    const st = clipStartOut(c);
-    const tf = st == null ? null : tfForDraw(c, state.progT - st);
+    const O = window.ClipJoinerOverlay, tf = tfNow(c);
     const [kimg, kw, kh] = keyPick.clip === c ? [img, w, h] : O.keyedImage(c, img, w, h, s); // 色抜き・人物マスク（色を拾っている間は元の絵）
     O.drawLayer(g, screen.width, screen.height, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf);
   }
@@ -929,6 +950,7 @@
     drawTrackLayer(g, v._clip, drawable(v), v.videoWidth, v.videoHeight, pmOn(v._clip) ? shownTime(v) : null);
     tr.snapAt = performance.now();
     tr.snapClip = v._clip;
+    tr.snapMask = maskNow(v._clip);
   }
   const snapUsable = (tr) => !!tr.snap && !!tr.snapAt && performance.now() - tr.snapAt < 5000 && tr.snap.width === screen.width && tr.snap.height === screen.height;
   // コンポジション表示：表示しているトラックを下から順に重ねる（不透明度・マスク）
@@ -948,8 +970,8 @@
     sctx.fillRect(0, 0, W, H);
     const O = window.ClipJoinerOverlay;
     for (const [tr, c, f] of layers) {
-      if (!c) O.compositeLayer(sctx, layerCanvas(), W, H, (g) => g.drawImage(tr.snap, 0, 0), tr.opacity * opNow(tr.snapClip), tr.mask);
-      else O.compositeLayer(sctx, layerCanvas(), W, H, (g) => drawTrackLayer(g, c, f[0], f[1], f[2], f[3]), tr.opacity * opNow(c), tr.mask);
+      if (!c) O.compositeLayer(sctx, layerCanvas(), W, H, (g) => g.drawImage(tr.snap, 0, 0), tr.opacity * opNow(tr.snapClip), tr.snapMask);
+      else O.compositeLayer(sctx, layerCanvas(), W, H, (g) => drawTrackLayer(g, c, f[0], f[1], f[2], f[3]), tr.opacity * opNow(c), maskNow(c));
     }
     drawOverlays();
     if (texts.length) drawTexts(sctx, W, H, textTime()); // テキストは、いちばん上（書き出しと同じ順）
@@ -3336,7 +3358,7 @@
    */
   const topOf = (a) => a[a.length - 1];
   const onTimeline = (id) => allClips().some((c) => c.id === id);
-  const inkPlain = (c) => c.ink && !clipHasTf(c) && !clipHasOp(c) && !c.opKeys.length && !c.flipH && !c.flipV && !c.key.on && !c.pm && !c.holdStart;
+  const inkPlain = (c) => c.ink && !clipHasTf(c) && !clipHasOp(c) && !c.opKeys.length && !c.flipH && !c.flipV && !c.key.on && !c.pm && !c.mask && !c.holdStart;
   // トラック tr の k フレーム目に置けるか。{ kind: 'end' | 'gap' | 'ink' | 'busy', i, acc, clip, free（置ける長さ） }
   function inkSpot(tr, k) {
     const list = tr.clips;
@@ -3356,7 +3378,7 @@
   // 自動のときの置く先。{ tr, raise（いちばん手前に出す） } か null
   function inkTrack(k) {
     const order = stackOrder.slice().reverse().map(trackById), used = (tr) => tr.clips.some((c) => !c.gap);
-    const fit = (tr) => tr.opacity >= 1 && !(tr.mask.on && tr.mask.pts.length) && (tr.visible || !used(tr));
+    const fit = (tr) => tr.opacity >= 1 && (tr.visible || !used(tr));
     for (const tr of order) {
       const s = inkSpot(tr, k);
       if (fit(tr) && s.kind !== 'busy') return { tr };
@@ -5017,8 +5039,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211v'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-30 21:33:48'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211w'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-30 22:15:03'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5157,6 +5179,7 @@
       const sig = tg ? `${tg.clip.id}|${tg.t.toFixed(4)}|${tfVersion}|${overlay.width}x${overlay.height}` : '';
       if (sig !== tfTool.sig) { tfTool.sig = sig; drawOverlay(); }
     }
+    if (maskTool.on) maskTick();
     if (textTool.on || textTool.sig) {
       const sig = textTool.on ? `${textTool.selId}|${textTool.ver}|${state.mode === 'program' ? textTime().toFixed(4) : ''}|${overlay.width}x${overlay.height}` : '';
       if (sig !== textTool.sig) { textTool.sig = sig; drawOverlay(); }
@@ -5182,11 +5205,11 @@
       stack: stackOrder.slice(),
       marks: tlMarks.length ? tlMarks : undefined, texts: texts.map((x) => ({ ...x })), textVisible: textTool.visible, say: { ...sayOpt },
       aclips: aclips.length ? aclips.map((a) => ({ ...a })) : undefined, atracks: atracks.length > 1 || atrackKeep || !atracks[0].on || atracks[0].id !== 1 ? { list: atracks.map((t) => ({ ...t })), keep: atrackKeep } : undefined, // 分離した音（ないときは、これまでと同じ中身にする）
-      tracks: tracks.map((tr) => ({ id: tr.id, order: tr.clips.map((c) => c.id), visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: tr.mask })),
+      tracks: tracks.map((tr) => ({ id: tr.id, order: tr.clips.map((c) => c.id), visible: tr.visible, opacity: tr.opacity, muted: tr.muted })),
       clips: allClips().map((c) => ({
         id: c.id, in: c.in, out: c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd,
         muted: c.muted, volume: c.volume, flipH: !!c.flipH, flipV: !!c.flipV, reverse: !!c.reverse, keys: c.keys.map((k) => ({ ...k })),
-        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), op: c.op !== 1 ? c.op : undefined, opKeys: c.opKeys.length ? c.opKeys.map((k) => ({ ...k })) : undefined, key: { ...c.key }, sep: c.sep || undefined, pm: c.pm ? { ...c.pm } : undefined, marks: c.marks.length ? c.marks : undefined,
+        tf: { ...c.tf }, tfKeys: c.tfKeys.map((k) => ({ ...k })), op: c.op !== 1 ? c.op : undefined, opKeys: c.opKeys.length ? c.opKeys.map((k) => ({ ...k })) : undefined, key: { ...c.key }, sep: c.sep || undefined, pm: c.pm ? { ...c.pm } : undefined, mask: c.mask || undefined, marks: c.marks.length ? c.marks : undefined,
       })),
     });
   }
@@ -5204,6 +5227,7 @@
       c.tf = d.tf ? { ...d.tf } : tfDefault();
       c.key = d.key ? { ...d.key } : keyDefault();
       c.pm = d.pm ? { ...d.pm } : null;
+      c.mask = d.mask || null;
       c.tfKeys = d.tfKeys || [];
       c.marks = d.marks || [];
       c.op = d.op == null ? 1 : d.op;
@@ -5219,7 +5243,7 @@
     setTrackList(s.tracks.map((d) => d.id));
     for (const d of s.tracks) {
       const tr = trackById(d.id);
-      Object.assign(tr, { visible: d.visible, opacity: d.opacity, muted: d.muted, mask: JSON.parse(JSON.stringify(d.mask)) });
+      Object.assign(tr, { visible: d.visible, opacity: d.opacity, muted: d.muted });
       tr.clips = d.order.map((id) => clipById.get(id)).filter(Boolean);
       for (const c of tr.clips) { c.track = tr.id; updateClipGain(c); }
     }
@@ -6029,7 +6053,7 @@
       in: src.in, out: src.out, startSpeed: src.startSpeed, holdStart: src.holdStart, holdEnd: src.holdEnd,
       muted: src.muted, volume: src.volume, flipH: !!src.flipH, flipV: !!src.flipV, reverse: !!src.reverse, keys: src.keys.map((k) => ({ ...k, id: uid() })),
       tf: { ...src.tf }, tfKeys: src.tfKeys.map((k) => ({ ...k, id: uid() })), op: src.op, opKeys: src.opKeys.map((k) => ({ ...k, id: uid() })),
-      marks: src.marks, frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key }, pm: src.pm ? { ...src.pm } : null,
+      marks: src.marks, frameTimes: src.frameTimes, frameTimesFailed: src.frameTimesFailed, key: { ...src.key }, pm: src.pm ? { ...src.pm } : null, mask: copyMask(src.mask),
       thumbs: src.thumbs, thumb: src.thumb, hasAudio: src.hasAudio, scrub: src.scrub,
     });
     if (src.handle) c.handle = src.handle;
@@ -6095,7 +6119,7 @@
     Object.assign(s, {
       bin: true, track: null, duration: c.duration, width: c.width, height: c.height,
       in: 0, out: c.duration, startSpeed: 1, holdStart: 0, holdEnd: 0, keys: [], flipH: false, flipV: false, reverse: false,
-      tf: tfDefault(), tfKeys: [], op: 1, opKeys: [], key: keyDefault(), pm: null,
+      tf: tfDefault(), tfKeys: [], op: 1, opKeys: [], key: keyDefault(), pm: null, mask: null,
     });
     updateClipGain(s);
     bin.push(s);
@@ -7065,7 +7089,8 @@
       // 置き場所：クリップの情報（ファイルの説明）のすぐ下。スライドを使っている間は、その欄の次
       ((tfTool.on && box.querySelector('#tfGroup')) || box.firstElementChild).after(keyEl);
     }
-    if (!c.gap) box.querySelector('#keyingGroup').after(personMaskGroup(c));
+    if (!c.gap) { box.querySelector('#keyingGroup').after(personMaskGroup(c)); if (!maskTool.on && !isBin(c)) box.querySelector('#pmGroup').after(maskGroup(c)); }
+    maskTool.sig = ''; // 道具のメニューも、合わせ直す（loop）
     renderTfPanel(true);
     renderOpPanel(true);
     box.append(el('div', { class: 'group' },
@@ -7465,36 +7490,125 @@
       : 'このクリップだけの不透明度です（トラックの不透明度とは、掛け合わせになります）。「◆ キーを打つ」か「フェード」で、途中で変えられます。'));
   }
 
-  // マスクツール：プレビューをなぞって、編集中のトラックの表示する範囲を描く
+  // ====================================================================
+  // マスクの道具：プレビューをなぞって、クリップの表示する範囲を描く（1211w から、クリップごと）
+  // ====================================================================
+  // かける相手：編集中のトラックの、白い線の位置のクリップ（スライドの道具と同じ）。空白・読み込み中は null
+  function maskTarget() {
+    const tg = tfToolTarget();
+    return tg && !tg.clip.gap && tg.clip.ready ? tg : null;
+  }
+  const maskSpace = (tg, pts, back) => window.ClipJoinerOverlay.maskPlace(pts, tg.clip, tfForDraw(tg.clip, tg.t), screen.width, screen.height, back);
+  const roundPts = (pts) => pts.map(([x, y]) => [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000]);
   function setMaskTool(on, quiet) {
     if (on && blockedWhileRec()) return;
     if (on && anno.on) setPencil(false);
     if (on && tfTool.on) setTfTool(false, true);
     if (on) setSrcWide(false);
+    const sel = selectedClip(), want = on && sel && !isBin(sel) && !sel.gap && sel.ready && state.autoSel !== sel.id && trackOf(sel) ? sel : null; // 自分で選んだクリップ
     maskTool.on = on;
     if (on && state.mode !== 'program') setMode('program');
+    if (want) { // 白い線が、選んだクリップの外にあるときは、そのクリップの頭へ（見えていないと、なぞれない）
+      setActiveTrack(want.track, false);
+      state.selectedId = want.id; state.autoSel = null;
+      buildPieces();
+      const st = clipStartOut(want), f = Math.round(state.progT * settings.fps), f0 = Math.round(st * settings.fps);
+      if (f < f0 || f >= f0 + clipOutFrames(want)) { stop(); seekProgram(st); }
+    }
     $('#maskToolBtn').classList.toggle('on', on);
     $('#maskTools').hidden = !on;
     placeToolMenus(on);
     stage.classList.toggle('mask-tool', on);
     syncMaskTools();
-    renderLaneHeads(); // レーンの左のマスクのボタン（描いている間は点灯）
+    refreshAll(); // プロパティの「マスク」の欄は、道具を使っている間は、道具のメニューに替わる
     drawOverlay();
-    if (!quiet) toast(on ? `マスク（トラック ${activeTid}）：プレビューをなぞって、表示する範囲を描きます` : 'マスクの編集を終了しました');
+    const tg = on ? maskTarget() : null;
+    if (!quiet) toast(!on ? 'マスクの編集を終了しました' : tg ? `マスク：プレビューをなぞって、「${tg.clip.name}」の表示する範囲を描きます` : 'マスク：クリップのある所へ、白い線を動かしてから、プレビューをなぞってください');
   }
   function syncMaskTools() {
-    const m = activeTrack().mask;
-    $('#maskTrack').textContent = activeTid;
-    $('#maskOn').checked = m.on;
-    $('#maskOn').disabled = m.pts.length < 3;
-    $('#maskInvert').checked = m.invert;
-    $('#maskFeather').value = m.feather;
-    $('#maskClear').disabled = m.pts.length < 3;
-    maskTool.sig = '';
+    const tg = maskTool.on ? maskTarget() : null, c = tg && tg.clip, m = hasMask(c) ? c.mask : null;
+    $('#maskHint').textContent = c ? `「${c.name}」：なぞって範囲を描く` : '白い線の位置に、クリップがありません';
+    $('#maskOn').checked = !!m && m.on;
+    $('#maskInvert').checked = !!m && m.invert;
+    $('#maskFollow').checked = !m || !m.stay;
+    $('#maskFeather').value = m ? m.feather : 0;
+    for (const id of ['maskOn', 'maskInvert', 'maskFollow', 'maskFeather', 'maskClear', 'maskAll']) $('#' + id).disabled = !m;
+    $('#maskAll').textContent = `${c ? c.track : activeTid} の全クリップへ`;
+    $('#maskOnly').disabled = !c || !trackOf(c).clips.some((x) => x !== c && hasMask(x));
+  }
+  // 毎回の描画で：相手のクリップ・マスク・スライドが変わったら、メニューと、範囲の線を直す
+  function maskTick() {
+    const tg = maskTarget(), c = tg && tg.clip, tf = tg ? tfForDraw(c, tg.t) : null;
+    const sig = tg ? `${c.id}|${c.track}|${c.name}|${c.flipH ? 1 : 0}${c.flipV ? 1 : 0}|${tf ? [tf.x, tf.y, tf.s, tf.r].join() : ''}|${overlay.width}x${overlay.height}` : '-';
+    if (sig === maskTool.sig && (tg ? c.mask : null) === maskTool.mask) return;
+    maskTool.sig = sig;
+    maskTool.mask = tg ? c.mask : null;
+    syncMaskTools();
+    drawOverlay();
+  }
+  function setMask(c, patch) {
+    if (!hasMask(c)) return;
+    commit();
+    c.mask = { ...c.mask, ...patch };
+    refreshAll();
+  }
+  // 絵に付いて動く ／ 画面に固定。いまの見た目が変わらないように、範囲を直す
+  function followMask(tg, follow) {
+    const c = tg.clip;
+    if (!hasMask(c) || !c.mask.stay === follow) return;
+    const { stay, ...m } = c.mask, tf = tfForDraw(c, tg.t), s = tf ? tf.s : 1;
+    commit();
+    c.mask = { ...m, pts: roundPts(maskSpace(tg, m.pts, follow)), feather: follow ? m.feather / s : m.feather * s, ...(follow ? {} : { stay: true }) };
+    refreshAll();
+  }
+  function clearMask(c, anchor) {
+    if (!hasMask(c)) return;
+    commit();
+    c.mask = null;
+    toast(`「${c.name}」のマスクを消しました（Ctrl+Z で戻せます）`, anchor);
+    refreshAll();
+  }
+  function maskToAll(c, anchor) {
+    if (!hasMask(c)) return;
+    const list = trackOf(c).clips.filter((x) => !x.gap && x !== c);
+    commit();
+    for (const x of list) x.mask = copyMask(c.mask);
+    toast(`タイムライン ${c.track} の ${list.length + 1} クリップに、同じマスクを付けました`, anchor);
+    refreshAll();
+  }
+  function maskOnlyHere(c, anchor) {
+    const list = trackOf(c).clips.filter((x) => x !== c && hasMask(x));
+    if (!list.length) return;
+    commit();
+    for (const x of list) x.mask = null;
+    toast(`タイムライン ${c.track} の、ほかの ${list.length} クリップから、マスクを外しました（Ctrl+Z で戻せます）`, anchor);
+    refreshAll();
+  }
+  // プロパティの「マスク」の欄（道具を使っていないとき）
+  function maskGroup(c) {
+    const g = el('div', { class: 'group', id: 'maskGroup' }, el('div', { class: 'group-title' }, 'マスク')), has = hasMask(c);
+    const draw = el('button', { class: 'btn' + (has ? ' small' : ''), id: 'maskDraw', title: '上のバーの「マスク」と同じです。プレビューをなぞって、このクリップの表示する範囲を描きます', onclick: () => setMaskTool(true) }, has ? '直す…' : 'マスクを描く');
+    if (!has) { g.append(el('p', { class: 'note' }, 'プレビューをなぞって、このクリップの表示する範囲を決めます。ほかのクリップには、かかりません。'), draw); return g; }
+    g.append(
+      el('label', { class: 'chk' }, el('input', { type: 'checkbox', id: 'maskUse', checked: c.mask.on, onchange: (e) => setMask(c, { on: e.target.checked }) }), 'マスクを使う'),
+      el('div', { class: 'row' }, draw, el('button', { class: 'btn small', id: 'maskRemove', title: 'このクリップのマスクを消します（Ctrl+Z で戻せます）', onclick: (e) => clearMask(c, e.currentTarget) }, '消す')));
+    return g;
+  }
+  // マスクを変えたクリップを、選んだことにする（プロパティに出ているものと、食い違わないように）
+  function pickMasked(c) {
+    if (state.selectedId === c.id) return false;
+    Object.assign(state, { selectedId: c.id, autoSel: null, selAudio: null, selectedKeyId: null, selectedSeg: 0 });
+    return true;
   }
   function startMaskDraw(e) {
     if (blockedWhileRec()) return;
     if (state.mode !== 'program') setMode('program');
+    buildPieces();
+    const tg = maskTarget();
+    if (!tg) { toast('この位置には、マスクをかけるクリップがありません。\nクリップのある所へ、白い線を動かしてから、なぞってください', null, 3000); return; }
+    stop();
+    const c = tg.clip;
+    if (pickMasked(c)) refreshAll();
     const pts = [screenPoint(e)];
     maskTool.drawing = pts;
     drag(e, (ev) => {
@@ -7508,20 +7622,19 @@
       maskTool.drawing = null;
       // 小さすぎる範囲（クリックしただけ）は使わない
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-      if (pts.length < 3 || Math.max(...xs) - Math.min(...xs) < 0.01 || Math.max(...ys) - Math.min(...ys) < 0.01) { drawOverlay(); return; }
+      if (pts.length < 3 || Math.max(...xs) - Math.min(...xs) < 0.01 || Math.max(...ys) - Math.min(...ys) < 0.01 || !trackOf(c).clips.includes(c)) { drawOverlay(); return; }
       commit();
-      const m = activeTrack().mask;
-      m.pts = pts.map(([x, y]) => [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000]);
-      m.on = true;
-      syncMaskTools();
+      const m = c.mask || { invert: false, feather: 0 };
+      c.mask = { ...m, on: true, pts: roundPts(m.stay ? pts : maskSpace(tg, pts, true)) }; // 絵に付いて動くもの：スライド・反転をする前の位置に直して、覚える
+      refreshAll();
       drawOverlay();
-      renderLaneHeads();
-      toast(`トラック ${activeTid} のマスクを描きました（${m.invert ? '範囲の外だけ表示' : '範囲の中だけ表示'}）`);
+      toast(`「${c.name}」のマスクを描きました（${m.invert ? '範囲の外だけ表示' : '範囲の中だけ表示'}）`);
     });
   }
   // マスクの範囲を画面に重ねて示す（録画や書き出しには入らない）
   function drawMaskOutline(dpr) {
-    const pts = maskTool.drawing || activeTrack().mask.pts;
+    const tg = maskTool.drawing ? null : maskTarget();
+    const pts = maskTool.drawing || (tg && hasMask(tg.clip) ? (tg.clip.mask.stay ? tg.clip.mask.pts : maskSpace(tg, tg.clip.mask.pts, false)) : null);
     if (!pts || pts.length < 2) return;
     const W = overlay.width, H = overlay.height;
     octx.save();
@@ -8279,7 +8392,8 @@
         el('span', { class: 'label' }, `${ci + 1}. ${c.name}`),
         // 音声が on のクリップの印（左の一覧が素材だけになったので、クリップごとの音声の状態は、ここに出す。off・音声なしは、何も出さない）
         c.sep ? el('span', { class: 'pc-audio pc-sep', title: '音を分離しています（音は、いちばん下の ♪ の段。右クリックで出る「戻」で、元に戻せます）' }, '♪↓')
-          : !c.gap && !c.still && !c.muted && !c.reverse && !settings.noAudio && c.hasAudio !== false ? el('span', { class: 'pc-audio', title: '音声on（右クリックで出る ♪ で切り替え）' }, '♪') : null);
+          : !c.gap && !c.still && !c.muted && !c.reverse && !settings.noAudio && c.hasAudio !== false ? el('span', { class: 'pc-audio', title: '音声on（右クリックで出る ♪ で切り替え）' }, '♪') : null,
+        maskLive(c) ? el('span', { class: 'pc-mask', title: 'マスクを使っています（プロパティの「マスク」で、直す・外す）' }, icon('icoMask', 11)) : null);
       head.addEventListener('pointerdown', (e) => { if (document.body.classList.contains('mobile')) return; useTrack(tr); startClipReorder(e, c); });
       const body = el('div', { class: 'pc-body' });
       block.append(head, body);
@@ -8368,7 +8482,7 @@
     }
     state.pieceIdx = i;
     if (state.mode === 'source' && !keepSrc) { stop(); activeVideo = c ? c.video : null; pauseAllExcept(activeVideo); }
-    if (maskTool.on) { maskTool.sig = ''; syncMaskTools(); }
+    if (maskTool.on) syncMaskTools();
     if (render) refreshAll();
   }
   // タイムライン上の操作の前に：そのトラックを編集中にする（ドラッグ中なので画面は作り直さない）
@@ -8543,19 +8657,11 @@
         window.addEventListener('pointerup', up);
         window.addEventListener('pointercancel', up);
       });
-      const hasMask = tr.mask.pts.length >= 3;
-      const maskDrawing = !hasMask && maskTool.on && id === activeTid; // まだ範囲がなく、このトラックのマスクを描いているところ
       box.append(el('div', { class: 'lane-head' + (id === activeTid ? ' active' : '') + (tr.visible ? '' : ' off'), 'data-track': id },
         el('div', { class: 'lh-row' },
           btn('lh-name', `トラック ${id}（押すと、このトラックを編集します。左の素材の「＋」・ダブルクリックで置く先も、このトラックになります）`, id, () => setActiveTrack(id)),
           btn('lh-eye' + (tr.visible ? ' on' : ''), tr.visible ? '表示中（押すと非表示）' : '非表示（押すと表示）', tr.visible ? '👁' : '–', () => setTrackProp(tr, 'visible', !tr.visible, `トラック ${id}：${tr.visible ? '非表示' : '表示'}`)),
           btn('lh-audio' + (tr.muted ? ' audio-off' : ' on'), tr.muted ? 'このトラックの音声off（押すと音声on）' : 'このトラックの音声on（押すと音声off）', '♪', () => setTrackProp(tr, 'muted', !tr.muted, `トラック ${id}：音声${tr.muted ? 'on' : 'off'}`)),
-          btn('lh-mask' + ((tr.mask.on && hasMask) || maskDrawing ? ' on' : ''), hasMask ? (tr.mask.on ? 'マスクを使っています（押すとマスクなし）' : 'マスクを使っていません（押すと使う）') : maskDrawing ? 'マスクを描いています（押すと、描くのをやめます）' : 'マスクを描く（プレビューをなぞって範囲を決めます）', icon('icoMask', 14), () => {
-            // 範囲がまだないとき：押すたびに、マスクを描く道具をオン／オフ（オンにしたまま戻せなかった）
-            if (!hasMask) { if (maskDrawing) { setMaskTool(false); } else { setActiveTrack(id); setMaskTool(true); } return; }
-            if (blockedWhileRec()) return;
-            commit(); tr.mask.on = !tr.mask.on; syncMaskTools(); refreshAll();
-          }),
           btn('lh-up', '上に重ねる', '▲', () => moveTrackInStack(tr, 1), si >= stackOrder.length - 1),
           btn('lh-down', '下に重ねる', '▼', () => moveTrackInStack(tr, -1), si <= 0),
           el('label', { class: 'lh-op', title: '不透明度' }, op, el('span', { class: 'lh-pct', 'aria-hidden': 'true' }, '%')),
@@ -10248,7 +10354,7 @@
       const st = clipStartOut(c);
       const tf = st == null ? null : tfForDraw(c, state.progT - st);
       const [kimg, kw, kh] = O.keyedImage(c, f[0], f[1], f[2], f[3]);
-      O.compositeLayer(g, tmp, W, H, (gg) => O.drawLayer(gg, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), (what === 'all' ? tr.opacity : 1) * opNow(c), tr.mask);
+      O.compositeLayer(g, tmp, W, H, (gg) => O.drawLayer(gg, W, H, kimg, kw, kh, 0, settings.fit, !!c.flipH, !!c.flipV, tf), (what === 'all' ? tr.opacity : 1) * opNow(c), O.clipMask(c, tf, W, H));
     }
     return { canvas: cv, label: what === 'all' ? 'コンポジション' : what };
   }
@@ -10986,7 +11092,7 @@
     const sayIn = sayInOutput() && !opt.noTexts; // 読み上げの声（字幕エディタに字幕として渡すときは、入れない：向こうで作る声と二重になるため）
     return {
       // 映像：表示しているトラックを下から順に重ねる。音声：表示していて音声off でないトラックを混ぜる
-      tracks: vis.map((tr) => ({ pieces: tr.pieces.slice(), total: tr.total, opacity: tr.opacity, mask: tr.mask })),
+      tracks: vis.map((tr) => ({ pieces: tr.pieces.slice(), total: tr.total, opacity: tr.opacity })),
       pieces: vis.filter((tr) => !tr.muted).flatMap((tr) => tr.pieces),
       leadPieces: activeTrack().pieces.slice(), // 右上の倍率・左上の元動画は、編集中のトラックのもの
       totalDur: playEnd(), width: W, height: H, fps: settings.fps, fit: settings.fit,
@@ -12051,7 +12157,7 @@
    * 入れないもの：鉛筆の書き込み、構図ガイド・重ねて表示などの画面の設定、録画の設定（このブラウザの設定のまま）。
    */
   const PROJ_EXT = '.mcvproj';
-  const PROJ_FORMAT = 7; // 7：クリップの不透明度（1211f から。使っていないプロジェクトは、これまでどおり 1〜6 で保存する）。6：プロジェクトの素材（1211e から。使っていないプロジェクトは、これまでどおり 1〜5 で保存する）。5：音量のアニメーション（1211b から。使っていないプロジェクトは、これまでどおり 1〜4 で保存する）。4：音声ファイル（1211a から。使っていないプロジェクトは、これまでどおり 1〜3 で保存する）。3：足したトラック（1210zz から。足していないプロジェクトは、これまでどおり 1・2 で保存する）。2：音の分離（1210zg から）。分離を使っていないプロジェクトは、これまでどおり 1 で保存する（前の版でも開ける）
+  const PROJ_FORMAT = 8; // 8：クリップのマスク（1211w から。使っていないプロジェクトは、これまでどおり 1〜7 で保存する）。7：クリップの不透明度（1211f から。使っていないプロジェクトは、これまでどおり 1〜6 で保存する）。6：プロジェクトの素材（1211e から。使っていないプロジェクトは、これまでどおり 1〜5 で保存する）。5：音量のアニメーション（1211b から。使っていないプロジェクトは、これまでどおり 1〜4 で保存する）。4：音声ファイル（1211a から。使っていないプロジェクトは、これまでどおり 1〜3 で保存する）。3：足したトラック（1210zz から。足していないプロジェクトは、これまでどおり 1・2 で保存する）。2：音の分離（1210zg から）。分離を使っていないプロジェクトは、これまでどおり 1 で保存する（前の版でも開ける）
   const PROJ_TYPES = [{ description: 'MotionCheck Video プロジェクト', accept: { 'application/json': [PROJ_EXT] } }];
   const VIDEO_EXTS = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.ogv', '.avi'], AUDIO_EXTS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.flac'];
   const project = { id: null, name: '', handle: null, dirty: false, dir: null }; // dir：プロジェクトファイルのあるフォルダ（貼り付けた静止画の保存先。1210zn から）
@@ -12159,7 +12265,7 @@
   //   handles: 覚えておくファイルの場所（media の id → ハンドル）／ lost: 場所を覚えられなかったものの名前
   //   res: media の id → そのファイル（compOpen などに渡す形）
   //   part（1211u から。「まとめる」）：全体ではなく、選んだものだけの中身にする。時刻は、t0 から数える
-  //     { t0, size: [W, H], tracks: [{ id, visible, opacity, muted, mask, list: [クリップ または 空白のフレーム数] }], sounds, texts }
+  //     { t0, size: [W, H], tracks: [{ id, visible, opacity, muted, list: [クリップ または 空白のフレーム数] }], sounds, texts }
   async function projectDoc(part = null) {
     buildPieces();
     const media = [], handles = {}, lost = [], midOf = new Map(), pmIds = new Set(), res = new Map();
@@ -12200,6 +12306,7 @@
       if (c.pm && window.PersonMask.get(c.pm.id)) { d.pm = { ...c.pm }; pmIds.add(c.pm.id); } // 人物マスクの設定（中身は doc.personMasks）
       if (c.gap) d.gap = true;
       else {
+        if (hasMask(c)) d.mask = copyMask(c.mask);
         d.media = await mediaOf(c);
         d.duration = c.duration;
         if (c.still) d.still = true;
@@ -12228,7 +12335,7 @@
     for (const tr of part ? doc.stack.map((id) => part.tracks.find((t) => t.id === id) || { ...makeTrackLook(), id, list: [] }) : tracks) {
       const cl = [];
       for (const c of tr.list || tr.clips) if (typeof c === 'number') cl.push({ gap: true, dur: c / settings.fps }); else if (c.ready) cl.push(await clipDoc(c));
-      doc.tracks.push({ id: tr.id, visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: JSON.parse(JSON.stringify(tr.mask)), clips: cl });
+      doc.tracks.push({ id: tr.id, visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: { on: false, invert: false, feather: 0, pts: [] }, clips: cl }); // mask：1211v までの、トラックのマスク（いまは、いつも空）
     }
     // 素材の一覧（1210zf から）。置く範囲（イン点・アウト点）と、音声の on / off
     doc.sources = [];
@@ -12253,7 +12360,8 @@
     if (media.some((m) => m.kind === 'audio')) doc.format = 4; // 音声ファイル：前の版では、抜けて開いてしまう
     if (doc.audio && doc.audio.some((a) => a.vkeys)) doc.format = 5; // 音量のアニメーション：同じ
     if (media.some((m) => m.kind === 'nest')) doc.format = Math.max(6, ...media.map((m) => (m.kind === 'nest' && m.doc && m.doc.format) || 0)); // プロジェクトの素材：同じ（中のプロジェクトの番号のほうが新しければ、それに合わせる）
-    if (doc.tracks.some((t) => t.clips.some((c) => c.op != null || c.opKeys))) doc.format = 7; // クリップの不透明度：同じ
+    if (doc.tracks.some((t) => t.clips.some((c) => c.op != null || c.opKeys))) doc.format = Math.max(7, doc.format); // クリップの不透明度：同じ
+    if (doc.tracks.some((t) => t.clips.some((c) => c.mask))) doc.format = 8; // クリップのマスク：同じ
     // 人物マスクの中身（1210zt から）。同じマスクを使うクリップが複数あっても、1 つだけ入れる。それより前の版では、読み飛ばされる
     if (pmIds.size) { doc.personMasks = []; for (const id of pmIds) doc.personMasks.push(await window.PersonMask.encode(window.PersonMask.get(id))); }
     return { doc, handles, lost, res };
@@ -12463,6 +12571,7 @@
       if (c.op !== 1) m.opacity = num(c.op);
       if (c.opKeys.length) m.opacity_keys = c.opKeys.map((k) => [num(k.t), num(k.v)]);
       if (c.key && c.key.on) m.keying = c.key.color;
+      if (maskLive(c)) m.mask = true;
       if (pmOn(c)) m.person_mask = c.pm.mode === 'bg' ? 'background' : 'person';
       if (!c.still && !silentSeq(c) && c.volume !== 1) m.volume = num(c.volume);
       if (rateOf(c) !== R) m.source_fps = rateOf(c);
@@ -12510,7 +12619,7 @@
         pushItem(v, it);
         pushItem(au, audible(c, tr) && p.type === 'play' ? pieceItem(p, tr, true) : gap(p.frames));
       }
-      children.push(track(id, 'Video', v, !!tr.visible, Object.assign({ track: id }, tr.opacity < 1 ? { opacity: num(tr.opacity) } : null, tr.mask && tr.mask.on ? { mask: true } : null)));
+      children.push(track(id, 'Video', v, !!tr.visible, Object.assign({ track: id }, tr.opacity < 1 ? { opacity: num(tr.opacity) } : null)));
       st.video.push(id);
       while (au.length && au[au.length - 1].OTIO_SCHEMA === 'Gap.1') au.pop(); // 終わりの無音は、書かない
       if (au.length) audioTracks.push(track(`${id}（音声）`, 'Audio', au, true, { track: id }));
@@ -12545,7 +12654,7 @@
     const placed = allClips().filter((c) => c.ready && !c.gap);
     const cnt = (f) => placed.filter(f).length;
     const lost = [['左右・上下の反転', cnt((c) => c.flipH || c.flipV)], ['スライド（位置・大きさ・回転）', cnt(clipHasTf)], ['クリップの不透明度', cnt(clipHasOp)], ['キーイング（色抜き）', cnt((c) => c.key && c.key.on)], ['人物マスク', cnt(pmOn)],
-      ['音量', cnt((c) => !c.still && !silentSeq(c) && c.volume !== 1)], ['音量のアニメーション', settings.noAudio ? 0 : aclips.filter((a) => volKeys(a).length).length], ['タイムラインの不透明度', tracks.filter((t) => t.pieces.length && t.opacity < 1).length], ['マスク', tracks.filter((t) => t.pieces.length && t.mask && t.mask.on).length]];
+      ['音量', cnt((c) => !c.still && !silentSeq(c) && c.volume !== 1)], ['音量のアニメーション', settings.noAudio ? 0 : aclips.filter((a) => volKeys(a).length).length], ['タイムラインの不透明度', tracks.filter((t) => t.pieces.length && t.opacity < 1).length], ['マスク', cnt(maskLive)]];
     st.lost = lost.filter(([, n]) => n > 0).map(([label, n]) => `${label}（${n}）`);
     st.rateMix = cnt((c) => !c.still && rateOf(c) !== R);
     st.seq = cnt((c) => !!c.seq && !c.still && !isMovSeq(c) && !isComp(c));
@@ -13394,16 +13503,15 @@
       const ids = [...BASE_TIDS, ...(doc.tracks || []).map((t) => t && t.id)];
       for (const td of (doc.tracks || []).filter((t) => t && TID_RE.test(t.id)).sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id))) {
         const tr = {
-          id: td.id, visible: td.visible !== false, opacity: typeof td.opacity === 'number' && isFinite(td.opacity) ? clamp(td.opacity, 0, 1) : 1, muted: !!td.muted,
-          mask: td.mask && Array.isArray(td.mask.pts) ? { ...newMask(), ...JSON.parse(JSON.stringify(td.mask)) } : newMask(), clips: [],
+          id: td.id, visible: td.visible !== false, opacity: typeof td.opacity === 'number' && isFinite(td.opacity) ? clamp(td.opacity, 0, 1) : 1, muted: !!td.muted, clips: [],
         };
-        for (const cd of td.clips || []) {
+        for (const cd of clipDocs(td)) {
           const m = cd.gap ? null : doc.media.find((x) => x.id === cd.media), g = m ? got.get(m.id) : null, still = !!g && m.kind === 'image';
           if (!g && !(cd.dur > 0)) continue;
           const c = {
             id: uid(), name: m ? m.name : '', file: g ? g.file : null, seq: g ? g.seq : null, url: g ? g.url : null, width: g ? g.width : 0, height: g ? g.height : 0, hasAudio: g ? g.hasAudio : false,
             duration: g && !still ? g.duration : STILL_FRAME, in: 0, out: g && !still ? g.duration : STILL_FRAME, startSpeed: 1, holdStart: 0, holdEnd: g && !still ? 0 : Math.max(0, cd.dur || 0), keys: [],
-            muted: false, volume: 1, flipH: false, flipV: false, reverse: false, tf: tfDefault(), tfKeys: [], marks: [], op: 1, opKeys: [], key: keyDefault(), pm: null, sep: null, ready: true, still, gap: !g,
+            muted: false, volume: 1, flipH: false, flipV: false, reverse: false, tf: tfDefault(), tfKeys: [], marks: [], op: 1, opKeys: [], key: keyDefault(), pm: null, mask: null, sep: null, ready: true, still, gap: !g,
           };
           if (g) applyClipDoc(c, cd);
           tr.clips.push(c);
@@ -13444,7 +13552,7 @@
     })().catch((e) => { mix = null; throw e; }));
     // 4. 連番と同じ形にする（files は、フレームの数だけ並べた目印。中身はない）
     const job = {
-      tracks: vis.map((t) => ({ pieces: t.pieces, opacity: t.opacity, mask: t.mask })), width: W, height: H, fps: S.fps, frames, fit: S.fit, bg: clear ? null : '#000', tfAt: tfForDraw, opAt,
+      tracks: vis.map((t) => ({ pieces: t.pieces, opacity: t.opacity })), width: W, height: H, fps: S.fps, frames, fit: S.fit, bg: clear ? null : '#000', tfAt: tfForDraw, opAt,
       drawOver: doc.textVisible !== false && texts.some((x) => x.text) ? (g, t, w, h) => { for (const x of texts) if (textShownAt(x, t)) drawTextItem(g, x, w, h); } : null,
     };
     const token = new File([], `${base}.mp4`, { type: 'video/mp4', lastModified: Date.now() });
@@ -13611,7 +13719,7 @@
       Object.assign(n, { track: c.track, bin: c.bin });
       if (c.tags) n.tags = c.tags.slice();
       if (c.memo) n.memo = c.memo;
-      waits.push(hookClip(n, { ...JSON.parse(JSON.stringify({ in: c.in, out: c.bin && all ? 1e9 : c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd, muted: c.muted, volume: c.volume, flipH: c.flipH, flipV: c.flipV, reverse: c.reverse, keys: c.keys, tf: c.tf, tfKeys: c.tfKeys, op: c.op, opKeys: c.opKeys.map((k) => [k.t, k.v]), key: c.key, pm: c.pm, sep: c.sep || undefined, marks: markDoc(c.marks) })) }));
+      waits.push(hookClip(n, { ...JSON.parse(JSON.stringify({ in: c.in, out: c.bin && all ? 1e9 : c.out, startSpeed: c.startSpeed, holdStart: c.holdStart, holdEnd: c.holdEnd, muted: c.muted, volume: c.volume, flipH: c.flipH, flipV: c.flipV, reverse: c.reverse, keys: c.keys, tf: c.tf, tfKeys: c.tfKeys, op: c.op, opKeys: c.opKeys.map((k) => [k.t, k.v]), key: c.key, pm: c.pm, mask: c.mask || undefined, sep: c.sep || undefined, marks: markDoc(c.marks) })) }));
       c.video.pause();
       revRelease(c);
       if (selected === c.id) state.selectedId = n.id;
@@ -13700,8 +13808,8 @@
    *   まとめる（groupClips）：選んだクリップ（トラックをまたいでもよい。音のブロック・テキストも）だけの、小さなプロジェクトを作って、
    *     プロジェクトの素材と同じ仕組み（nestBuild）で 1 本の素材にし、元のクリップと入れ替える。nests の made = true
    *     ・長さは、選んだもののうち、いちばん早い始まり〜いちばん遅い終わり。間は空白（透明）。ほかのクリップの位置は、変えない
-   *     ・置くのは、選んだクリップのうち、いちばん手前のトラック。そこが空いていない・トラックに不透明度やマスクが付いているときは、すぐ手前に、新しいトラックを足す
-   *     ・クリップの編集（速さ・スライド・不透明度・マスクなど）は、中に残る。トラックの不透明度・マスク・音の off も、2 本以上のトラックをまとめるときは、中に写す
+   *     ・置くのは、選んだクリップのうち、いちばん手前のトラック。そこが空いていない・トラックに不透明度が付いているときは、すぐ手前に、新しいトラックを足す
+   *     ・クリップの編集（速さ・スライド・不透明度・マスクなど）は、中に残る。トラックの不透明度・音の off も、2 本以上のトラックをまとめるときは、中に写す
    *   ばらす（ungroupClip）：1 本のクリップを、中のクリップに戻す。「まとめる」で作ったものも、読み込んだプロジェクトも
    *     ・使っている範囲（イン点〜アウト点）だけ。端のクリップは、そこで切る（cropClip）
    *     ・元と同じ名前のトラックが空いていれば、そこへ。だめなら、このクリップの場所から手前へ。空きがなければ、トラックを足す
@@ -13710,9 +13818,8 @@
   // トラックの中身と、その始まり・長さ（フレーム）。読み込めていないものは、長さ 0（buildTrackPieces と同じ）
   const trackItems = (tr) => { let f = 0; return tr.clips.map((c) => { const q = { c, f0: f, n: c.ready ? clipOutFrames(c) : 0 }; f += q.n; return q; }); };
   const itemsHit = (xs, ys) => xs.some((x) => ys.some((y) => x.f0 < y.f0 + y.n && y.f0 < x.f0 + x.n)); // 時間が重なるか
-  const maskLive = (m) => !!m && m.on && m.pts.length > 0;
-  const lookOf = (tr) => ({ visible: tr.visible, opacity: tr.opacity, muted: tr.muted, mask: JSON.parse(JSON.stringify(tr.mask)) }); // トラックの設定
-  const sameLook = (x, y) => x.visible === y.visible && Math.abs(x.opacity - y.opacity) < 1e-6 && x.muted === y.muted && (maskLive(x.mask) || maskLive(y.mask) ? JSON.stringify(x.mask) === JSON.stringify(y.mask) : true);
+  const lookOf = (tr) => ({ visible: tr.visible, opacity: tr.opacity, muted: tr.muted }); // トラックの設定
+  const sameLook = (x, y) => x.visible === y.visible && Math.abs(x.opacity - y.opacity) < 1e-6 && x.muted === y.muted;
   const plainLook = (x) => sameLook(x, makeTrackLook());
   // トラックを、決めた時刻の並びにする。items：[{ c, f0, n }]（重ならないもの）。間は空白で埋める（場所と長さが同じ空白が、いまあれば、それを使う）。end：ここまでは、後ろにも空白を残す
   function layTrack(tr, items, end, blank) {
@@ -13802,7 +13909,7 @@
     showOnly(c, dst);
     const more = [set.size > 1 ? `${set.size} 本のクリップ` : `「${[...set][0].name}」`, sounds.length ? `音 ${sounds.length} つ` : '', txts.length ? `テキスト ${txts.length} つ` : ''].filter(Boolean).join('・');
     toast([`${more}を、「${name}」にまとめました`,
-      fresh ? (busy ? `同じ時間に、選んでいないクリップがあるので、新しいトラック ${dst.id} に置きました` : `トラックに、不透明度・マスクなどが付いているので、新しいトラック ${dst.id} に置きました`) : '',
+      fresh ? (busy ? `同じ時間に、選んでいないクリップがあるので、新しいトラック ${dst.id} に置きました` : `トラックに、不透明度などが付いているので、新しいトラック ${dst.id} に置きました`) : '',
       over ? '間のトラックの、選んでいないクリップよりも、手前に重なります（重なりかたが変わります）' : '',
       'Ctrl+Z で戻せます。あとから「ばらす」こともできます'].filter(Boolean).join('\n'), anchor, 4200);
     return c;
@@ -13917,7 +14024,7 @@
     const time = [Math.abs(c.startSpeed - 1) > 1e-6 || c.keys.length ? '速さ' : '', c.holdStart > 0 || c.holdEnd > 0 || c.keys.some((k) => k.hold > 0) ? '静止' : '', c.reverse ? '逆再生' : ''].filter(Boolean);
     if (time.length) { toast(`「${c.name}」に付けた ${time.join('・')} は、中のクリップに移せないので、ばらせません。\n元に戻してから（尺 100%・静止なし・ふつうの再生）、もう一度押してください`, anchor, 4600); return false; }
     const s = n.doc.settings || {}, [W, H] = outputSize(), lost = [
-      clipHasTf(c) ? 'スライド（位置・スケール・回転）' : '', clipHasOp(c) ? '不透明度' : '', c.key.on ? '色抜き' : '', c.pm && c.pm.mode !== 'off' ? '人物マスク' : '', c.flipH || c.flipV ? '反転' : '', c.marks.length ? 'マーク' : '',
+      clipHasTf(c) ? 'スライド（位置・スケール・回転）' : '', clipHasOp(c) ? '不透明度' : '', c.key.on ? '色抜き' : '', c.pm && c.pm.mode !== 'off' ? '人物マスク' : '', maskLive(c) ? 'マスク' : '', c.flipH || c.flipV ? '反転' : '', c.marks.length ? 'マーク' : '',
     ].filter(Boolean), warn = [];
     if (lost.length) warn.push(`このクリップに付けた ${lost.join('・')} は、なくなります。`);
     if (c.width && Math.abs((c.width / c.height) / (W / H) - 1) > 0.01) warn.push(`中のプロジェクトは、画面の形が違います（${c.width}×${c.height}）。1 本ずつ、いまの画面（${W}×${H}）に合わせ直すので、位置と大きさが変わります。`);
@@ -13941,7 +14048,7 @@
         if (q) seqs.set(m.id, q);
       }));
       const stack = Array.isArray(doc.stack) ? doc.stack : [], rank = (td) => { const i = stack.indexOf(td.id); return i < 0 ? 1e3 + doc.tracks.indexOf(td) : i; };
-      const rows = doc.tracks.filter((td) => td && TID_RE.test(td.id)).sort((x, y) => rank(x) - rank(y)).map((td) => ({ id: td.id, look: lookFromDoc(td), clips: (td.clips || []).map((cd) => {
+      const rows = doc.tracks.filter((td) => td && TID_RE.test(td.id)).sort((x, y) => rank(x) - rank(y)).map((td) => ({ id: td.id, look: lookFromDoc(td), clips: clipDocs(td).map((cd) => {
         const m = cd.gap ? null : doc.media.find((x) => x.id === cd.media), x = clipFromDoc(cd, m, m && ok(m.id), m ? seqs.get(m.id) || null : null, { id: td.id }, blank, waits);
         if (!cd.gap && (!m || !ok(m.id))) miss++;
         if (x) x._dur = cd.dur;
@@ -13968,10 +14075,10 @@
     const { doc, ok } = got, tl = got.rows, quiet = c.muted || !!c.sep, vol = c.volume, notes = [];
     // 2. どのトラックに入れるか。into[i] = いまのトラック、または null（足す）
     const others = (tr) => trackItems(tr).filter((q) => q.c !== c && !q.c.gap), many = tl.length > 1, base = lookOf(T);
-    const want = (r) => ({ visible: base.visible && r.look.visible, opacity: base.opacity * r.look.opacity, muted: base.muted || r.look.muted, mask: maskLive(r.look.mask) ? r.look.mask : base.mask }); // T のほかに置くとき：T の設定も、掛け合わせる
+    const want = (r) => ({ visible: base.visible && r.look.visible, opacity: base.opacity * r.look.opacity, muted: base.muted || r.look.muted }); // T のほかに置くとき：T の設定も、掛け合わせる
     const fits = (r, tr) => {
       if (itemsHit(r.items, others(tr))) return false;
-      if (tr === T) return plainLook(r.look) || (!others(T).length && !(maskLive(base.mask) && maskLive(r.look.mask)));
+      if (tr === T) return plainLook(r.look) || !others(T).length;
       return sameLook(want(r), tr) || (!others(tr).length && plainLook(tr));
     };
     const lv = (tr) => stackOrder.indexOf(tr.id), iT = lv(T);
@@ -14111,6 +14218,7 @@
       op: clamp(num(d.op, 1), 0, 1), opKeys: (volFromDoc(d.opKeys, Infinity, -Infinity) || []).map((k) => ({ ...k, v: Math.min(1, k.v) })),
     });
     c.marks = marksFromDoc(d.marks);
+    c.mask = c.gap ? null : maskFromDoc(d.mask);
     c.pm = d.pm && window.PersonMask.get(d.pm.id) ? { id: d.pm.id, mode: ['person', 'bg'].includes(d.pm.mode) ? d.pm.mode : 'off', grow: clamp(num(d.pm.grow, 0), -10, 10), soft: clamp(num(d.pm.soft, 1.5), 0, 20), fit: d.pm.fit !== false } : null;
     if (c.still || c.gap) return;
     c.sep = !silentSeq(c) && !isBin(c) && typeof d.sep === 'string' && d.sep ? d.sep : null; // 音を分離している（組の id）
@@ -14157,7 +14265,6 @@
   // 保存されていたトラックの設定
   const lookFromDoc = (td) => ({
     visible: td.visible !== false, opacity: typeof td.opacity === 'number' && isFinite(td.opacity) ? clamp(td.opacity, 0, 1) : 1, muted: !!td.muted,
-    mask: td.mask && Array.isArray(td.mask.pts) ? { ...newMask(), ...JSON.parse(JSON.stringify(td.mask)) } : newMask(),
   });
   // 保存されていた音のブロック 1 つを作る（入れる段は、呼ぶ側で決める）
   function aclipFromDoc(ad, m, file) {
@@ -14210,7 +14317,7 @@
       const tr = trackById(td.id);
       if (!tr) continue;
       Object.assign(tr, lookFromDoc(td));
-      for (const cd of td.clips || []) {
+      for (const cd of clipDocs(td)) {
         const m = cd.gap ? null : doc.media.find((x) => x.id === cd.media);
         const r = m ? res.get(m.id) : null, ok = !!r && r.state === 'ok';
         if (!ok && !cd.gap) missing++;
@@ -14404,7 +14511,7 @@
     bin = [];
     clearSrcFilter(true); // 絞り込みは、前のプロジェクトのもの
     srcPick.ids.clear();
-    for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false, mask: newMask() });
+    for (const tr of tracks) Object.assign(tr, { clips: [], visible: true, opacity: 1, muted: false });
     for (const tr of tracks) releaseTrack(tr);
     setTrackList(BASE_TIDS);
     stackOrder = BASE_TIDS.slice();
@@ -15049,17 +15156,21 @@
   $('#pathCorner').addEventListener('click', (e) => { e.currentTarget.blur(); draftCorner(); });
   $('#tfToolBtn').addEventListener('click', () => setTfTool(!tfTool.on));
   $('#maskToolBtn').addEventListener('click', () => setMaskTool(!maskTool.on));
-  const maskEdit = (fn) => { if (blockedWhileRec()) { syncMaskTools(); return; } commit(); fn(activeTrack().mask); syncMaskTools(); drawOverlay(); renderLaneHeads(); };
-  $('#maskOn').addEventListener('change', (e) => maskEdit((m) => { m.on = e.target.checked; }));
-  $('#maskInvert').addEventListener('change', (e) => maskEdit((m) => { m.invert = e.target.checked; }));
-  let featherCommitted = false;
-  $('#maskFeather').addEventListener('input', (e) => {
-    if (liveRec()) { syncMaskTools(); return; }
-    if (!featherCommitted) { commit(); featherCommitted = true; }
-    activeTrack().mask.feather = +e.target.value;
-  });
-  $('#maskFeather').addEventListener('change', () => { featherCommitted = false; });
-  $('#maskClear').addEventListener('click', () => maskEdit((m) => { m.pts = []; m.on = false; toast(`トラック ${activeTid} のマスクを消しました`); }));
+  // マスクの道具のメニュー：白い線の位置のクリップ（maskTarget）が相手
+  const maskEdit = (fn) => { const tg = maskTarget(); if (!tg || blockedWhileRec()) { syncMaskTools(); return; } pickMasked(tg.clip); fn(tg.clip, tg); };
+  $('#maskOn').addEventListener('change', (e) => maskEdit((c) => setMask(c, { on: e.target.checked })));
+  $('#maskInvert').addEventListener('change', (e) => maskEdit((c) => setMask(c, { invert: e.target.checked })));
+  $('#maskFollow').addEventListener('change', (e) => maskEdit((c, tg) => followMask(tg, e.target.checked)));
+  let featherOf = null; // ぼかしを動かしている間のクリップ（元に戻すは、1 回ぶんで 1 回）
+  $('#maskFeather').addEventListener('input', (e) => maskEdit((c) => {
+    if (!hasMask(c)) return;
+    if (featherOf !== c) { commit(); featherOf = c; }
+    c.mask = { ...c.mask, feather: +e.target.value };
+  }));
+  $('#maskFeather').addEventListener('change', () => { featherOf = null; refreshAll(); });
+  $('#maskClear').addEventListener('click', (e) => maskEdit((c) => clearMask(c, e.currentTarget)));
+  $('#maskAll').addEventListener('click', (e) => maskEdit((c) => maskToAll(c, e.currentTarget)));
+  $('#maskOnly').addEventListener('click', (e) => maskEdit((c) => maskOnlyHere(c, e.currentTarget)));
   $('#penClear').addEventListener('click', clearAnnotations);
   $('#penPlace').addEventListener('click', (e) => placeInk(e.currentTarget));
   $('#penLen').addEventListener('change', (e) => { const n = Math.round(+e.target.value); anno.len = n >= 1 ? Math.min(n, 100000) : 0; e.target.value = anno.len || Math.max(1, toFrames(INK_SEC)); });

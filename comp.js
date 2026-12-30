@@ -6,7 +6,7 @@
  *     中のタイムラインの、いま映っているクリップの動画を、トラックごとに動かして、1 枚のキャンバスに重ねる。何もない所は透明。
  *     中の動画は、いつも消音。音は、中の音を全部混ぜた 1 本（seq.audioFile）を、<audio> で鳴らす
  *   中身（def）は app.js の compOpen が作る：
- *     { W, H, fps, frames, fit, bg, tracks: [{ pieces, opacity, mask }]（下から順）, hasAudio, tfAt, opAt, drawOver, pmOn, shownTime, setTime, prime }
+ *     { W, H, fps, frames, fit, bg, tracks: [{ pieces, opacity }]（下から順）, hasAudio, tfAt, opAt, drawOver, pmOn, shownTime, setTime, prime }
  *   書き出しは、これを使わない（webcodecs-export.js の StackSource が、1 フレームずつ作る）
  */
 (() => {
@@ -318,8 +318,10 @@
       if (!l.snap) { l.snap = document.createElement('canvas'); l.snap.width = this.def.W; l.snap.height = this.def.H; }
       const g = l.snap.getContext('2d');
       g.clearRect(0, 0, this.def.W, this.def.H);
-      this._layer(g, c, f, this.def.tfAt(c.clip, this._t - l.first.get(c.clip)));
+      const tf = this.def.tfAt(c.clip, this._t - l.first.get(c.clip));
+      this._layer(g, c, f, tf);
       l.snapOf = c.clip;
+      l.snapMask = window.ClipJoinerOverlay.clipMask(c.clip, tf, this.def.W, this.def.H);
     }
     _compose(n, force) {
       const d = this.def, t = this._ft(n), g = this.cx, O = window.ClipJoinerOverlay, layers = [];
@@ -333,8 +335,8 @@
       }
       if (d.bg) { g.fillStyle = d.bg; g.fillRect(0, 0, d.W, d.H); } else g.clearRect(0, 0, d.W, d.H);
       for (const [l, c, f] of layers) {
-        const ct = t - l.first.get(c.clip);
-        O.compositeLayer(g, this.tmp, d.W, d.H, (gg) => { if (f) this._layer(gg, c, f, d.tfAt(c.clip, ct)); else gg.drawImage(l.snap, 0, 0); }, l.tr.opacity * d.opAt(c.clip, ct), l.tr.mask);
+        const ct = t - l.first.get(c.clip), tf = d.tfAt(c.clip, ct);
+        O.compositeLayer(g, this.tmp, d.W, d.H, (gg) => { if (f) this._layer(gg, c, f, tf); else gg.drawImage(l.snap, 0, 0); }, l.tr.opacity * d.opAt(c.clip, ct), f ? O.clipMask(c.clip, tf, d.W, d.H) : l.snapMask);
       }
       if (d.drawOver) d.drawOver(g, t, d.W, d.H);
       this._shownN = n;
