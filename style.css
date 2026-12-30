@@ -794,6 +794,10 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
   border-radius: 8px; z-index: 200; font-size: 13px; pointer-events: none; transition: opacity .3s;
 }
 .toast.anchored { bottom: auto; transform: none; white-space: nowrap; box-shadow: 0 2px 10px #000a; }
+/* 動画ビューの、上の中央に出すとき（app.js の viewSpot） */
+.toast.in-view { bottom: auto; width: max-content; box-shadow: 0 2px 10px #000a; text-align: center; }
+.toast.in-view.multi { text-align: left; }
+.drag-tip.in-view { transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; font-size: 14px; white-space: nowrap; box-shadow: 0 2px 10px #000a; }
 .toast.multi { white-space: pre-line; width: max-content; max-width: min(560px, calc(100vw - 32px)); line-height: 1.6; }
 
 @media (max-width: 1000px) {
