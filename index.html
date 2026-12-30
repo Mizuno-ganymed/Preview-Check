@@ -207,16 +207,20 @@
         </div>
       </div>
       <div class="tf-bar">
-        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、編集中のトラックを表示する範囲を描きます（コンポジション表示）"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</button>
+        <button class="btn small" id="maskToolBtn" title="マスク：プレビューをなぞって、クリップの表示する範囲を描きます。マスクは、クリップごとに持ちます（コンポジション表示）"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#icoMask"/></svg>マスク</button>
         <div class="pencil-tools" id="maskTools" hidden>
-          <span class="tf-hint">トラック <b id="maskTrack">A</b>：なぞって範囲を描く</span>
+          <span class="tf-hint" id="maskHint">なぞって範囲を描く</span>
           <div class="trow"><span class="lbl">マスク</span>
           <label class="chk" title="マスクを使う"><input type="checkbox" id="maskOn"> 使う</label>
-          <label class="chk" title="範囲の外だけを表示する"><input type="checkbox" id="maskInvert"> 反転</label></div>
+          <label class="chk" title="範囲の外だけを表示する"><input type="checkbox" id="maskInvert"> 反転</label>
+          <label class="chk" title="オン：スライド（位置・大きさ・回転）や反転をすると、マスクも絵に付いて動きます。オフ：マスクは、画面の同じ場所に残ります"><input type="checkbox" id="maskFollow"> 絵に付いて動く</label></div>
           <div class="trow"><span class="lbl">境目</span>
           <label class="chk" title="範囲の境目のぼかし">ぼかし <input type="range" id="maskFeather" min="0" max="80" step="1" value="0"></label></div>
           <div class="trow"><span class="lbl">範囲</span>
-          <button class="btn small" id="maskClear" title="このトラックのマスクを消す">消す</button></div>
+          <button class="btn small" id="maskClear" title="このクリップのマスクを消します">消す</button></div>
+          <div class="trow"><span class="lbl">ほか</span>
+          <button class="btn small" id="maskAll" title="同じマスクを、このトラックの全部のクリップに付けます">全クリップへ</button>
+          <button class="btn small" id="maskOnly" title="このトラックの、ほかのクリップのマスクを消します（このクリップのマスクは、残ります）">ほかから外す</button></div>
         </div>
         <button class="btn small" id="tfToolBtn" title="スライド：プレビューにマニピュレータを出して、クリップを移動・拡大縮小・回転します（t）。中心の丸・矢印で移動、四角と枠の角で拡大縮小、輪で回転。値とキーは「プロパティ」タブの「スライド」で編集できます">✥ スライド</button>
         <span class="tf-hint" id="tfToolHint" hidden>中心・矢印：移動 ／ 四角・枠の角：拡大縮小 ／ 輪：回転</span>
