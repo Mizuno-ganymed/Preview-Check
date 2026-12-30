@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211s の画面で説明しています</span>
+    <span class="ver">版 1211w の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -245,12 +245,12 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt><span class="n">1</span></dt><dd><b>上のバー</b><span class="ui">＋ 新規プロジェクト</span>、<span class="ui">開く</span>・<span class="ui">保存</span>（<a href="#project">プロジェクト</a>）、<span class="ui">⚙ 環境設定</span>、<span class="ui">？ ヘルプ</span>（この説明書を開きます）、<span class="ui">● チェック動画の録画</span>、<span class="ui">▶ 通常レンダリング</span> が並びます。その右に、仕切り線をはさんで <span class="n">3</span> のボタンが続きます。書き出しの進み具合と結果は、このバーのすぐ下（画面の左上）に出ます。ウインドウの幅がせまいとき（およそ 1680 より下）は、1 段に収まるように、ボタンの名前が短くなります（<span class="ui">＋ 新規</span>、<span class="ui">？</span>、<span class="ui">倍率表示</span>、<span class="ui">サムネイル</span>）。</dd>
     <dt><span class="n">2</span></dt><dd><b>ソース</b>読み込んだ素材の置き場です。動画の追加と、素材の一覧があります。検索・タグで絞り込んだり、一覧を動画ビューの所まで広げたりできます（→ <a href="#srcwide">4 章</a>）。素材を、下のコンポジションタイムラインへドラッグして、タイムラインを組み立てます（→ <a href="#place">タイムラインに置く</a>）。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
-    <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。</dd>
+    <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。操作したときのお知らせや、ドラッグ中のフレーム数は、ここの上の方に、しばらく出ます（1211v から。録画・書き出しには入りません）。</dd>
     <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、<span class="ui">参考画追加</span>、再生・フレーム送り、繰り返し再生、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>／<span class="ui">保存</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
     <dt><span class="n">6</span></dt><dd><b>右のパネル</b><span class="ui">プロパティ</span>（選んだクリップや道具の設定）、<span class="ui">構図ガイド</span>、<span class="ui">実験機能</span> の 3 つのタブです。</dd>
     <dt><span class="n">7</span></dt><dd><b>タイムライン</b>画面の下にあります。見出しの左端のスイッチ <span class="ui">ソース / コンポジション</span> で、中身を切り替えます（動画ビューも一緒に切り替わります）。<b>ソース</b>は、選んだクリップの元の動画です。黄色い IN / OUT のつまみで、頭とお尻を切ります。<b>コンポジション</b>は、完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。スイッチの隣の <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</dd>
   </dl>
-  <p><b>ボタンの色</b>：切り替えるボタン（<span class="ui">ソース / コンポジション</span>、タイムライン <span class="ui">A</span>・<span class="ui">B</span>・<span class="ui">C</span>、<span class="ui">フレーム / 秒</span> など）と、オン／オフのボタン（再生画面を広げるボタンなど）は、選んでいるもの・オンのものが<b>黄色</b>に点灯します。<span class="n">3</span> のボタンのうち、構図ガイド・クリップ尺の倍率表示・フレーム番号・サムネイル表示は、オンのとき<b>緑</b>に、道具の <span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> は、オンのとき<b>赤</b>に点灯します。コンポジションタイムラインの左の欄では、表示（目）と音声（♪）がオンのとき緑、マスクがオンのとき赤です。<span class="ui">＋ 動画</span>・<span class="ui">＋ 連番</span>・<span class="ui">● チェック動画の録画</span>・<span class="ui">▶ 通常レンダリング</span> は青のボタンです（録画中の <span class="ui">■ 録画を終了して保存</span> は赤）。どの色も同じ調子で、地は暗め、輪郭が明るい色です。</p>
+  <p><b>ボタンの色</b>：切り替えるボタン（<span class="ui">ソース / コンポジション</span>、タイムライン <span class="ui">A</span>・<span class="ui">B</span>・<span class="ui">C</span>、<span class="ui">フレーム / 秒</span> など）と、オン／オフのボタン（再生画面を広げるボタンなど）は、選んでいるもの・オンのものが<b>黄色</b>に点灯します。<span class="n">3</span> のボタンのうち、構図ガイド・クリップ尺の倍率表示・フレーム番号・サムネイル表示は、オンのとき<b>緑</b>に、道具の <span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> は、オンのとき<b>赤</b>に点灯します。コンポジションタイムラインの左の欄では、表示（目）と音声（♪）がオンのとき緑です。<span class="ui">＋ 動画</span>・<span class="ui">＋ 連番</span>・<span class="ui">● チェック動画の録画</span>・<span class="ui">▶ 通常レンダリング</span> は青のボタンです（録画中の <span class="ui">■ 録画を終了して保存</span> は赤）。どの色も同じ調子で、地は暗め、輪郭が明るい色です。</p>
   <p class="note">ボタンの上にマウスを置くと、そのボタンの説明が出ます。迷ったら、まずマウスを乗せてみてください。</p>
 </section>
 
@@ -322,18 +322,26 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <ol class="steps">
     <li><p><span class="ui">＋ 動画</span> でプロジェクトファイルを選びます。編集の途中なら、画面へのドラッグ＆ドロップや、上のバーの <span class="ui">開く</span> でも同じです。</p></li>
     <li><p><span class="ui">1 本の素材として読み込む</span> を選びます（<span class="ui">開く</span> の方は、いまの編集を閉じて、そのプロジェクトを開きます）。</p></li>
-    <li><p><span class="ui">素材として読み込む</span> を押します。中のタイムラインが 1 本の動画にまとまり、左の <span class="ui">ソース</span> に <span class="ui">プロジェクト</span> の印が付いて入ります。</p></li>
+    <li><p><span class="ui">素材として読み込む</span> を押します。動画には変換しないので、すぐに終わります。左の <span class="ui">ソース</span> に <span class="ui">プロジェクト</span> の印が付いて入ります。</p></li>
   </ol>
-  <p>あとは、ふつうの動画と同じです。切る・速さを変える・逆再生・重ねる・マスク・書き出しが、そのまま使えます。</p>
+  <p>あとは、ふつうの動画と同じです。切る・速さを変える・逆再生・重ねる・スライド・不透明度・マスク・書き出しが、そのまま使えます。中のタイムラインを、そのまま映しています（1211t から。After Effects のプリコンポにあたります）。</p>
+  <h4>何もない所は、透明</h4>
+  <p>中のタイムラインで何も置いていない所は、透明です。ほかの動画の上に重ねると、下の動画が見えます。黒くしたいときは、<span class="ui">プロパティ</span> の <span class="ui">何もない所を透明にする</span> を外します。</p>
+  <h4>再生が重いとき</h4>
+  <p>中で何本も重ねていると、再生でコマが飛ぶことがあります。止めた絵・コマ送り・<span class="ui">▶ 通常レンダリング</span> では、飛びません。なめらかに見たいときは、次のどちらかを使います。</p>
+  <ul>
+    <li><a href="#cacheplay"><b>キャッシュ再生</b></a>（稲妻のボタン）：再生の前に、全体を作り置きします。</li>
+    <li><b>動画に変換する</b>：素材かクリップを選んで、<span class="ui">プロパティ</span> の <span class="ui">動画に変換する</span> を押します。1 本の動画になり、軽くなります。何もない所は黒になります。<span class="ui">プロジェクトのまま使う</span> で、元に戻せます。</li>
+  </ul>
   <h4>元のプロジェクトを直したとき</h4>
   <p>素材か、タイムラインに置いたクリップを選んで、<span class="ui">プロパティ</span> の <span class="ui">最新の内容に更新</span> を押します。置いた範囲・速さ・動きは、そのままです。短くなった分は空白になるので、後ろのクリップは動きません。長くなった分は、クリップの右端を伸ばすと出てきます。</p>
   <div class="note">
     <p><b>自動では変わりません。</b>Chrome・Edge では、元のプロジェクトが保存されると、一覧に <span class="ui">更新あり</span> の印が出ます（ファイルを読む許可がある間だけ）。</p>
     <p>中のテキスト・声・音声が on のクリップの音は、入ります。倍率・フレーム番号・小窓の表示は、入りません。中で off にしたクリップ・トラック・♪ の段の音は、入りません。</p>
     <p>読み込んだ素材は、はじめから<b>音声on</b> です（1211g から）。鳴らしたくないときは、置いたクリップを右クリックして <span class="ui">♪</span> で off にします。</p>
-    <p>何も置いていない所は、透明ではなく<b>黒</b>になります。上に重ねて下を見せたいときは、不透明度・マスク・色抜きを使ってください。</p>
+    <p>1211s までの版で保存したプロジェクトの中にあるものは、見た目が変わらないように、何もない所は<b>黒</b>のまま開きます。</p>
     <p>このプロジェクトを保存すると、中のプロジェクトの編集の内容も一緒に入ります。ほかのパソコンで開くときは、中で使っている動画も必要です。</p>
-    <p>通常レンダリングが使えるブラウザ（Chrome・Edge）で使えます。長いプロジェクトは、読み込みに時間がかかります。</p>
+    <p><b>動画に変換する</b> は、通常レンダリングが使えるブラウザ（Chrome・Edge）で使えます。</p>
   </div>
 
   <h3 id="still">静止画を追加する</h3>
@@ -538,6 +546,42 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>どれも、<kbd>Ctrl</kbd>+<kbd>z</kbd> の 1 回で、元に戻せます。</li>
     <li>スマホ・タブレットでは、囲めません（なぞると、再生位置が動きます）。</li>
   </ul>
+
+  <h4 id="group">クリップを 1 本にまとめる・ばらす（パソコン）</h4>
+  <p>いくつかのクリップを、1 本のクリップにまとめられます（1211u から）。After Effects のプリコンポーズにあたります。動画には変換しないので、絵も音も変わりません。中の編集は残っていて、あとから元のクリップに戻せます。</p>
+  <figure class="shot">
+    <img src="manual-img/group1.webp" width="1440" height="900" loading="lazy" alt="A と B のタイムラインの 2 本目のクリップが 1 本ずつ、黄色い枠で選ばれている。タイムラインの見出しの「まとめる」ボタンに、1 の印が付いている">
+    <figcaption>① 背景とボールの 2 本を選んで、<span class="ui">▣ まとめる</span>。</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><p>まとめたいクリップを、<a href="#boxsel">囲むか、<kbd>Shift</kbd> を押しながら押して</a>選びます。いくつものタイムラインにまたがっていても、離れていてもかまいません。♪ の段の音やテキストも、一緒に選べます。</p></li>
+    <li><p>見出しの <span class="ui">▣ まとめる</span> を押します。<kbd>Ctrl</kbd>+<kbd>g</kbd>、右クリックで出る <span class="ui">▣</span> でも同じです。</p></li>
+    <li><p>「まとめ 1」という 1 本のクリップになります。名前は、右のプロパティの <b>まとめたクリップ</b> で変えられます。</p></li>
+  </ol>
+  <figure class="shot">
+    <img src="manual-img/group2.webp" width="1440" height="900" loading="lazy" alt="2 本のクリップが「まとめ 1」という 1 本になり、タイムライン B に置かれている。絵は、まとめる前と同じ。右のプロパティの「ばらす」に 2、右クリックで出たボタンの ⊞ に 3 の印が付いている">
+    <figcaption>まとめたあと。絵は変わりません。ばらすときは、② プロパティの <span class="ui">ばらす</span> か、③ 右クリックで出る <span class="ui">⊞</span>。</figcaption>
+  </figure>
+  <ul>
+    <li><b>できること</b>：ふつうのクリップと同じように、動かす・切る・速さを変える・スライド・不透明度・複製が使えます。何本ものクリップを、一度に小さくしたり、ゆっくり消したりできます。まとめたものを、さらにまとめることもできます。</li>
+    <li><b>置かれる場所</b>：選んだクリップのうち、いちばん手前（上の段）のタイムラインです。同じ時間に選んでいないクリップがあるときや、そのタイムラインに不透明度が付いているときは、すぐ手前に、新しいタイムラインを足して置きます。ほかのクリップの位置は変わりません。</li>
+    <li><b>何もない所</b>：透明です。下の段の絵が見えます。</li>
+    <li><b>素材の一覧</b>：左のソースにも「まとめ 1」が入ります。何か所にも置けます。中で使っている動画には「まとめの中」の印が付き、<span class="ui">未使用を削除</span> では消えません。</li>
+    <li><b>再生が重いとき</b>：プロパティの <span class="ui">動画に変換する</span> で、1 本の動画にできます（<span class="ui">変換をやめる</span> で戻せます）。</li>
+  </ul>
+  <p><b>ばらす（元のクリップに戻す）</b>：まとめたクリップを選んで、<span class="ui">ばらす</span> を押します（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>g</kbd> でも）。<a href="#nestproj">素材として読み込んだプロジェクト</a>のクリップも、同じようにばらせます。</p>
+  <ul>
+    <li>元のタイムラインが空いていれば、そこへ戻ります。空いていないときは、タイムラインを足します。</li>
+    <li>途中で切ったものをばらすと、使っている範囲だけが戻ります。切り口にかかったクリップは、そこで切れます。伸縮率を変えたクリップや、動画のフレームレートがプロジェクトと違うクリップは、映るフレームが 1 つ前後することがあります。</li>
+    <li>まとめたクリップに付けた <b>スライド・不透明度・色抜き・人物マスク・マスク・反転・マーク</b> は、ばらすとなくなります（押したときに、確かめる画面が出ます）。音量と、音声の on / off は、中のクリップに引き継ぎます。</li>
+    <li><b>伸縮率・静止・逆再生</b>を付けているときは、ばらせません。元に戻してから、ばらしてください。</li>
+  </ul>
+  <div class="note">
+    <p>まとめる・ばらすは、<kbd>Ctrl</kbd>+<kbd>z</kbd> の 1 回で、元に戻せます。</p>
+    <p>音・テキストだけを、まとめることはできません。映像のクリップを、1 本は一緒に選んでください。</p>
+    <p>OTIO の出力と絵コンテでは、まとめたものは 1 本のクリップとして数えます。ほかの編集ソフトに OTIO で渡すときは、先に、ばらしてください（まとめたものには、動画のファイルがありません）。</p>
+    <p>スマホ・タブレットの画面では、まとめる・ばらすは出ません。</p>
+  </div>
 
   <h4 id="keeppos">長さを変えても、前後のクリップを動かさない（空白が受け止める）</h4>
   <p>となりに空白のあるクリップは、長さを変えると、<b>空白がその分だけ伸び縮みして、ほかのクリップの位置は変わりません</b>（1211c から）。端のドラッグ、<span class="ui">In</span>・<span class="ui">Out</span>、伸縮率、静止、静止画の長さの、どれで変えても同じです。</p>
@@ -807,7 +851,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>色の意味</b>：青＝引き伸ばし（スロー）、オレンジ＝縮め（早送り）、斜線＝静止、水色の ◆＝スライドのキー、ピンクの線と点＝<a href="#opanim">不透明度</a>。</li>
     <li><b>目盛り</b>：見出しの <span class="ui">ソース / コンポジション</span> のスイッチの隣にある <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</li>
     <li><b>拡大・縮小（寄る・引く）</b>：<span class="ui">フレーム / 秒</span> の隣にある <span class="ui">－</span> <span class="ui">＋</span> で、タイムラインを横に拡大・縮小します。まん中のボタンは、いまの倍率（<span class="ui">×2</span> など）で、押すと全体の表示に戻ります。キーの <kbd>-</kbd>（引く）と <kbd>+</kbd>（寄る）、タイムラインの上で <kbd>Ctrl</kbd> を押しながらホイール（マウスの位置を中心に）でも変えられます。拡大している間は、タイムラインの下のスクロールバーで左右に動かせます。全体が収まったあとも、<span class="ui">－</span> でさらに引けて、終わりの右に空きができます（完成動画の 10 倍の長さまで。クリップの右端を、大きく伸ばしたいときに便利です）。再生位置（白い線）が見えている範囲の外へ出ると、追いかけます。再生位置をドラッグして端まで行くと、その向きへ送ります。倍率は表示だけのもので、プロジェクトには保存しません。</li>
-    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⇥</span>（<a href="#tailsel">このクリップから後ろを、全部選ぶ</a>）、<span class="ui">⧉</span>（複製）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）、<span class="ui">分</span>（<a href="#sepaudio">音を分離</a>。分離している間は <span class="ui">戻</span>）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
+    <li>クリップを <b>右クリック</b> すると、操作ボタンが、クリップの上に出ます：<span class="ui">←</span> <span class="ui">→</span>（順番を 1 つ前へ／後ろへ）、<span class="ui">⇥</span>（<a href="#tailsel">このクリップから後ろを、全部選ぶ</a>）、<span class="ui">⧉</span>（複製）、<span class="ui">▣</span>（<a href="#group">まとめる</a>）、<span class="ui">⊞</span>（ばらす。まとめたクリップだけ）、<span class="ui">✂</span>（切る）、<span class="ui">✕</span>（削除）、<span class="ui">⇋</span> <span class="ui">⇅</span>（左右反転／上下反転）、<span class="ui">逆</span>（逆再生）、<span class="ui">♪</span>（このクリップの音声 on / off）、<span class="ui">分</span>（<a href="#sepaudio">音を分離</a>。分離している間は <span class="ui">戻</span>）。出ている間は、続けて押せます。マウスをそのクリップから離すか、ほかの所を押すか、<kbd>Esc</kbd> を押すと、しまいます。</li>
   </ul>
 
   <h3 id="split">クリップを切る（2 つに分ける）</h3>
@@ -899,7 +943,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <h3>タイムラインごとの設定</h3>
   <div class="split">
     <figure>
-      <img src="manual-img/lanehead.webp" width="232" height="151" alt="コンポジションタイムラインの左の欄。C・B・A それぞれに、名前、目、音符、マスク、上下の三角のボタンと、不透明度の数字の欄が、横 1 列に並んでいる">
+      <img src="manual-img/lanehead.webp" width="232" height="151" alt="コンポジションタイムラインの左の欄。C・B・A それぞれに、名前、目、音符、上下の三角のボタンと、不透明度の数字の欄が、横 1 列に並んでいる">
       <figcaption>コンポジションタイムラインの左の欄</figcaption>
     </figure>
     <div class="split-text">
@@ -907,7 +951,6 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <tr><td>A / B / C</td><td>このタイムラインを編集の対象にします。</td></tr>
         <tr><td>👁</td><td>表示／非表示。非表示のタイムラインは、書き出しにも入らず、音も出ません。</td></tr>
         <tr><td>♪</td><td>このタイムラインの音声 on / off。</td></tr>
-        <tr><td>マスク</td><td>手描きのマスクを使う／使わない（下で説明します）。まだ描いていないときは、押すとマスクを描く道具がオンになり、もう一度押すとオフに戻ります。</td></tr>
         <tr><td>▲ ▼</td><td>重ね順を上へ／下へ。上に並んでいるものほど、手前に重なります。</td></tr>
         <tr><td>数字（%）</td><td>トラック全体の不透明度です（クリップごと・途中で変えたいときは、<a href="#opanim">不透明度のアニメーション</a>）。0〜100 の数字を入れます（50 にすると、下の絵が半分透けて見えます）。欄を押して数字を打つと、打っている間にも絵に反映されます。<kbd>↑</kbd> <kbd>↓</kbd> で 1 ずつ変えられます。<kbd>Enter</kbd> か、ほかの場所を押すと、入力を終えます。<b>数字の上でマウスの左ボタンを押したまま左右にドラッグ</b>しても変えられます（右へ動かすと増え、左へ動かすと減ります）。</td></tr>
       </table></div>
@@ -960,13 +1003,27 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <p>再生・フレームの保存・通常レンダリングに入ります。クリップを切る、伸縮する、逆再生にする、といった編集をしても、マスクは絵に合ったままです。クリップを伸ばして、マスクのないフレームが出たときは、その数が出ます（そのフレームは、元の絵のまま映ります）。マスクはプロジェクトファイルに入るので、開き直しても、作り直しは要りません。</p>
   <p>1 回に読み込むのは 1200 フレームまでです。背景が透明な PNG では、透明な所を灰色にして AI に見せます（書き出す絵は、透明のままです）。髪の毛の 1 本ずつや、速い動きのブレは、きれいに分かれないことがあります。</p>
 
-  <h3>一部分だけ表示する（マスク）</h3>
+  <h3 id="handmask">一部分だけ表示する（マスク）</h3>
+  <p>マスクは、<b>クリップごと</b>に付きます。同じタイムラインの、ほかのクリップにはかかりません。</p>
+  <figure class="shot">
+    <img src="manual-img/mask.webp" width="1440" height="900" loading="lazy" alt="タイムライン B の 2 本目のクリップにマスクを描いた画面。上のバーの「マスク」に 1、右のパネルの、描く相手のクリップ名に 2、クリップの右上の赤い印に 3、「B の全クリップへ」のボタンに 4 の印が付いている。動画ビューでは、囲んだ中だけ、上のクリップが見えている">
+    <figcaption>2 本目のクリップにだけ、マスクを付けたところ。</figcaption>
+  </figure>
   <ol>
-    <li>コンポジション表示で、上のバーの <span class="ui">マスク</span> を押します。</li>
-    <li>動画ビューをなぞって、選んでいるタイムラインを表示したい範囲を囲みます（なぞり終わると、自動で閉じます）。</li>
-    <li>右のパネルで、<span class="ui">反転</span>（範囲の外だけ表示）、<span class="ui">ぼかし</span>（境目をぼかす）、<span class="ui">消す</span> を選べます。</li>
+    <li>マスクを付けたいクリップを選び、上のバーの <span class="ui">マスク</span>（<span class="n">1</span>）を押します。右の <span class="ui">プロパティ</span> の <span class="ui">マスクを描く</span> でも同じです。白い線がクリップの外にあるときは、クリップの頭へ動きます。</li>
+    <li>右のパネルに、描く相手のクリップの名前が出ます（<span class="n">2</span>）。相手は、選んでいるタイムラインの、<b>白い線の所にあるクリップ</b>です。白い線を動かすと、相手も替わります。</li>
+    <li>動画ビューをなぞって、表示したい範囲を囲みます（なぞり終わると、自動で閉じます）。描き直すと、前の形と置き換わります。</li>
+    <li>右のパネルで、<span class="ui">反転</span>（範囲の外だけ表示）、<span class="ui">ぼかし</span>（境目をぼかす）、<span class="ui">消す</span> を選べます。<span class="ui">使う</span> を外すと、形を残したまま、マスクなしで表示します。</li>
+    <li><span class="ui">終了</span> か、上のバーの <span class="ui">マスク</span> をもう一度押すと、終わります。</li>
   </ol>
-  <p>マスクは、そのタイムライン全体に、時間によらず同じ形でかかります。描き直すと、前のマスクと置き換わります。</p>
+  <ul>
+    <li><b>印</b>：マスクを使っているクリップには、右上に赤い印（<span class="n">3</span>）が付きます。</li>
+    <li><b>絵に付いて動く</b>：はじめはオンです。スライド（位置・スケール・回転）や反転をすると、マスクも絵といっしょに動きます。オフにすると、マスクは画面に止まったままで、その中で絵だけが動きます。切り替えたときの見た目は変わりません。</li>
+    <li><b>ほかのクリップにも付ける</b>：<span class="ui">B の全クリップへ</span>（<span class="n">4</span>。B は、選んでいるタイムラインの名前）を押すと、同じタイムラインの全部のクリップに、同じマスクを付けます。付けたあとは、1 本ずつ直せます。</li>
+    <li><b>ほかから外す</b>：同じタイムラインの、ほかのクリップのマスクを消して、このクリップにだけ残します。</li>
+    <li>クリップを切る・複製する・コピーすると、マスクも付いていきます。1 本のクリップの中では、形は変わりません。途中から形を変えたいときは、クリップを切って、それぞれに描いてください。</li>
+  </ul>
+  <p><b>前の版で作ったプロジェクト</b>：1211v までは、マスクがタイムライン全体にかかっていました。そのプロジェクトを開くと、見た目が変わらないように、同じマスクを全部のクリップに付けます。1 本だけに残したいときは、そのクリップで <span class="ui">ほかから外す</span> を押してください。マスクを使って保存したプロジェクトは、1211v までの版では開けません。</p>
 
   <div class="note">
     <p>再生中は複数の動画を同時に動かすため、タイムラインどうしが 1 フレームほどずれて見えることがあります。正確に確かめるときは、止めてフレーム送りを使ってください（止めているときは、どのタイムラインも正確なフレームを出します）。通常レンダリングで書き出した動画は、ずれません。</p>
@@ -1510,6 +1567,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>b</kbd></td><td>いまの位置で、クリップを 2 つに切る（分離した音のブロックを選んでいるときは、そのブロックを切る）</td></tr>
     <tr><td><kbd>Shift</kbd>+クリック</td><td>タイムラインのクリップ・音・テキストを、1 つずつ足して選ぶ（もう一度で外す）。<kbd>Shift</kbd>+ドラッグで、囲んだものを足す</td></tr>
     <tr><td><kbd>a</kbd></td><td>選んでいるクリップから後ろを、全部選ぶ（まとめて動かせます。もう一度か <kbd>Esc</kbd> で解除）。<kbd>Shift</kbd> を押しながらで、全トラック</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>g</kbd></td><td>選んでいるクリップを、1 本にまとめる（<a href="#group">まとめる・ばらす</a>）</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>g</kbd></td><td>まとめたクリップを、元のクリップにばらす</td></tr>
     <tr><td><kbd>t</kbd></td><td>スライドのオン／オフ</td></tr>
     <tr><td><kbd>x</kbd></td><td>テキストのオン／オフ</td></tr>
     <tr><td><kbd>Alt</kbd>+ドラッグ</td><td>♪ の段の音のブロックを、複製して置く（<a href="#dupaudio">複製する</a>）</td></tr>
@@ -1611,7 +1670,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211s）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211w）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>

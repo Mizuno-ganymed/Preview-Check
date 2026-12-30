@@ -651,7 +651,7 @@
     return s;
   }
   async function openSource(clip, startTime, notes) {
-    if (clip.seq) return new SeqFrameSource(clip.seq);
+    if (clip.seq) return clip.seq.openSource ? clip.seq.openSource(clip, notes) : new SeqFrameSource(clip.seq); // openSource：プロジェクトの素材（下の StackSource）
     try {
       const d = await demux(clip.file);
       if (clip.reverse) { const r = new ReverseSource(d); await r.init(); return r; } // 逆再生：後ろから前へ読める入口
@@ -732,7 +732,7 @@
     for (const p of plays) {
       if (signal.aborted) throw abortError();
       const c = p.clip;
-      if (!cache.has(c.file)) cache.set(c.file, await decodeAudio(c.file));
+      if (!cache.has(c.file)) cache.set(c.file, await decodeAudio(c.seq && c.seq.audioFile ? await c.seq.audioFile() : c.file)); // audioFile：プロジェクトの素材（中の音を混ぜたもの）
       const ab = cache.get(c.file);
       done++;
       onProgress(done / plays.length);
@@ -936,7 +936,7 @@
           const [iw, ih] = s.size(img), ct = t - tr.firstOut.get(clip);
           const tf = job.tfAt ? job.tfAt(clip, ct) : null;
           const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, s.rotation);
-          compositeLayer(g, layer, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, s.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, ct) : 1), tr.mask);
+          compositeLayer(g, layer, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, s.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, ct) : 1), clipMask(clip, tf, W, H));
         }
         if (job.drawOver) job.drawOver(g, t, W, H);
         if (signal.aborted) throw abortError();
@@ -945,6 +945,63 @@
     } finally { trs.forEach(drop); }
     return notes;
   }
+  /*
+   * プロジェクトの素材（1211t から）：中のタイムラインを、1 枚ずつ重ねて作る。ほかの入口（DecodedSource など）と同じ使い方
+   *   job：{ tracks（下から順。pieces・opacity）, width, height, fps, frames, fit, bg（何もない所の色。なければ透明）, tfAt, opAt, drawOver }
+   *   reverse：外のクリップが逆再生（後ろから前へ読む）
+   */
+  class StackSource {
+    constructor(job, reverse, notes) {
+      this.job = job; this.reverse = !!reverse; this.notes = notes || [];
+      this.rotation = 0; this.slow = false; this.n = -1; this.closed = false;
+      this.canvas = document.createElement('canvas');
+      this.canvas.width = job.width; this.canvas.height = job.height;
+      this.g = this.canvas.getContext('2d');
+      this.g.imageSmoothingQuality = 'high';
+      this.layer = document.createElement('canvas');
+      this.trs = job.tracks.map((tr) => {
+        const firstOut = new Map();
+        for (const p of tr.pieces) if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart);
+        return { ...tr, firstOut, source: null, clip: null, at: 0 };
+      });
+    }
+    drop(tr) { if (tr.source) tr.source.close(); tr.source = null; tr.clip = null; }
+    async frameAt(time) {
+      const { width: W, height: H, fps, frames, fit, tfAt, opAt, drawOver, bg } = this.job, g = this.g;
+      const n = clamp(Math.floor(time * fps + 1e-3), 0, frames - 1);
+      if (n === this.n) return this.canvas;
+      this.n = -1;
+      const t = n / fps + 1e-7;
+      if (bg) { g.fillStyle = bg; g.fillRect(0, 0, W, H); } else g.clearRect(0, 0, W, H);
+      for (const tr of this.trs) {
+        const p = tr.pieces.find((q) => t >= q.outStart && t < q.outStart + q.outDur);
+        if (!p || p.clip.gap) { this.drop(tr); continue; }
+        const clip = p.clip, src = pieceSrc(p, t, fps);
+        // 前から順にデコードする動画は、戻る・離れた所へ進むなら、開き直す
+        if (tr.clip !== clip || (tr.source instanceof DecodedSource && (src < tr.at - 1e-6 || src - tr.at > 2))) {
+          this.drop(tr);
+          tr.source = await openSource({ ...clip, reverse: !!clip.reverse !== this.reverse }, src, this.notes);
+          tr.clip = clip;
+          if (this.closed) { this.drop(tr); return null; }
+          if (tr.source.slow) this.slow = true;
+        }
+        tr.at = src;
+        const s = tr.source, img = await s.frameAt(src);
+        if (this.closed) return null;
+        if (!img) continue;
+        const [iw, ih] = s.size(img), ct = t - tr.firstOut.get(clip);
+        const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, s.rotation);
+        const tf = tfAt(clip, ct);
+        compositeLayer(g, this.layer, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, s.rotation, fit, clip.flipH, clip.flipV, tf), tr.opacity * opAt(clip, ct), clipMask(clip, tf, W, H));
+      }
+      if (drawOver) drawOver(g, t, W, H);
+      this.n = n;
+      return this.canvas;
+    }
+    size() { return [this.job.width, this.job.height]; }
+    close() { this.closed = true; for (const tr of this.trs) this.drop(tr); }
+  }
+  const openStack = (job, reverse, notes) => new StackSource(job, reverse, notes);
   // 区間 p の、時刻 t に映す、元の動画の時刻（app.js の srcTimeInPiece と同じ）
   //   逆再生の区間（p.rev）：n フレーム目は、ふつうに再生したときの、後ろから n フレーム目と同じ絵
   function pieceSrc(p, t, fps) {
@@ -1032,7 +1089,7 @@
     const readCanvas = await canvasReader(canvas, g, W, H);
     g.imageSmoothingQuality = 'high';
     // トラック（下から順に重ねる）。古い形の job（pieces だけ）は1本のトラックとして扱う
-    const trs = (job.tracks || [{ pieces: job.pieces, total: job.totalDur, opacity: 1, mask: null }]).map((tr) => {
+    const trs = (job.tracks || [{ pieces: job.pieces, total: job.totalDur, opacity: 1 }]).map((tr) => {
       const lastIndexOf = new Map(), firstOut = new Map(); // firstOut：クリップがトラックの中で始まる時刻
       tr.pieces.forEach((p, i) => { lastIndexOf.set(p.clip, i); if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart); });
       return { ...tr, lastIndexOf, firstOut, pi: 0, source: null, sourceClip: null };
@@ -1080,7 +1137,7 @@
             const [iw, ih] = source.size(img);
             const tf = job.tfAt ? job.tfAt(clip, t - tr.firstOut.get(clip)) : null; // 動き（位置・スケール・回転）
             const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, source.rotation); // 人物マスク・色抜き
-            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, t - tr.firstOut.get(clip)) : 1), tr.mask); // 不透明度：トラック × クリップ
+            compositeLayer(g, layerCanvas, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, source.rotation, job.fit, clip.flipH, clip.flipV, tf), tr.opacity * (job.opAt ? job.opAt(clip, t - tr.firstOut.get(clip)) : 1), clipMask(clip, tf, W, H)); // 不透明度：トラック × クリップ
           }
           // このクリップを使い終わったら解放
           if (tr.lastIndexOf.get(clip) === tr.pi && (F0 + f + 1) / fps >= p.outStart + p.outDur) { source.close(); tr.source = null; tr.sourceClip = null; }
@@ -1358,10 +1415,38 @@
   }
 
   /*
+   * クリップのマスク（手描きの範囲）。クリップが 1 つずつ持つ（1211w から。それまでは、トラックが 1 つ持って、トラック全体にかけていた）
+   *   clip.mask：null か { on, invert, feather（1080p 換算の px）, pts: [[x, y], ...], stay }
+   *     pts  : 画面の上の位置（0〜1）。スライド・反転をする前の絵の上に描いたもの＝スライド・反転に、付いて動く
+   *     stay : true なら、画面に固定（スライド・反転をしても動かない。pts は、見えている画面の上の位置）
+   */
+  // pts を、スライド（tf。なければ null）・反転をしたあとの画面の位置に直す。back：その逆
+  function maskPlace(pts, clip, tf, W, H, back) {
+    const fx = clip.flipH ? -1 : 1, fy = clip.flipV ? -1 : 1;
+    if (!tf && fx > 0 && fy > 0) return pts;
+    const { x: tx, y: ty, s, r } = tf || { x: 0, y: 0, s: 1, r: 0 }, a = (r * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+    return pts.map(([x, y]) => {
+      if (back) {
+        const u = (x - 0.5 - tx) * W, v = (y - 0.5 - ty) * H;
+        return [((u * cos + v * sin) / s) * fx / W + 0.5, ((v * cos - u * sin) / s) * fy / H + 0.5];
+      }
+      const u = (x - 0.5) * W * fx * s, v = (y - 0.5) * H * fy * s;
+      return [(u * cos - v * sin) / W + 0.5 + tx, (u * sin + v * cos) / H + 0.5 + ty];
+    });
+  }
+  // compositeLayer に渡す形にする。tf：その時刻のスライド（なければ null）。マスクを使っていなければ null
+  function clipMask(clip, tf, W, H) {
+    const m = clip && clip.mask;
+    if (!m || !m.on || !m.pts || m.pts.length < 3) return null;
+    if (m.stay || !(tf || clip.flipH || clip.flipV)) return m;
+    return { on: true, invert: m.invert, feather: m.feather * (tf ? tf.s : 1), pts: maskPlace(m.pts, clip, tf, W, H) };
+  }
+
+  /*
    * 1本のトラックを重ねる（プレビューと書き出しで共通）。
    *   draw(g)  : そのトラックの映像を g に描く（drawLayer）
    *   opacity  : 不透明度（0〜1）
-   *   mask     : { on, invert, feather（1080p 換算の px）, pts: [[x, y], ...]（0〜1 の相対座標） } 手描きの範囲
+   *   mask     : { on, invert, feather（1080p 換算の px）, pts: [[x, y], ...]（0〜1 の相対座標） } 手描きの範囲（clipMask で作る）
    *              invert でなければ範囲の中だけ、invert なら範囲の外だけを表示する
    *   tmp      : マスクを使うときの作業用キャンバス（W×H）
    */
@@ -1507,7 +1592,7 @@
     return clip && clip.key && clip.key.on ? keyImage(img, iw, ih, clip.key) : [img, iw, ih];
   };
 
-  window.ClipJoinerOverlay = { keyImage, keyedImage, drawBadge, drawFrameNo, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, compositeLayer };
+  window.ClipJoinerOverlay = { keyImage, keyedImage, drawBadge, drawFrameNo, drawPip, drawPipTimeline, pipGeom, badgePng, pipChromePng, drawLayer, clipMask, maskPlace, compositeLayer };
 
   // スクラブ用の作り置き画像を、再生に頼らずファイルから直接デコードして作るための入口
   async function openFrameSource(file, startTime) {
@@ -1585,5 +1670,5 @@
     return ts;
   }
   // features：外から使う入口があるかの目印（古い版には、この表がない。使う側は X.features && X.features.mixAudio のように確かめる）
-  window.ClipJoinerOffline = { supported, render, stills, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
+  window.ClipJoinerOffline = { supported, render, stills, openStack, renderAudio, pieceSrc, SR, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
 })();
