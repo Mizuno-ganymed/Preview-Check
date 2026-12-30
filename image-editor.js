@@ -27,6 +27,14 @@
   const recent = ['#000000', '#ffffff'];
   let stampSrc = null, stampOff = null;
   let selMode = 'new', wandTol = 24, wandNear = true;
+  let guides = [];                           // ガイド線：{ v: 縦線か, p: 位置（絵の px） }。書き換えずに、配列ごと入れ替える
+  let guideDrag = null, crop = null, cropGrab = null, srcLabel = '', inSize = null;
+  const RULER = 20, VIEW_KEY = 'imageEditor.view';
+  const show = { rulers: true, lines: true, snap: true, comp: false }; // 表示の設定（このブラウザに覚える）
+  const comp = { thirds: true, phi: false, diagonals: false, center: false, triangles: false, dynamic: false, dsGrid: false, spiral: false, spiralOrient: 0, grid: false, gridCols: 4, gridRows: 4, safe: false, maskRatio: 0, color: '#ffffff', opacity: 0.7, width: 1 };
+  let compSaved = false;
+  try { const o = JSON.parse(localStorage.getItem(VIEW_KEY)); if (o) { Object.assign(show, o.show); if (o.comp) { Object.assign(comp, o.comp); compSaved = true; } } } catch { /* 覚えた設定が読めないときは、はじめの設定で使う */ }
+  const keepView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show, comp })); } catch { /* 覚えられなくても、使える */ } };
   const paintOf = (t) => ({ brush, erase, stamp })[t] || null;
 
   // ---------- 表示 ----------
@@ -37,9 +45,9 @@
   const toImg = (e) => { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left - V.x) / V.s, y: (e.clientY - r.top - V.y) / V.s }; };
   function fit() {
     if (!W) return;
-    const w = stage.clientWidth, h = stage.clientHeight;
+    const o = show.rulers ? RULER : 0, w = stage.clientWidth - o, h = stage.clientHeight - o;
     V.s = Math.max(0.01, Math.min((w - 30) / W, (h - 30) / H));
-    V.x = (w - W * V.s) / 2; V.y = (h - H * V.s) / 2; request();
+    V.x = o + (w - W * V.s) / 2; V.y = o + (h - H * V.s) / 2; request();
   }
   function zoomTo(s, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
     s = clamp(s, 0.02, 40);
@@ -60,8 +68,10 @@
     const k = V.s * dpr;
     g.setTransform(k, 0, 0, k, V.x * dpr, V.y * dpr);
     g.imageSmoothingEnabled = k < 2; g.imageSmoothingQuality = 'high';
-    if (comparing) { g.drawImage(orig, 0, 0); return; }
+    if (comparing) { g.drawImage(orig, 0, 0); drawRulers(g, dpr); return; }
     paintLayers(g);
+    drawGuides(g, dpr);
+    g.setTransform(k, 0, 0, k, V.x * dpr, V.y * dpr);
     // 選択範囲・枠・カーソル
     const two = (path, a = 3, b = 1) => { g.lineWidth = a * dpr / k; g.strokeStyle = '#000'; g.stroke(path); g.lineWidth = b * dpr / k; g.strokeStyle = '#fff'; g.stroke(path); };
     if (sel && !float) two(sel.path);
@@ -73,14 +83,74 @@
       for (const c of [...b.corners, b.rot]) { const q = new Path2D(); q.arc(c.x, c.y, 5 / V.s, 0, 7); g.fillStyle = '#4f8cff'; g.fill(q); two(q); }
     }
     const P = paintOf(tool);
-    if (P && pointer && !panning) {
+    if (P && pointer && !panning && !guideDrag && !overRuler(pointer)) {
       const p = new Path2D(); p.arc(pointer.x, pointer.y, Math.max(P.size / 2, 1.5 / V.s), 0, 7); two(p, 2.5, 1);
       if (tool === 'stamp' && stampSrc) {
         const o = stampOff ? { x: pointer.x - stampOff.x, y: pointer.y - stampOff.y } : stampSrc, r = 8 / V.s, q = new Path2D();
         q.moveTo(o.x - r, o.y); q.lineTo(o.x + r, o.y); q.moveTo(o.x, o.y - r); q.lineTo(o.x, o.y + r); two(q);
       }
     }
+    drawRulers(g, dpr);
   }
+  // 切り出しの枠・構図ガイド・ガイド線（画面の px で描くので、拡大しても線の太さは変わらない）
+  function drawGuides(g, dpr) {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = stage.clientWidth, h = stage.clientHeight, b = crop || all(), box = { x: V.x + b.x * V.s, y: V.y + b.y * V.s, w: b.w * V.s, h: b.h * V.s };
+    if (crop) { g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.rect(V.x, V.y, W * V.s, H * V.s); g.rect(box.x, box.y, box.w, box.h); g.fill('evenodd'); }
+    if (show.comp && window.drawCompositionGuides) window.drawCompositionGuides(g, box, comp);
+    if (crop) {
+      g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeRect(box.x, box.y, box.w, box.h); g.lineWidth = 1; g.strokeStyle = '#fff'; g.strokeRect(box.x, box.y, box.w, box.h);
+      for (const q of cropHandles()) { g.fillStyle = '#4f8cff'; g.fillRect(V.x + q.x * V.s - 5, V.y + q.y * V.s - 5, 10, 10); g.strokeRect(V.x + q.x * V.s - 5, V.y + q.y * V.s - 5, 10, 10); }
+    }
+    const list = show.lines ? guides.filter((q) => !guideDrag || q !== guideDrag.old) : [];
+    if (guideDrag) list.push(guideDrag);
+    for (const q of list) {
+      const a = Math.round((q.v ? V.x : V.y) + q.p * V.s) + 0.5;
+      g.lineWidth = 1; g.strokeStyle = '#27d3ff'; g.beginPath(); if (q.v) { g.moveTo(a, 0); g.lineTo(a, h); } else { g.moveTo(0, a); g.lineTo(w, a); } g.stroke();
+      if (q === guideDrag) { g.font = '12px system-ui, sans-serif'; const t = q.p + ' px', x = q.v ? a + 8 : RULER + 8, y = q.v ? RULER + 20 : a - 8; g.fillStyle = '#000c'; g.fillRect(x - 4, y - 13, g.measureText(t).width + 8, 18); g.fillStyle = '#fff'; g.fillText(t, x, y); }
+    }
+  }
+  function drawRulers(g, dpr) {
+    if (!show.rulers) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = stage.clientWidth, h = stage.clientHeight, raw = 60 / V.s, e = 10 ** Math.floor(Math.log10(raw)), big = Math.max(1, [1, 2, 5, 10].find((n) => n * e >= raw) * e), sub = big >= 10 || big === 5 ? big / 5 : 1;
+    g.fillStyle = '#252932'; g.fillRect(0, 0, w, RULER); g.fillRect(0, 0, RULER, h);
+    g.strokeStyle = '#8c93a3'; g.fillStyle = '#c9ceda'; g.lineWidth = 1; g.font = '10px system-ui, sans-serif';
+    for (const v of [true, false]) {
+      const o = v ? V.x : V.y, end = v ? w : h;
+      g.save(); g.beginPath(); if (v) g.rect(RULER, 0, w, RULER); else g.rect(0, RULER, RULER, h); g.clip(); g.beginPath();
+      for (let i = Math.floor((RULER - o) / V.s / big) * big / sub, n = Math.ceil((end - o) / V.s / sub); i <= n; i++) {
+        const p = i * sub, a = Math.round(o + p * V.s) + 0.5, main = Math.abs(p / big - Math.round(p / big)) < 1e-6, t = main ? 0 : RULER - 5;
+        if (v) { g.moveTo(a, t); g.lineTo(a, RULER); } else { g.moveTo(t, a); g.lineTo(RULER, a); }
+        if (main) { if (v) g.fillText(Math.round(p), a + 3, 9); else { g.save(); g.translate(9, a + 3); g.rotate(Math.PI / 2); g.fillText(Math.round(p), 0, 0); g.restore(); } }
+      }
+      g.stroke();
+      if (pointer) { const a = o + (v ? pointer.x : pointer.y) * V.s; g.strokeStyle = '#ff6b9a'; g.beginPath(); if (v) { g.moveTo(a, 0); g.lineTo(a, RULER); } else { g.moveTo(0, a); g.lineTo(RULER, a); } g.stroke(); g.strokeStyle = '#8c93a3'; }
+      g.restore();
+    }
+    g.fillStyle = '#252932'; g.fillRect(0, 0, RULER, RULER); g.strokeStyle = '#333845'; g.strokeRect(-0.5, -0.5, RULER, RULER);
+  }
+
+  // ---------- ガイド線 ----------
+  // 絵の位置 p が、ルーラーの上か（'h'：上のルーラー、'v'：左のルーラー）
+  function overRuler(p) { if (!show.rulers) return ''; const x = V.x + p.x * V.s, y = V.y + p.y * V.s; return x < RULER && y < RULER ? 'corner' : y < RULER ? 'h' : x < RULER ? 'v' : ''; }
+  const guideNear = (p) => (show.lines ? guides.find((q) => Math.abs((q.v ? p.x : p.y) - q.p) * V.s < 5) : null);
+  // ガイド線をつかめるとき（移動・手のひらの道具、または Ctrl を押している間）の、つかむ線
+  const guideGrabbable = (p, e) => (tool === 'move' || tool === 'hand' || e.ctrlKey || e.metaKey ? guideNear(p) : null);
+  function setGuides(list) { record({ k: 'gd', g: guides }); guides = list; refresh(); }
+  function moveGuide(p) { guideDrag.p = Math.round(guideDrag.v ? p.x : p.y); }
+  function endGuide() {
+    const d = guideDrag, z = pointer && overRuler(pointer), rest = guides.filter((q) => q !== d.old); guideDrag = null;
+    const gone = d.p < 0 || d.p > (d.v ? W : H) || z === (d.v ? 'v' : 'h') || z === 'corner'; // ルーラーに戻す・絵の外で離す：消す
+    if (gone) { if (d.old) setGuides(rest); return; }
+    if (d.old && d.old.p === d.p) return;
+    if (!show.lines) { show.lines = true; keepView(); viewButtons(); }
+    if (rest.some((q) => q.v === d.v && q.p === d.p)) { if (d.old) setGuides(rest); return; }
+    setGuides([...rest, { v: d.v, p: d.p }]);
+  }
+  // ガイド線の近くなら、その位置にそろえる
+  function snapTo(v, a) { if (!show.lines || !show.snap) return a; let best = 7 / V.s, o = a; for (const q of guides) if (q.v === v && Math.abs(q.p - a) < best) { best = Math.abs(q.p - a); o = q.p; } return o; }
+  const snapPt = (p) => ({ x: snapTo(true, p.x), y: snapTo(false, p.y) });
   function paintLayers(g) {
     for (const L of layers) if (L.visible) { g.globalAlpha = L.op / 100; g.drawImage(L.c, 0, 0); }
     g.globalAlpha = 1;
@@ -114,11 +184,21 @@
     } else if (p.k === 'st') {
       const cur = stSnap();
       layers = p.s.list.map((o) => Object.assign(o.L, { visible: o.visible, op: o.op })); active = p.s.active; p.s = cur;
+    } else if (p.k === 'gd') { const cur = guides; guides = p.g; p.g = cur; } else if (p.k === 'doc') {
+      const cur = docPart(p.cs.map(([L]) => L));
+      for (const [L, c] of p.cs) { L.c = c; L.thumb = null; }
+      ({ W, H, orig, sel, guides } = p); Object.assign(p, cur); sizeChanged();
     } else { const cur = sel; sel = p.sel; p.sel = cur; }
   }
-  const bytes = (e) => e.reduce((n, p) => n + (p.k === 'px' ? p.r.w * p.r.h * 4 : p.k === 'sel' && p.sel ? W * H * 4 : 0), 0);
+  // 絵の大きさごと変わる操作（切り出し・解像度変更）の記録
+  const docPart = (list = layers) => ({ k: 'doc', W, H, orig, sel, guides, cs: list.map((L) => [L, L.c]) });
+  function sizeChanged() { scratch = mk(W, H); before = mk(W, H); buffer = mk(W, H); stampSrc = stampOff = crop = null; size.w = W; size.h = H; if (tool === 'crop') resetCrop(); fit(); options(); }
+  // 絵が変わる記録だけを、「まだ置いていない・保存していない」と数える（ガイド線や選択範囲だけなら、数えない）
+  const bump = (e) => { if (e.some((p) => p.k !== 'gd' && p.k !== 'sel')) rev++; };
+  const docBytes = (p) => p.W * p.H * 4 * (p.cs.length + 1);
+  const bytes = (e) => e.reduce((n, p) => n + (p.k === 'doc' ? docBytes(p) : p.k === 'px' ? p.r.w * p.r.h * 4 : p.k === 'sel' && p.sel ? W * H * 4 : 0), 0);
   function record(...parts) {
-    undoList.push(parts); redoList = []; rev++;
+    undoList.push(parts); redoList = []; bump(parts);
     let sum = undoList.reduce((n, e) => n + bytes(e), 0);
     while (undoList.length > 1 && (undoList.length > MAX_UNDO || sum > MAX_UNDO_BYTES)) sum -= bytes(undoList.shift());
   }
@@ -126,7 +206,7 @@
     const e = from.pop();
     if (!e) return;
     for (const p of e) swap(p);
-    to.push(e); rev++;
+    to.push(e); bump(e);
     refresh();
   }
   const undo = () => { settle(); step(undoList, redoList); }; // settle で redoList が作り直されることがあるので、先に呼ぶ
@@ -173,6 +253,8 @@
     $('lMerge').disabled = none || i <= 0 || !active.visible || !layers[i - 1].visible; $('lDel').disabled = layers.length < 2;
     $('undo').disabled = !undoList.length && !adj && !float; $('redo').disabled = !redoList.length;
     $('saveBtn').disabled = $('compare').disabled = $('backBtn').disabled = none;
+    $('srcInfo').textContent = none ? '' : `${W}×${H}　${srcLabel}`;
+    if (back && $('backTrack').value) checkBack();
     request();
   }
   const nextName = (s) => `${s} ${++seqNo}`;
@@ -366,6 +448,15 @@
     return { corners: [at(-w, -h), at(w, -h), at(w, h), at(-w, h)], top: at(0, -h), rot: at(0, -h - Math.sign(h || 1) * 28 / V.s) };
   }
   let grab = null;
+  // 動かしている物の、左・中央・右（上・中央・下）を、近いガイド線にそろえる
+  function snapFloat() {
+    const c = floatBox().corners;
+    for (const v of [true, false]) {
+      const a = c.map((q) => (v ? q.x : q.y)), lo = Math.min(...a), hi = Math.max(...a);
+      const d = [lo, hi, (lo + hi) / 2].map((q) => snapTo(v, q) - q).filter(Boolean).sort((m, n) => Math.abs(m) - Math.abs(n))[0];
+      if (d) float[v ? 'x' : 'y'] += d;
+    }
+  }
   function startGrab(p) {
     if (!startFloat()) return false;
     const b = floatBox(), near = (q) => Math.hypot(q.x - p.x, q.y - p.y) < 11 / V.s, i = b.corners.findIndex(near);
@@ -374,7 +465,7 @@
   }
   function moveGrab(p, free) {
     const f = float, o = grab.f;
-    if (grab.kind === 'move') { f.x = o.x + Math.round(p.x - grab.p.x); f.y = o.y + Math.round(p.y - grab.p.y); }
+    if (grab.kind === 'move') { f.x = o.x + Math.round(p.x - grab.p.x); f.y = o.y + Math.round(p.y - grab.p.y); snapFloat(); }
     else if (grab.kind === 'rot') { f.a = o.a + Math.atan2(p.y - f.y, p.x - f.x) - Math.atan2(grab.p.y - f.y, grab.p.x - f.x); if (free) f.a = Math.round(f.a / (Math.PI / 12)) * Math.PI / 12; }
     else {
       // 反対の角を止めたまま、伸び縮みさせる
@@ -386,6 +477,98 @@
       f.x = grab.fix.x + hx * c - hy * s; f.y = grab.fix.y + hx * s + hy * c;
     }
     drawFloat();
+  }
+
+  // ---------- 切り出し ----------
+  const RATIOS = [['', '自由'], ['src', 'いまの比率'], ['16:9', '16:9'], ['4:3', '4:3'], ['2.39:1', '2.39:1'], ['1.85:1', '1.85:1'], ['1:1', '1:1'], ['9:16', '9:16']];
+  let cropRatio = '';
+  const ratio = () => { if (!cropRatio) return 0; if (cropRatio === 'src') return W / H; const [a, b] = cropRatio.split(':'); return a / b; };
+  function resetCrop() { crop = W ? { ...(sel ? sel.bounds : all()) } : null; if (crop && ratio()) shapeCrop(); }
+  // いまの枠の中に収まる、選んだ比率のいちばん大きい枠にする
+  function shapeCrop() { const k = ratio(); if (!k) return; const w = clamp(Math.round(Math.min(crop.w, crop.h * k)), 1, W), h = clamp(Math.round(w / k), 1, H); crop = { x: clamp(Math.round(crop.x + (crop.w - w) / 2), 0, W - w), y: clamp(Math.round(crop.y + (crop.h - h) / 2), 0, H - h), w, h }; }
+  function cropHandles() {
+    const { x, y, w, h } = crop, out = [];
+    for (const j of [0, 1, 2]) for (const i of [0, 1, 2]) if ((i !== 1 || j !== 1) && (!ratio() || (i !== 1 && j !== 1))) out.push({ i, j, x: x + w * i / 2, y: y + h * j / 2 }); // 比率を決めたときは、角だけ
+    return out;
+  }
+  function startCrop(p) {
+    if (!crop) resetCrop();
+    const q = cropHandles().find((o) => Math.hypot(o.x - p.x, o.y - p.y) < 11 / V.s), c = crop, inside = p.x > c.x && p.y > c.y && p.x < c.x + c.w && p.y < c.y + c.h, whole = c.w === W && c.h === H;
+    if (q) cropGrab = { i: q.i, j: q.j, c: { ...c } };
+    else if (inside && !whole) cropGrab = { move: p, c: { ...c } };
+    else { const s = snapPt(p); cropGrab = { i: 2, j: 2, fresh: p, c: { x: clamp(s.x, 0, W), y: clamp(s.y, 0, H), w: 0, h: 0 } }; } // 枠の外から（はじめの、全体の枠のときは中からでも）：新しく囲む
+  }
+  function moveCrop(raw) {
+    const G = cropGrab, c = G.c, k = ratio();
+    if (G.move) {
+      let x = c.x + raw.x - G.move.x, y = c.y + raw.y - G.move.y;
+      const a = snapTo(true, x), b = snapTo(true, x + c.w), d = snapTo(false, y), e = snapTo(false, y + c.h);
+      x = a !== x ? a : b - c.w; y = d !== y ? d : e - c.h;
+      crop = { ...c, x: clamp(Math.round(x), 0, W - c.w), y: clamp(Math.round(y), 0, H - c.h) }; return;
+    }
+    if (G.fresh && Math.hypot(raw.x - G.fresh.x, raw.y - G.fresh.y) * V.s < 4) return; // 押しただけでは、枠を変えない
+    const p = snapPt(raw), px = clamp(p.x, 0, W), py = clamp(p.y, 0, H);
+    let x0 = c.x, x1 = c.x + c.w, y0 = c.y, y1 = c.y + c.h;
+    const ax = G.i === 0 ? x1 : x0, ay = G.j === 0 ? y1 : y0; // 止めておく側
+    if (G.i !== 1) { x0 = Math.min(ax, px); x1 = Math.max(ax, px); }
+    if (G.j !== 1) { y0 = Math.min(ay, py); y1 = Math.max(ay, py); }
+    if (k) {
+      const right = px >= ax, down = py >= ay, w = Math.min(Math.max(x1 - x0, (y1 - y0) * k), right ? W - ax : ax, (down ? H - ay : ay) * k), h = w / k;
+      x0 = right ? ax : ax - w; x1 = x0 + w; y0 = down ? ay : ay - h; y1 = y0 + h;
+    }
+    const w = clamp(Math.round(x1 - x0), 1, W), h = clamp(Math.round(y1 - y0), 1, H);
+    crop = { x: clamp(Math.round(x0), 0, W - w), y: clamp(Math.round(y0), 0, H - h), w, h };
+  }
+  function cropSizeText() { const a = $('cropW'), b = $('cropH'); if (a && crop) { a.value = crop.w; b.value = crop.h; } }
+  // すべてのレイヤー・編集前の絵・選択範囲・ガイド線を、まとめて作り直す
+  function rebuild(w, h, paint, moveGuideTo) {
+    const part = docPart(), old = sel;
+    const make = (c) => { const o = mk(w, h); paint(o.getContext('2d'), c); return o; };
+    for (const L of layers) { L.c = make(L.c); L.thumb = null; }
+    orig = make(orig); const m = old && make(old.mask);
+    W = w; H = h; guides = guides.map(moveGuideTo).filter((q) => q.p >= 0 && q.p <= (q.v ? W : H)); sel = m ? makeSel(m) : null;
+    record(part); sizeChanged(); refresh();
+  }
+  function applyCrop() {
+    settle();
+    if (!crop || (crop.w === W && crop.h === H)) { toast('切り出す範囲を、ドラッグで囲んでください'); return; }
+    const c = crop; rebuild(c.w, c.h, (g, src) => g.drawImage(src, -c.x, -c.y), (q) => ({ v: q.v, p: q.p - (q.v ? c.x : c.y) }));
+    toast(`${W}×${H} に切り出しました（Ctrl+Z で戻せます）`);
+  }
+
+  // ---------- 解像度変更 ----------
+  const size = { w: 0, h: 0, lock: true, sharp: false };
+  function applySize() {
+    settle();
+    const w = Math.round(size.w), h = Math.round(size.h);
+    if (!(w >= 1 && h >= 1)) { toast('幅と高さを、1 以上で入れてください'); return; }
+    if (w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS) { toast(`大きすぎます（1 辺 ${MAX_SIDE} px・全体で ${MAX_PIXELS / 1e6} 百万画素まで）`); return; }
+    if (w === W && h === H) { toast('いまと同じ大きさです'); return; }
+    const kx = w / W, ky = h / H;
+    rebuild(w, h, (g, src) => {
+      // 小さくするときは、半分ずつ縮めて、線がとぎれないようにする
+      let c = src; if (!size.sharp) while (c.width >= w * 2 && c.height >= h * 2) { const n = mk(Math.ceil(c.width / 2), Math.ceil(c.height / 2)), q = n.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(c, 0, 0, n.width, n.height); c = n; }
+      g.imageSmoothingEnabled = !size.sharp; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h);
+    }, (q) => ({ v: q.v, p: Math.round(q.p * (q.v ? kx : ky)) }));
+    toast(`${W}×${H} に変えました（Ctrl+Z で戻せます）`);
+  }
+  function sizePanel() {
+    const num = (key) => el('input', { id: 'size' + key.toUpperCase(), type: 'number', min: 1, max: MAX_SIDE, value: size[key], onkeydown: (e) => { if (e.key === 'Enter') applySize(); }, oninput: () => { size[key] = +e(key).value; if (size.lock && size[key] > 0) { const o = key === 'w' ? 'h' : 'w'; size[o] = Math.max(1, Math.round(key === 'w' ? size.w * H / W : size.h * W / H)); e(o).value = size[o]; } } });
+    const e = (key) => $('size' + key.toUpperCase()), set = (w, h) => () => { size.w = w; size.h = h; options(); };
+    size.w = size.w || W; size.h = size.h || H;
+    const pc = (k) => btn(`${k}%`, set(Math.max(1, Math.round(W * k / 100)), Math.max(1, Math.round(H * k / 100))));
+    return [note(`いまの大きさ：${W}×${H}`), el('div', { className: 'row' }, '幅', num('w'), '高さ', num('h')), check('縦横の比率を保つ', size, 'lock'), el('div', { className: 'row' }, pc(50), pc(200), pc(400), inSize && (inSize.w !== W || inSize.h !== H) ? btn(`開いたとき（${inSize.w}×${inSize.h}）`, set(inSize.w, inSize.h)) : null),
+      check('くっきり（点のまま拡大・縮小する）', size, 'sharp'), el('div', { className: 'row' }, btn('大きさを変える', applySize, 'small primary')), note('すべてのレイヤーを、まとめて変えます。拡大しても、細かい所が描き足されるわけではありません。')];
+  }
+  function cropPanel() {
+    const num = (id, k) => el('input', { id, type: 'number', min: 1, value: crop ? crop[k] : '', onkeydown: (e) => { if (e.key === 'Enter') { e.target.blur(); applyCrop(); } }, onchange: (e) => {
+      const v = Math.round(+e.target.value), q = ratio(); if (!crop || !(v >= 1)) return cropSizeText();
+      let w = k === 'w' ? v : q ? v * q : crop.w, h = k === 'h' ? v : q ? v / q : crop.h; if (q) { const f = Math.min(1, W / w, H / h); w *= f; h *= f; }
+      w = clamp(Math.round(w), 1, W); h = clamp(Math.round(h), 1, H); crop = { x: clamp(crop.x, 0, W - w), y: clamp(crop.y, 0, H - h), w, h }; cropSizeText(); request();
+    } });
+    const s = el('select', { id: 'cropRatio', onchange: () => { cropRatio = s.value; if (crop) { if (cropRatio) shapeCrop(); cropSizeText(); request(); } } }, RATIOS.map(([v, t]) => el('option', { value: v, textContent: t }))); s.value = cropRatio;
+    return [el('label', { className: 'row' }, '比率', s), el('div', { className: 'row' }, '幅', num('cropW', 'w'), '高さ', num('cropH', 'h')), el('div', { className: 'row' }, btn('切り出す', applyCrop, 'small primary', 'Enter'), btn('枠を全体に戻す', () => { crop = all(); shapeCrop(); cropSizeText(); request(); }, 'small', 'Esc')),
+      note('残したい所を、ドラッグで囲みます。枠の点で大きさ、枠の中で位置を変えられます。明るい所だけが残ります。')];
   }
 
   // ---------- 色の補正 ----------
@@ -427,7 +610,7 @@
   }
 
   // ---------- 道具と、その設定 ----------
-  const TOOLS = [['brush', 'ブラシ', 'b'], ['erase', '消しゴム', 'e'], ['stamp', 'コピー\nスタンプ', 's'], ['pick', 'スポイト', 'i'], null, ['rect', '四角で選ぶ', 'm'], ['lasso', 'なげなわ', 'l'], ['wand', '自動選択', 'w'], ['move', '移動・変形', 'v'], null, ['adjust', '色の補正', 'c'], ['hand', '手のひら', 'h']];
+  const TOOLS = [['brush', 'ブラシ', 'b'], ['erase', '消しゴム', 'e'], ['stamp', 'コピー\nスタンプ', 's'], ['pick', 'スポイト', 'i'], null, ['rect', '四角で選ぶ', 'm'], ['lasso', 'なげなわ', 'l'], ['wand', '自動選択', 'w'], ['move', '移動・変形', 'v'], null, ['adjust', '色の補正', 'u'], ['crop', '切り出し', 'c'], ['size', '解像度\n変更', 'n'], ['hand', '手のひら', 'h']];
   const toolBtns = {};
   for (const t of TOOLS) {
     if (!t) { $('tools').append(el('hr')); continue; }
@@ -435,10 +618,10 @@
     $('tools').append(b);
   }
   function setTool(t) {
-    if (stroke || draft || grab) return;
-    settle(); tool = t;
+    if (stroke || draft || grab || cropGrab || guideDrag) return;
+    settle(); tool = t; crop = null; if (t === 'crop') resetCrop(); if (t === 'size') { size.w = W; size.h = H; }
     for (const [k, b] of Object.entries(toolBtns)) { b.classList.toggle('active', k === t); b.setAttribute('aria-pressed', k === t); }
-    stage.style.cursor = paintOf(t) ? 'none' : t === 'hand' ? 'grab' : t === 'move' ? 'move' : t === 'adjust' ? 'default' : 'crosshair';
+    setCursor();
     if (t === 'move' && W) startFloat();
     options(); request();
   }
@@ -482,9 +665,27 @@
       out.push(el('p', { id: 'adjTarget', className: 'note', textContent: `対象：選んでいるレイヤー${sel ? '（選んだ所だけ）' : ''}` }), ...ADJ.map(([k, t, m = 100]) => slider(t, adjV, k, -m, m, '', changeAdjust)),
         el('div', { className: 'row' }, btn('決定', () => endAdjust(true), 'small primary'), btn('やめる', () => { endAdjust(false); }, 'small')));
     }
+    if (tool === 'crop' && W) out.push(...cropPanel());
+    if (tool === 'size' && W) out.push(...sizePanel());
     if (tool === 'hand') out.push(note('ドラッグで、表示の位置を動かします。どの道具のときも、Space を押している間は、手のひらになります。'));
     box.replaceChildren(...out);
   }
+  // 右の「表示」：ルーラー・ガイド線・構図ガイドのオンオフ
+  const KINDS = [['thirds', '三分割'], ['phi', 'ファイグリッド（黄金比）'], ['diagonals', '対角線'], ['center', '中心十字'], ['triangles', '黄金三角形'], ['dynamic', 'ダイナミックシンメトリー'], ['spiral', '黄金螺旋'], ['grid', '均等グリッド'], ['safe', 'セーフエリア（90% / 80%）']];
+  const TOGGLES = { showRulers: 'rulers', showLines: 'lines', showComp: 'comp' };
+  function viewButtons() { for (const [id, k] of Object.entries(TOGGLES)) { $(id).classList.toggle('on', show[k]); $(id).setAttribute('aria-pressed', show[k]); } $('snap').checked = show.snap; }
+  function toggleView(k) { show[k] = !show[k]; keepView(); viewButtons(); if (k === 'comp' && show.comp && !KINDS.some(([q]) => comp[q])) toast('「構図ガイドの種類」で、出すガイドを選んでください'); request(); }
+  function compPanel() {
+    const o = el('select', { onchange: () => { comp.spiralOrient = +o.value; keepView(); request(); } }, ['左下から右上', '左右反転', '上下反転', '上下左右反転'].map((t, i) => el('option', { value: i, textContent: t }))); o.value = comp.spiralOrient;
+    const num = (k, label) => { const i = el('input', { type: 'number', min: 1, max: 50, value: comp[k], ariaLabel: label, oninput: () => { comp[k] = clamp(Math.round(+i.value) || 1, 1, 50); keepView(); request(); } }); return i; };
+    const c = el('input', { type: 'color', value: comp.color, ariaLabel: '構図ガイドの色', oninput: () => { comp.color = c.value; keepView(); request(); } });
+    $('compKinds').replaceChildren(...KINDS.map(([k, t]) => { const i = el('input', { type: 'checkbox', checked: !!comp[k], onchange: () => { comp[k] = i.checked; if (i.checked) show.comp = true; keepView(); viewButtons(); request(); } }); i.dataset.kind = k; return el('label', { className: 'chk' }, i, t); }),
+      el('div', { className: 'row' }, '螺旋の向き', o), el('div', { className: 'row' }, 'グリッド 横', num('gridCols', 'グリッドの横の数'), '縦', num('gridRows', 'グリッドの縦の数')), el('div', { className: 'row' }, '色', c), slider('濃さ', { get v() { return comp.opacity * 100; }, set v(x) { comp.opacity = x / 100; } }, 'v', 10, 100, '%', keepView));
+  }
+  for (const [id, k] of Object.entries(TOGGLES)) $(id).onclick = () => toggleView(k);
+  $('snap').onchange = () => { show.snap = $('snap').checked; keepView(); };
+  $('lineCenter').onclick = () => { if (!W) return; const add = [{ v: true, p: Math.round(W / 2) }, { v: false, p: Math.round(H / 2) }].filter((a) => !guides.some((q) => q.v === a.v && q.p === a.p)); if (!show.lines) toggleView('lines'); if (add.length) setGuides([...guides, ...add]); };
+  $('lineClear').onclick = () => { if (guides.length) setGuides([]); };
   function flipFloat() { const c = mk(float.img.width, float.img.height), flip = (src) => { const o = mk(c.width, c.height), g = o.getContext('2d'); g.translate(c.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); return o; }; float.img = flip(float.img); if (float.mask) float.mask = flip(float.mask); float.a = -float.a; float.x0 = NaN; drawFloat(); } // x0 = NaN：動かしていなくても、変えたことにする
 
   // ---------- マウス・ペン ----------
@@ -496,14 +697,19 @@
     window.focus();
     const p = pointer = toImg(e);
     let on = true;
-    if (e.button === 1 || space || tool === 'hand') { panning = { x: e.clientX - V.x, y: e.clientY - V.y }; stage.style.cursor = 'grabbing'; }
+    const z = overRuler(p), old = !z && e.button === 0 && !space && guideGrabbable(p, e), onHandle = float && tool === 'move' && [...floatBox().corners, floatBox().rot].some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 11 / V.s);
+    if (z === 'corner') on = false;
+    else if (z && e.button === 0) { guideDrag = { v: z === 'v', p: 0, old: null }; moveGuide(p); }
+    else if (old && !onHandle) guideDrag = { v: old.v, p: old.p, old };
+    else if (e.button === 1 || space || tool === 'hand') { panning = { x: e.clientX - V.x, y: e.clientY - V.y }; stage.style.cursor = 'grabbing'; }
     else if (tool === 'pick' || (tool === 'brush' && e.altKey)) { pickColor(p); on = false; }
     else if (tool === 'stamp' && (e.altKey || stampPick)) { stampSrc = p; stampOff = null; stampPick = false; options(); toast('写し元を決めました。消したい所を、なぞってください'); on = false; }
     else if (paintOf(tool)) { on = startStroke(p, pressure(e)); }
     else if (tool === 'rect' || tool === 'lasso' || tool === 'wand') {
       const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : selMode;
-      if (tool === 'wand') { wand(p, mode); on = false; } else draft = { kind: tool, pts: [p], mode };
-    } else if (tool === 'move') on = startGrab(p);
+      if (tool === 'wand') { wand(p, mode); on = false; } else draft = { kind: tool, pts: [tool === 'rect' ? snapPt(p) : p], mode };
+    } else if (tool === 'crop') startCrop(p);
+    else if (tool === 'move') on = startGrab(p);
     else on = false;
     if (on) { pid = e.pointerId; stage.setPointerCapture(pid); }
     e.preventDefault(); request();
@@ -513,24 +719,31 @@
     if (e.pointerId === pid) {
       if (panning) { V.x = e.clientX - panning.x; V.y = e.clientY - panning.y; }
       else if (stroke) { const ev = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of ev.length ? ev : [e]) moveStroke(toImg(q), pressure(q)); flushStroke(); }
-      else if (draft) draft.pts.push(pointer);
+      else if (draft) draft.pts.push(draft.kind === 'rect' ? snapPt(pointer) : pointer);
+      else if (guideDrag) moveGuide(pointer);
+      else if (cropGrab) { moveCrop(pointer); cropSizeText(); }
       else if (grab) moveGrab(pointer, e.shiftKey);
-    }
+    } else if (pid === null) setCursor(e);
     request();
   });
   function up(e) {
     if (e.pointerId !== pid) return;
     pid = null;
-    if (panning) { panning = null; stage.style.cursor = ''; setCursor(); } else if (stroke) endStroke(); else if (draft) endDraft(); else if (grab) grab = null;
+    if (panning) { panning = null; stage.style.cursor = ''; setCursor(); } else if (stroke) endStroke(); else if (draft) endDraft(); else if (grab) grab = null; else if (guideDrag) endGuide(); else if (cropGrab) cropGrab = null;
     request();
   }
-  function setCursor() { stage.style.cursor = space || tool === 'hand' ? 'grab' : paintOf(tool) ? 'none' : tool === 'move' ? 'move' : tool === 'adjust' ? 'default' : 'crosshair'; }
+  function setCursor(e) {
+    const q = pointer && W && !space ? overRuler(pointer) : '', near = !q && pointer && e && guideGrabbable(pointer, e);
+    stage.style.cursor = q === 'corner' ? 'default' : q === 'h' || (near && !near.v) ? 'row-resize' : q === 'v' || near ? 'col-resize'
+      : space || tool === 'hand' ? 'grab' : paintOf(tool) ? 'none' : tool === 'move' ? 'move' : tool === 'adjust' || tool === 'size' ? 'default' : 'crosshair';
+  }
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
   stage.addEventListener('pointerleave', () => { if (pid === null) { pointer = null; request(); } });
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
   stage.addEventListener('wheel', (e) => { e.preventDefault(); const r = stage.getBoundingClientRect(); zoomTo(V.s * Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -200, 200) * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
 
   // ---------- キー ----------
+  addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.blur(); }); // 選んだあと、すぐキーを使えるように
   const typing = (t) => t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type === 'number'));
   addEventListener('keydown', (e) => {
     if ($('ask').open || typing(e.target) || !W) return;
@@ -546,11 +759,16 @@
     if (k === '\\' || e.code === 'IntlRo' || e.code === 'IntlYen') { done(); compare(true); return; }
     if (k === '0') { fit(); return; }
     if (k === '1') { zoomTo(1 / (window.devicePixelRatio || 1)); return; }
+    if (k === 'r') { toggleView('rulers'); return; }
+    if (k === ';') { toggleView('lines'); return; }
+    if (k === 'g') { toggleView('comp'); return; }
     const P = paintOf(tool);
     if ((k === '[' || k === ']') && P) { P.size = clamp(k === ']' ? Math.max(P.size + 1, Math.round(P.size * 1.15)) : Math.min(P.size - 1, Math.round(P.size / 1.15)), 1, 400); options(); request(); return; }
     if (k === 'delete' || k === 'backspace') { done(); selActs.clear(); return; }
     if (tool === 'move' && k.startsWith('arrow')) { done(); if (startFloat()) { const n = e.shiftKey ? 10 : 1; float.x += (k === 'arrowright') * n - (k === 'arrowleft') * n; float.y += (k === 'arrowdown') * n - (k === 'arrowup') * n; drawFloat(); } return; }
     if (k === 'enter' && (float || adj)) { done(); settle(); return; }
+    if (k === 'enter' && tool === 'crop') { done(); applyCrop(); return; }
+    if (k === 'escape' && tool === 'crop') { crop = all(); shapeCrop(); cropSizeText(); request(); return; }
     if (k === 'escape') { if (float) endFloat(false); else if (adj) endAdjust(false); return; }
     const t = TOOLS.find((q) => q && q[2] === k); if (t && !e.altKey) setTool(t[0]);
   });
@@ -587,7 +805,7 @@
     W = src.width; H = src.height; baseName = name;
     orig = mk(W, H); orig.getContext('2d').drawImage(src, 0, 0);
     scratch = mk(W, H); before = mk(W, H); buffer = mk(W, H);
-    undoList = []; redoList = []; rev = savedRev = 0; sel = null; stampSrc = stampOff = null; seqNo = 0;
+    undoList = []; redoList = []; rev = savedRev = 0; sel = null; stampSrc = stampOff = null; seqNo = 0; guides = []; guideDrag = crop = cropGrab = null; inSize = { w: W, h: H };
     active = newLayer('元の絵', orig); layers = [active]; insertLayer(newLayer('描き足し'));
     $('toast').hidden = true; setTool('brush'); refresh(); fit();
   }
@@ -598,7 +816,7 @@
     let b; try { b = await createImageBitmap(f); } catch { toast('この画像は、読み込めませんでした（PNG・JPEG・WebP を選んでください）'); return; }
     if (my !== opening) return;
     if (b.width > MAX_SIDE || b.height > MAX_SIDE || b.width * b.height > MAX_PIXELS) { toast(`大きすぎて開けません（${b.width}×${b.height}）`); return; }
-    start(b, f.name.replace(/\.[^.]+$/, '')); $('srcInfo').textContent = `${f.name}（${W}×${H}）`;
+    srcLabel = f.name; start(b, f.name.replace(/\.[^.]+$/, ''));
   }
   $('openBtn').onclick = () => $('file').click();
   $('file').onchange = () => { openFile($('file').files[0]); $('file').value = ''; };
@@ -607,8 +825,9 @@
 
   // ---------- 本体とのやり取り ----------
   function openFromHost(canvas, info) {
-    back = info; start(canvas, `image-edit_${info.label}_${info.stamp}`);
-    $('srcInfo').textContent = `受け取ったフレーム：${info.label}（全体の ${info.timeText}・${W}×${H}）`;
+    back = info; srcLabel = `受け取ったフレーム：${info.label}（全体の ${info.timeText}）`;
+    if (!compSaved && CJ.guides) { for (const k of Object.keys(comp)) if (k in CJ.guides && k !== 'maskRatio') comp[k] = CJ.guides[k]; compPanel(); } // はじめは、本体で選んでいる種類に合わせる
+    start(canvas, `image-edit_${info.label}_${info.stamp}`);
     const s = $('backTrack'), ids = CJ.stackOrder.slice().reverse(); // 手前のタイムラインから順に
     s.replaceChildren(...ids.map((id) => el('option', { value: id, textContent: `タイムライン ${id}` })));
     // 手前から見て、空いている所か、前にここから置いた静止画（直し直し）のある所。空いている所を先に探すと、前に置いた絵の下に隠れてしまう
@@ -618,6 +837,7 @@
   // そのタイムラインの、受け取ったフレームの位置にあるもの（空なら null）
   function whatIsAt(id) {
     const tr = CJ.tracks.find((t) => t.id === id), eps = 0.25 / back.fps; let acc = 0;
+    if (!tr) return null;
     for (const c of tr.clips) { const d = CJ.clipOutDuration(c); if (back.time < acc + d - eps) return c.gap ? null : { name: c.name, still: !!c.still, mine: !!c.still && c.memo === MEMO, left: Math.round((back.time > acc + eps ? acc + d - back.time : d) * back.fps) }; acc += d; }
     return null;
   }
@@ -629,6 +849,7 @@
       : at.still ? `この位置にある静止画「${at.name}」と、入れ替わります。長さは、その静止画に合わせて ${at.left} フレームになります。`
         : `この位置には「${at.name}」があるので、置けません。ほかのタイムラインを選んでください（空きがなければ、本体でタイムラインを足すか、「PNG で保存」を使ってください）。`;
     if (!bad && over.length) m.textContent += `手前のタイムライン ${over.join('・')} にも絵があるので、隠れることがあります。`;
+    if (!bad && (W !== inSize.w || H !== inSize.h)) m.textContent += `大きさが ${inSize.w}×${inSize.h} から ${W}×${H} に変わっているので、本体では、画面の大きさに合わせて拡大・縮小されます。`;
     $('backBtn').disabled = !!bad; $('backN').disabled = $('backOne').disabled = $('backCut').disabled = !!at;
   }
   $('backTrack').onchange = checkBack;
@@ -649,9 +870,9 @@
 
   $('openBtn').hidden = !!host; $('closeBtn').hidden = $('backSec').hidden = !host;
   new ResizeObserver(() => request()).observe(stage);
-  zeroAdj(); setTool('brush'); refresh();
+  zeroAdj(); viewButtons(); compPanel(); setTool('brush'); refresh();
   if (!host) toast('「画像を開く」を押すか、絵をここに落としてください', 6000);
   window.ImageEditor = { open: openFromHost, openFile, pending: unsaved,
-    test: { composite, toView: (x, y) => { const r = stage.getBoundingClientRect(); return [r.left + V.x + x * V.s, r.top + V.y + y * V.s]; }, info: () => ({ W, H, layers: layers.map((L) => ({ name: L.name, visible: L.visible, op: L.op })), active: active && active.name, sel: sel && sel.bounds, undo: undoList.length, float: !!float, adj: !!adj }) } };
+    test: { composite, toView: (x, y) => { const r = stage.getBoundingClientRect(); return [r.left + V.x + x * V.s, r.top + V.y + y * V.s]; }, info: () => ({ W, H, layers: layers.map((L) => ({ name: L.name, visible: L.visible, op: L.op })), active: active && active.name, sel: sel && sel.bounds, undo: undoList.length, guides, crop, float: !!float, adj: !!adj }) } };
   window.dispatchEvent(new Event('imageeditor-ready'));
 })();
