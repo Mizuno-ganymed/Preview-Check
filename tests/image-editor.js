@@ -161,6 +161,48 @@ const server = http.createServer((q, r) => {
     await button('200%'); await button('大きさを変える'); check('2 倍の大きさにできる', (await size()) === '1280x720' && near(await px(280, 280), RED, 1), await size());
     await page.fill('#sizeW', '9000'); await button('大きさを変える'); check('大きすぎるときは、止める', (await size()) === '1280x720');
 
+    // ---- 生成塗りつぶし（Google の代わりに、テストの中で返事をする。本物には送らない） ----
+    await load(); await page.evaluate(() => localStorage.setItem('checkEditor.layoutCamera.nanoBanana', JSON.stringify({ size: '2K', layerItems: 'the girl' })));
+    const sent = []; let reply = 'ok';
+    await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+      const q = route.request(), head = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type,x-goog-api-key' };
+      if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: head });
+      if (q.method() === 'GET') return route.fulfill({ status: 200, headers: head, json: { name: 'x' } });
+      const body = q.postDataJSON(); sent.push({ url: q.url(), key: q.headers()['x-goog-api-key'], body });
+      if (reply === 'bad') return route.fulfill({ status: 400, headers: head, json: { error: { message: 'API key not valid: secret-key', details: [] } } });
+      if (reply === 'none') return route.fulfill({ status: 200, headers: head, json: { steps: [{ type: 'model_output', content: [{ type: 'text', text: 'blocked' }] }] } });
+      if (reply === 'slow') { await new Promise((r) => setTimeout(r, 1500)); }
+      // 全面を緑にした絵を返す（選んだ所の外が、変わらないことも確かめるため）
+      const w = 1376, h = 768, f = path.join(dir, 'g.png'); if (!fs.existsSync(f)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=0x00ff00:s=${w}x${h},format=rgb24`, '-frames:v', '1', f]);
+      return route.fulfill({ status: 200, headers: head, json: { steps: [{ type: 'thought', content: [{ type: 'image', data: 'AAAA' }] }, { type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: fs.readFileSync(f).toString('base64') }] }] } }).catch(() => {});
+    });
+    await tool('w'); await click(140, 140); await tool('f'); await page.click('#genMake');
+    check('キーがないときは、設定が開き、送らない', (await page.isVisible('#genSet')) && sent.length === 0);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'genset.png') });
+    await page.fill('#setKey', 'secret-key'); await page.click('#setTest'); await page.waitForFunction(() => document.getElementById('setMsg').textContent.includes('つながりました'));
+    await page.click('#setSave'); check('送ることを確認するまで、保存できない', await page.isVisible('#genSet')); await page.check('#setOk'); await page.click('#setSave');
+    const conf = await page.evaluate(() => JSON.parse(localStorage.getItem('checkEditor.layoutCamera.nanoBanana'))); check('レイアウトカメラの、ほかの設定は残る', conf.size === '2K' && conf.layerItems === 'the girl' && conf.key === 'secret-key', conf);
+    await page.fill('#genText', 'bed'); check('指示の欄で文字を打っても、道具が変わらない', await page.isVisible('#genText') && (await page.inputValue('#genText')) === 'bed'); await page.press('#genText', 'b'); check('（1 文字ずつ打っても同じ）', await page.isVisible('#genText'));
+    await page.click('#genMake'); check('送る前に、確かめる画面が出る（まだ送らない）', (await page.isVisible('#genDlg')) && sent.length === 0);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'gen.png') });
+    await page.click('#genNo'); check('やめれば、送らない', sent.length === 0);
+    const go = async () => { await page.click('#genMake'); await page.click('#genGo'); }, done = () => page.waitForFunction(() => !document.getElementById('genDlg').open);
+    await go(); await done();
+    const rq = sent[0].body, im = rq.input.filter((x) => x.type === 'image');
+    check('公式の形で送る（元の絵・マスク・指示・履歴を残さない）', sent[0].url.endsWith('/v1beta/interactions') && sent[0].key === 'secret-key' && rq.store === false && im[0].annotations[0].reference_type === 'base_image' && im[1].annotations[0].reference_type === 'mask' && rq.input[2].text.includes('bed'), { url: sent[0].url, t: rq.input[2] });
+    const look = await page.evaluate(async ([a, b]) => { const rd = async (s) => { const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + s)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return { w: i.width, h: i.height, d: g.getImageData(0, 0, i.width, i.height).data }; }; const A = await rd(a), M = await rd(b); let white = 0, other = 0, wrong = 0; for (let i = 0; i < M.d.length; i += 4) { if (M.d[i] === 255) { white++; if (A.d[i] < 200 || A.d[i + 1] > 60) wrong++; } else if (M.d[i] !== 0) other++; } return { w: A.w, h: A.h, mw: M.w, mh: M.h, white, other, wrong }; }, [im[0].data, im[1].data]);
+    check('マスクは、絵と同じ大きさの白黒で、赤い四角の所だけが白い', look.w === look.mw && look.h === look.mh && Math.min(look.w, look.h) >= 512 && !look.other && look.white > 5000 && look.wrong < look.white * 0.03, look);
+    check('選んだ所だけが変わり、外は元のまま', near(await px(140, 140), [0, 255, 0, 255], 2) && near(await px(98, 140), GREY, 0) && near(await px(20, 20), GREY, 0) && near(await px(430, 230), BLUE, 0), [await px(140, 140), await px(98, 140)]);
+    check('新しいレイヤーに入る', (await info()).layers.length === 3 && (await info()).active.startsWith('生成'), await info());
+    await go(); await done(); let v = (await info()).layers; check('同じ範囲で作り直すと、別の案になる', v.length === 4 && !v[2].visible && v[3].visible, v);
+    const second = await page.evaluate(async (a) => { const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + a)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let green = 0; for (let k = 0; k < d.length; k += 4) if (d[k + 1] > 200 && d[k] < 60) green++; return green; }, sent[1].body.input[0].data); check('作り直すときは、前の案を外した絵を送る', second === 0, second);
+    await button('前の案'); v = (await info()).layers; check('案を切り替えられる', v[2].visible && !v[3].visible, v);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z'); check('元に戻すと、完全に元の絵', (await hash()) === h3 && (await info()).layers.length === 2);
+    reply = 'bad'; await page.fill('#genText', ''); await go(); await page.waitForFunction(() => document.getElementById('genMsg').classList.contains('warn'));
+    const em = await page.innerText('#genMsg'); check('失敗したら理由を出し、キーは画面に出さない', em.includes('API キーが正しくありません') && !em.includes('secret-key') && sent[2].body.input[2].text.startsWith('Remove'), em);
+    reply = 'none'; await page.click('#genGo'); await page.waitForFunction(() => document.getElementById('genMsg').textContent.includes('blocked')); check('絵が返らないときも、理由を出す', true);
+    reply = 'slow'; await page.click('#genGo'); await page.waitForTimeout(200); await page.click('#genNo'); await page.waitForTimeout(1800); check('中止すると、あとから届いた絵を使わない', (await info()).layers.length === 2 && !(await page.isVisible('#genDlg')));
+
     // ---- 本体から開く ----
     const app = await br.newPage({ viewport: { width: 1400, height: 860 } });
     app.setDefaultTimeout(8000); app.on('pageerror', (e) => errors.push('本体: ' + e.message));

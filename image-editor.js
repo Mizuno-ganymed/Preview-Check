@@ -1,4 +1,5 @@
 // 画像編集（image-editor.html）の処理。
+//   絵を外に送るのは、「生成塗りつぶし」で「送って作る」を押したときだけ（送り先は Google の Gemini API）
 //   本体から：window.ImageEditor.open(canvas, info)。準備ができたら 'imageeditor-ready' を出す
 //     info = { time, timeText, fps, label, stamp }（openLayoutCamera が渡すものと同じ形。ほかの項目があってもよい）
 //   戻すとき：host.ClipJoiner.placeReference → host.ClipJoiner.closeImageEditor
@@ -255,11 +256,12 @@
     $('saveBtn').disabled = $('compare').disabled = $('backBtn').disabled = none;
     $('srcInfo').textContent = none ? '' : `${W}×${H}　${srcLabel}`;
     if (back && $('backTrack').value) checkBack();
+    genStatus();
     request();
   }
   const nextName = (s) => `${s} ${++seqNo}`;
   $('lAdd').onclick = () => { settle(); if (!roomForLayer()) return; record(stPart()); insertLayer(newLayer(nextName('レイヤー'))); refresh(); };
-  $('lDup').onclick = () => { settle(); if (!roomForLayer()) return; record(stPart()); const L = newLayer(active.name + ' の写し', active.c); L.op = active.op; insertLayer(L); refresh(); };
+  $('lDup').onclick = () => { settle(); if (!roomForLayer()) return; record(stPart()); const L = newLayer(active.name + ' の写し', active.c); L.op = active.op; L.gen = active.gen; insertLayer(L); refresh(); };
   const shift = (d) => () => { settle(); const i = layers.indexOf(active); if (!layers[i + d]) return; record(stPart()); layers.splice(i, 1); layers.splice(i + d, 0, active); refresh(); };
   $('lUp').onclick = shift(1); $('lDown').onclick = shift(-1);
   $('lDel').onclick = () => { settle(); if (layers.length < 2) return; record(stPart()); const i = layers.indexOf(active); layers.splice(i, 1); active = layers[Math.max(0, i - 1)]; refresh(); };
@@ -271,7 +273,7 @@
     const m = mk(W, H), g = m.getContext('2d');
     for (const L of [low, up]) { g.globalAlpha = L.op / 100; g.drawImage(L.c, 0, 0); }
     const lg = low.c.getContext('2d'); lg.clearRect(0, 0, W, H); lg.drawImage(m, 0, 0);
-    low.op = 100; touched(low); layers.splice(i, 1); active = low; refresh();
+    low.op = 100; low.gen = low.gen || up.gen; touched(low); layers.splice(i, 1); active = low; refresh();
   };
   let opHeld = false;
   $('lOp').oninput = () => { if (!opHeld) { settle(); record(stPart()); opHeld = true; } active.op = +$('lOp').value; $('lOpO').textContent = active.op + '%'; request(); };
@@ -316,9 +318,10 @@
   const masked = (src) => { const c = mk(W, H), g = c.getContext('2d'); g.drawImage(src, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(sel.mask, 0, 0); return c; };
   function punch(L, mask) { const g = L.c.getContext('2d'); g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(mask, 0, 0); g.restore(); touched(L); }
   const needSel = () => { settle(); if (sel) return true; toast('先に、範囲を選んでください（四角・なげなわ・自動選択）'); return false; };
+  const usesGen = () => layers.some((L) => L.visible && L.gen); // 生成塗りつぶしの絵が、見えているか
   const selActs = {
-    copy() { if (!needSel() || !roomForLayer()) return; const c = masked(composite()); record(stPart()); insertLayer(newLayer(nextName('写し'), c)); refresh(); },
-    cut() { if (!needSel() || !roomForLayer()) return; const t = target(); if (!t) return; const c = masked(t.L.c); record(pxPart(t.L, sel.bounds), stPart()); punch(t.L, sel.mask); const L = newLayer(nextName('切り抜き'), c); L.op = t.L.op; insertLayer(L); refresh(); },
+    copy() { if (!needSel() || !roomForLayer()) return; const c = masked(composite()), ai = usesGen(); record(stPart()); insertLayer(newLayer(nextName('写し'), c)); active.gen = ai; refresh(); },
+    cut() { if (!needSel() || !roomForLayer()) return; const t = target(); if (!t) return; const c = masked(t.L.c); record(pxPart(t.L, sel.bounds), stPart()); punch(t.L, sel.mask); const L = newLayer(nextName('切り抜き'), c); L.op = t.L.op; L.gen = t.L.gen; insertLayer(L); refresh(); },
     clear() { if (!needSel()) return; const t = target(); if (!t) return; record(pxPart(t.L, sel.bounds)); punch(t.L, sel.mask); refresh(); },
     keep() { if (!needSel()) return; const t = target(); if (!t) return; record(pxPart(t.L, all())); punch(t.L, inverted(sel.mask)); refresh(); },
     fill() {
@@ -571,6 +574,195 @@
       note('残したい所を、ドラッグで囲みます。枠の点で大きさ、枠の中で位置を変えられます。明るい所だけが残ります。')];
   }
 
+  // ---------- 生成塗りつぶし（Google の Nano Banana 3） ----------
+  // 選んだ所の周りを切り取った絵と、「変えてよい所だけ白」のマスクを送り、返ってきた絵を、選んだ所だけの新しいレイヤーにする。
+  //   ・絵を外に送るので、毎回、送る絵そのものを見せて、「送って作る」を押したときだけ送る
+  //   ・選んだ所の外は、返ってきた絵を使わない（AI が外を少し変えてしまっても、元の絵のまま）
+  //   ・API キーなどの設定は、レイアウトカメラ（layout-camera.html の nb）と同じ所に置き、共通にする。ほかの項目は、書き換えずに残す
+  //   ・マスクの決まり（Google の文書）：base_image と同じ大きさの白黒の PNG。白（127 より上）だけが変わる。絵は 512×512 以上、2K の枠まで、縦横比は 8:1 まで
+  const NB_KEY = 'checkEditor.layoutCamera.nanoBanana', GEN_KEY = 'imageEditor.gen';
+  const NB_DEFAULT = { key: '', thinking: 'medium', api: 'interactions', model: 'gemini-nano-banana-3', url: 'https://generativelanguage.googleapis.com', timeout: 300, consent: false };
+  const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  const nbConf = () => { const c = { ...NB_DEFAULT, ...stored(NB_KEY) }; c.model = String(c.model || '').trim() || NB_DEFAULT.model; c.url = String(c.url || '').trim().replace(/\/+$/, '') || NB_DEFAULT.url; return c; };
+  const gen = { prompt: '', size: 'auto', soft: 2, ...stored(GEN_KEY) };
+  let genGroup = null; // 同じ範囲で作った案：{ sel, list: [レイヤー] }
+  let genStop = null;  // 作っている間の AbortController
+  const keepGen = () => store(GEN_KEY, { size: gen.size, soft: gen.soft });
+  const GEN_RATIOS = [[1, 1], [2, 3], [3, 2], [3, 4], [4, 3], [4, 5], [5, 4], [9, 16], [16, 9], [21, 9], [1, 4], [4, 1]], GEN_PATCH = 32, GEN_PATCHES = 2048;
+  // 送る範囲：選んだ所に、周りの様子がわかるだけの余白を付ける。返ってくる絵の比率がずれないように、受け付ける比率に合わせる
+  function genArea(b) {
+    const pad = Math.max(64, Math.max(b.w, b.h) / 2), w = Math.min(W, Math.max(512, b.w + pad * 2)), h = Math.min(H, Math.max(512, b.h + pad * 2));
+    let best = null;
+    for (const k of [...GEN_RATIOS.map(([x, y]) => x / y), W / H]) { const x = Math.round(Math.max(w, h * k)), y = Math.round(Math.max(h, w / k)); if (x <= W && y <= H && (!best || x * y < best.w * best.h)) best = { w: x, h: y }; }
+    const a = best || { w: Math.round(w), h: Math.round(h) };
+    a.x = clamp(Math.round(b.x + b.w / 2 - a.w / 2), 0, W - a.w); a.y = clamp(Math.round(b.y + b.h / 2 - a.h / 2), 0, H - a.h);
+    // 送る大きさ：短い辺は 512 以上、32×32 のます目で 2048 個まで（1920×1080 が、ちょうど入る）
+    let k = Math.max(1, 512 / Math.min(a.w, a.h));
+    const patches = (q) => Math.ceil(Math.round(a.w * q) / GEN_PATCH) * Math.ceil(Math.round(a.h * q) / GEN_PATCH);
+    while (patches(k) > GEN_PATCHES) k *= 0.985;
+    a.sw = Math.round(a.w * k); a.sh = Math.round(a.h * k);
+    return a;
+  }
+  const genOutSize = (a) => (gen.size !== 'auto' ? gen.size : Math.max(a.sw, a.sh) > 1100 ? '2K' : '1K');
+  // 同じ範囲のまま、もう一度作るとき：前の案を外した絵から作り直して、案を足す
+  const genAgain = () => (genGroup && genGroup.sel === sel ? genGroup.list.filter((L) => layers.includes(L)) : []);
+  function genInput() {
+    const a = genArea(sel.bounds), skip = genAgain(), base = mk(a.sw, a.sh), g = base.getContext('2d'), src = mk(W, H), sg = src.getContext('2d');
+    sg.fillStyle = '#fff'; sg.fillRect(0, 0, W, H); // 透明な所は、白にして送る
+    for (const L of layers) if (L.visible && !skip.includes(L)) { sg.globalAlpha = L.op / 100; sg.drawImage(L.c, 0, 0); }
+    g.imageSmoothingQuality = 'high'; g.drawImage(src, a.x, a.y, a.w, a.h, 0, 0, a.sw, a.sh);
+    const mask = mk(a.sw, a.sh), m = mask.getContext('2d'); m.drawImage(sel.mask, a.x, a.y, a.w, a.h, 0, 0, a.sw, a.sh);
+    const d = m.getImageData(0, 0, a.sw, a.sh); let any = false;
+    for (let i = 0; i < d.data.length; i += 4) { const v = d.data[i + 3] > 127 ? 255 : 0; any = any || !!v; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+    m.putImageData(d, 0, 0);
+    return { a, base, mask, any };
+  }
+  function genPrompt(t) {
+    const blend = 'Match the surrounding art style, line weight, coloring, shading, lighting, grain and perspective exactly, so that the edit blends in seamlessly. Do not add borders, frames, captions or watermarks.';
+    return t ? `Edit only the masked area as follows: ${t}\n${blend}` : `Remove the object inside the masked area completely, and fill the area by naturally continuing the surrounding background. Do not add any new object.\n${blend}`;
+  }
+  const b64 = (c) => c.toDataURL('image/png').split(',')[1];
+  function genRequest(q, c, text, size) {
+    const base = b64(q.base), mask = b64(q.mask), think = ['minimal', 'medium', 'high'].includes(c.thinking) ? c.thinking : 'medium';
+    if (c.api === 'generate') {
+      const part = (data, t) => ({ inlineData: { mimeType: 'image/png', data }, imageMetadata: { referenceType: t } });
+      return { url: `${c.url}/v1beta/models/${encodeURIComponent(c.model)}:generateContent`, body: { contents: [{ parts: [part(base, 'BASE_IMAGE'), part(mask, 'MASK'), { text }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], thinkingConfig: { thinkingLevel: think.toUpperCase() }, imageConfig: { imageSize: size } } } };
+    }
+    const im = (data, t) => ({ type: 'image', mime_type: 'image/png', data, annotations: [{ type: 'image_metadata', reference_type: t }] });
+    // store: false … Google 側に、やりとりの履歴を残さない
+    return { url: `${c.url}/v1beta/interactions`, body: { model: c.model, input: [im(base, 'base_image'), im(mask, 'mask'), { type: 'text', text }], response_modalities: ['text', 'image'], generation_config: { thinking_level: think }, response_format: { type: 'image', mime_type: 'image/png', image_size: size }, store: false } };
+  }
+  const nbFetch = (url, init) => fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', ...init });
+  const said = (msg) => Object.assign(new Error(msg), { said: true });
+  const genErrText = (e) => (e && e.said ? e.message : e instanceof TypeError ? 'Google の API につながりませんでした。ネットワークを確認してください' : (e && e.message) || String(e));
+  function apiError(j, status, c) {
+    const er = ((Array.isArray(j) ? j[0] : j) || {}).error || {};
+    let raw = String(er.message || '').replace(/\s+/g, ' ').trim(); if (c.key) raw = raw.split(c.key).join('（キー）'); // キーそのものは、画面に出さない
+    const tail = raw ? `（Google からの返事：${raw.slice(0, 220)}）` : `（${status}）`;
+    if (/api key not valid|API_KEY_INVALID/i.test(raw + JSON.stringify(er.details || ''))) return 'API キーが正しくありません' + tail;
+    if (status === 401 || status === 403) return 'この API キーでは使えませんでした。キーが正しいか、有料枠（課金）が有効かを確認してください' + tail;
+    if (status === 404) return `モデル「${c.model}」が見つかりませんでした` + tail;
+    if (status === 429) return '利用の上限に達しています。少し待つか、有料枠（課金）の設定を確認してください' + tail;
+    return (status >= 500 ? 'Google 側でエラーが起きました。少し待って、もう一度お試しください' : 'Google の API が受け付けませんでした') + tail;
+  }
+  // 返事から、できた絵と文章を取り出す（考えている途中の絵は、使わない）
+  function genParse(j) {
+    const imgs = [], texts = [], root = (Array.isArray(j) ? j[0] : j) || {};
+    const put = (o) => { const d = o && (o.inlineData || o.inline_data || ((o.type === 'image' || !o.type) && typeof o.data === 'string' && o)); if (d && d.data) imgs.push({ data: d.data, mime: d.mimeType || d.mime_type || 'image/png' }); else if (o && typeof o.text === 'string' && o.text.trim()) texts.push(o.text.trim()); };
+    for (const st of root.steps || []) if (st && st.type === 'model_output') (st.content || []).forEach(put);
+    (root.outputs || []).forEach(put); if (root.output_image) put(root.output_image);
+    for (const q of root.candidates || []) for (const p of (q.content && q.content.parts) || []) if (!p.thought) put(p);
+    return { image: imgs[imgs.length - 1] || null, text: texts.join(' ') };
+  }
+  async function genCall(q, c, text, size, signal) {
+    const rq = genRequest(q, c, text, size), res = await nbFetch(rq.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify(rq.body), signal });
+    const body = await res.text(); let j = null; try { j = JSON.parse(body); } catch { /* JSON ではない返事 */ }
+    if (!res.ok) throw said(apiError(j, res.status, c));
+    const out = genParse(j);
+    if (!out.image) throw said('絵が返ってきませんでした。言葉を変えて、もう一度お試しください' + (out.text ? `（Google からの返事：${out.text.slice(0, 220)}）` : ''));
+    try { return await createImageBitmap(new Blob([Uint8Array.from(atob(out.image.data.replace(/\s+/g, '')), (ch) => ch.charCodeAt(0))], { type: out.image.mime })); } catch { throw said('返ってきた絵を読めませんでした'); }
+  }
+  // 選んだ所の形に切り抜く。soft：境目を、内側へ向かってぼかす幅（px）。外側には、はみ出さない
+  function genCut(img, a, S, soft) {
+    const c = mk(W, H), g = c.getContext('2d'), b = S.bounds;
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, a.x, a.y, a.w, a.h);
+    const m = mk(W, H), mg = m.getContext('2d'); mg.drawImage(S.mask, 0, 0);
+    if (soft > 0) {
+      // 選んだ所の少し外まで見て、内側だけを薄くする。絵の端は、薄くしない
+      const r = Math.round(soft), q = clipRect({ x: b.x - r, y: b.y - r, w: b.w + r * 2, h: b.h + r * 2 }), d = mg.getImageData(q.x, q.y, q.w, q.h), n = q.w * q.h;
+      let f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = d.data[i * 4 + 3];
+      const pass = (src, len, lines, step, jump) => { const o = new Float32Array(n), at = (l, i) => src[l * jump + clamp(i, 0, len - 1) * step]; for (let l = 0; l < lines; l++) { let t = 0; for (let i = -r; i <= r; i++) t += at(l, i); for (let i = 0; i < len; i++) { o[l * jump + i * step] = t / (2 * r + 1); t += at(l, i + r + 1) - at(l, i - r); } } return o; };
+      f = pass(pass(f, q.w, q.h, 1, q.w), q.h, q.w, q.w, 1);
+      for (let i = 0; i < n; i++) d.data[i * 4 + 3] = Math.min(d.data[i * 4 + 3], Math.max(0, (f[i] / 255 - 0.5) * 2) * 255); // 境目で 0、soft だけ内側で 1
+      mg.putImageData(d, q.x, q.y);
+    }
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0);
+    return c;
+  }
+  async function genRun() {
+    if (genStop || $('genDlg').open) return;
+    settle();
+    if (!sel) { toast('先に、描き足す・消す範囲を囲んでください'); return; }
+    if (!roomForLayer()) return;
+    const c = nbConf();
+    if (!c.key || !c.consent) { genSettings(); return; }
+    if (Math.max(W / H, H / W) > 8) { toast('細長すぎる絵（8:1 より長い）では、使えません'); return; }
+    const q = genInput(), S = sel, size = genOutSize(q.a), words = gen.prompt.trim();
+    if (!q.any) { toast('選んだ範囲が小さすぎます。もう少し広く囲んでください'); return; }
+    // 送る絵を、そのまま見せる（変わる所に、色を付ける）
+    const p = $('genPic'), pg = p.getContext('2d'), t = mk(q.a.sw, q.a.sh), tg = t.getContext('2d');
+    p.width = q.a.sw; p.height = q.a.sh; pg.drawImage(q.base, 0, 0);
+    tg.drawImage(sel.mask, q.a.x, q.a.y, q.a.w, q.a.h, 0, 0, q.a.sw, q.a.sh); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = '#ff3d6e'; tg.fillRect(0, 0, t.width, t.height);
+    pg.globalAlpha = 0.45; pg.drawImage(t, 0, 0);
+    $('genWords').textContent = words ? `指示：${words}` : '指示：なし（選んだ所にある物を消して、周りになじませます）';
+    $('genCost').textContent = `送り先：Google（Gemini API）。料金のめやす：約 ${size === '2K' ? '0.05' : '0.03'} ドル（${size}。ほかに、送る絵などの分が少しかかります）`;
+    const ui = (state, msg = '') => { $('genGo').hidden = state === 'busy'; $('genGo').textContent = state === 'error' ? 'もう一度送る' : '送って作る'; $('genNo').textContent = state === 'busy' ? '中止' : 'やめる'; $('genMsg').textContent = msg; $('genMsg').classList.toggle('warn', state === 'error'); };
+    ui('ask');
+    const d = $('genDlg');
+    $('genNo').onclick = () => d.close(); d.onclose = () => { if (genStop) genStop.abort(); };
+    $('genGo').onclick = async () => {
+      if (genStop) return;
+      const ctl = genStop = new AbortController(), t0 = Date.now(), limit = clamp(+c.timeout || 300, 30, 1800); let late = false;
+      const show = () => ui('busy', `作っています… ${Math.round((Date.now() - t0) / 1000)} 秒（1 分ほどかかることがあります）`);
+      show(); const tick = setInterval(show, 500), tm = setTimeout(() => { late = true; ctl.abort(); }, limit * 1000);
+      try {
+        const img = await genCall(q, c, genPrompt(words), size, ctl.signal);
+        if (ctl.signal.aborted) return; // 中止と行きちがいに届いた絵は、使わない
+        genPut(img, q.a, S, words); d.close();
+      } catch (e) {
+        if (!d.open) toast('中止しました（Google 側で作り終えていると、料金がかかることがあります）', 5000);
+        else ui('error', late ? `${limit} 秒待っても返事がないので、やめました` : genErrText(e));
+      } finally { clearInterval(tick); clearTimeout(tm); if (genStop === ctl) genStop = null; }
+    };
+    d.showModal(); $('genGo').focus();
+  }
+  function genPut(img, a, S, words) {
+    const off = Math.abs((img.width / img.height) / (a.w / a.h) - 1) > 0.03, old = genAgain(), cut = genCut(img, a, S, gen.soft);
+    if (img.close) img.close();
+    record(stPart());
+    for (const L of old) L.visible = false;
+    if (old.length) active = old[old.length - 1]; else { genGroup = { sel: S, list: [] }; active = layers[layers.length - 1]; } // 見えている絵から作ったので、いちばん手前に置く
+    const L = newLayer(nextName('生成') + (words ? `：${words.slice(0, 12)}` : '：消去'), cut); L.gen = true;
+    insertLayer(L); genGroup.list = [...old, L]; refresh();
+    toast(off ? '返ってきた絵の縦横の比率が違ったので、少しずれているかもしれません' : old.length ? `別の案を足しました（${old.length + 1} 案め）` : '新しいレイヤーに入れました', 5000);
+  }
+  // 案を切り替える：1 つだけ見せる
+  function genSwitch(d) { settle(); const list = genAgain(), i = Math.max(0, list.findIndex((L) => L.visible)); if (list.length < 2) return; record(stPart()); const n = list[(i + d + list.length) % list.length]; for (const L of list) L.visible = L === n; active = n; refresh(); }
+  function genStatus() {
+    if (!$('genInfo')) return;
+    const list = genAgain(), i = list.findIndex((L) => L.visible);
+    $('genInfo').textContent = !sel ? '1. 描き足したい所・消したい所を、ドラッグで囲みます（ほかの選ぶ道具で選んだ範囲も使えます）' : list.length ? '同じ範囲のまま、もう一度作ると、別の案が足されます' : `選んだ範囲：${sel.bounds.w}×${sel.bounds.h}`;
+    $('genNav').hidden = list.length < 2; $('genN').textContent = `案 ${i < 0 ? '−' : i + 1} / ${list.length}`;
+    $('genMake').textContent = list.length ? '別の案を作る…' : '作る…'; $('genMake').disabled = !sel;
+  }
+  function genPanel() {
+    const t = el('textarea', { id: 'genText', rows: 3, value: gen.prompt, placeholder: '例：窓の外に、夕焼けの街\n（空欄なら、消して周りになじませます）', ariaLabel: '作りたい物の指示', oninput: () => { gen.prompt = t.value; } });
+    const s = el('select', { id: 'genSize', onchange: () => { gen.size = s.value; keepGen(); } }, [['auto', '自動'], ['1K', '1K（約 0.03 ドル）'], ['2K', '2K（約 0.05 ドル）']].map(([v, n]) => el('option', { value: v, textContent: n }))); s.value = gen.size;
+    return [el('p', { id: 'genInfo', className: 'note' }), t, slider('境目ぼかし', gen, 'soft', 0, 30, ' px', keepGen), el('label', { className: 'row' }, '細かさ', s),
+      el('div', { className: 'row' }, el('button', { id: 'genMake', className: 'btn primary', onclick: genRun }), btn('設定…', genSettings)),
+      el('div', { className: 'row', id: 'genNav' }, btn('前の案', () => genSwitch(-1)), el('span', { id: 'genN' }), btn('次の案', () => genSwitch(1))),
+      note('消したい物は、輪郭より少し広めに囲むと、きれいに消えやすくなります。'),
+      note('絵を Google（Nano Banana 3）に送って作ります。送る前に、送る絵を見せて確かめます。契約上、外に出してよい絵だけに使ってください。選んだ所の外は、変わりません。')];
+  }
+  function genSettings() {
+    const c = nbConf(), d = $('genSet'), msg = (t, bad) => { $('setMsg').textContent = t; $('setMsg').classList.toggle('warn', !!bad); };
+    $('setKey').value = c.key; $('setThink').value = c.thinking; $('setTime').value = c.timeout; $('setOk').checked = !!c.consent; msg('');
+    $('setTest').onclick = async () => {
+      const key = $('setKey').value.trim(); if (!key) { msg('API キーを入れてください', true); return; }
+      msg('確かめています…');
+      try { const r = await nbFetch(`${c.url}/v1beta/models/${encodeURIComponent(c.model)}`, { headers: { 'x-goog-api-key': key } }), j = await r.json().catch(() => null); if (r.ok) msg('このキーで、つながりました（絵は送っていません。料金もかかりません）'); else msg(apiError(j, r.status, { ...c, key }), true); } catch (e) { msg(genErrText(e), true); }
+    };
+    $('setSave').onclick = () => {
+      const key = $('setKey').value.trim();
+      if (key && !$('setOk').checked) { msg('「絵を Google に送ることを確認しました」に、チェックを入れてください', true); return; }
+      if (!store(NB_KEY, { ...stored(NB_KEY), key, consent: $('setOk').checked, thinking: $('setThink').value, timeout: clamp(Math.round(+$('setTime').value) || 300, 30, 1800) })) { msg('このブラウザに保存できませんでした', true); return; }
+      d.close(); toast(key ? '設定を保存しました' : 'API キーを消しました');
+    };
+    $('setNo').onclick = () => d.close();
+    d.showModal();
+  }
+
   // ---------- 色の補正 ----------
   const ADJ = [['bright', '明るさ'], ['contrast', 'コントラスト'], ['sat', '鮮やかさ'], ['hue', '色合い', 180], ['r', '赤'], ['g', '緑'], ['b', '青']];
   let adjV = {}, adj = null, adjReq = false;
@@ -610,7 +802,7 @@
   }
 
   // ---------- 道具と、その設定 ----------
-  const TOOLS = [['brush', 'ブラシ', 'b'], ['erase', '消しゴム', 'e'], ['stamp', 'コピー\nスタンプ', 's'], ['pick', 'スポイト', 'i'], null, ['rect', '四角で選ぶ', 'm'], ['lasso', 'なげなわ', 'l'], ['wand', '自動選択', 'w'], ['move', '移動・変形', 'v'], null, ['adjust', '色の補正', 'u'], ['crop', '切り出し', 'c'], ['size', '解像度\n変更', 'n'], ['hand', '手のひら', 'h']];
+  const TOOLS = [['brush', 'ブラシ', 'b'], ['erase', '消しゴム', 'e'], ['stamp', 'コピー\nスタンプ', 's'], ['pick', 'スポイト', 'i'], null, ['rect', '四角で選ぶ', 'm'], ['lasso', 'なげなわ', 'l'], ['wand', '自動選択', 'w'], ['gen', '生成\n塗りつぶし', 'f'], ['move', '移動・変形', 'v'], null, ['adjust', '色の補正', 'u'], ['crop', '切り出し', 'c'], ['size', '解像度\n変更', 'n'], ['hand', '手のひら', 'h']];
   const toolBtns = {};
   for (const t of TOOLS) {
     if (!t) { $('tools').append(el('hr')); continue; }
@@ -665,10 +857,11 @@
       out.push(el('p', { id: 'adjTarget', className: 'note', textContent: `対象：選んでいるレイヤー${sel ? '（選んだ所だけ）' : ''}` }), ...ADJ.map(([k, t, m = 100]) => slider(t, adjV, k, -m, m, '', changeAdjust)),
         el('div', { className: 'row' }, btn('決定', () => endAdjust(true), 'small primary'), btn('やめる', () => { endAdjust(false); }, 'small')));
     }
+    if (tool === 'gen') out.push(...genPanel());
     if (tool === 'crop' && W) out.push(...cropPanel());
     if (tool === 'size' && W) out.push(...sizePanel());
     if (tool === 'hand') out.push(note('ドラッグで、表示の位置を動かします。どの道具のときも、Space を押している間は、手のひらになります。'));
-    box.replaceChildren(...out);
+    box.replaceChildren(...out); genStatus();
   }
   // 右の「表示」：ルーラー・ガイド線・構図ガイドのオンオフ
   const KINDS = [['thirds', '三分割'], ['phi', 'ファイグリッド（黄金比）'], ['diagonals', '対角線'], ['center', '中心十字'], ['triangles', '黄金三角形'], ['dynamic', 'ダイナミックシンメトリー'], ['spiral', '黄金螺旋'], ['grid', '均等グリッド'], ['safe', 'セーフエリア（90% / 80%）']];
@@ -705,9 +898,9 @@
     else if (tool === 'pick' || (tool === 'brush' && e.altKey)) { pickColor(p); on = false; }
     else if (tool === 'stamp' && (e.altKey || stampPick)) { stampSrc = p; stampOff = null; stampPick = false; options(); toast('写し元を決めました。消したい所を、なぞってください'); on = false; }
     else if (paintOf(tool)) { on = startStroke(p, pressure(e)); }
-    else if (tool === 'rect' || tool === 'lasso' || tool === 'wand') {
+    else if (tool === 'rect' || tool === 'lasso' || tool === 'wand' || tool === 'gen') {
       const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : selMode;
-      if (tool === 'wand') { wand(p, mode); on = false; } else draft = { kind: tool, pts: [tool === 'rect' ? snapPt(p) : p], mode };
+      if (tool === 'wand') { wand(p, mode); on = false; } else draft = { kind: tool === 'gen' ? 'lasso' : tool, pts: [tool === 'rect' ? snapPt(p) : p], mode };
     } else if (tool === 'crop') startCrop(p);
     else if (tool === 'move') on = startGrab(p);
     else on = false;
@@ -744,9 +937,9 @@
 
   // ---------- キー ----------
   addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.blur(); }); // 選んだあと、すぐキーを使えるように
-  const typing = (t) => t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type === 'number'));
+  const typing = (t) => t && (t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && ['number', 'text', 'password'].includes(t.type)));
   addEventListener('keydown', (e) => {
-    if ($('ask').open || typing(e.target) || !W) return;
+    if (document.querySelector('dialog[open]') || typing(e.target) || !W) return;
     const k = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey;
     const done = () => e.preventDefault();
     if (pid !== null) { if (cmd || k === ' ') done(); return; } // 描いている途中は、受け付けない
@@ -801,7 +994,8 @@
 
   // ---------- 絵を開く ----------
   function start(src, name) {
-    float = adj = stroke = draft = grab = null; zeroAdj();
+    if (genStop) genStop.abort();
+    float = adj = stroke = draft = grab = genGroup = null; zeroAdj();
     W = src.width; H = src.height; baseName = name;
     orig = mk(W, H); orig.getContext('2d').drawImage(src, 0, 0);
     scratch = mk(W, H); before = mk(W, H); buffer = mk(W, H);
@@ -838,7 +1032,7 @@
   function whatIsAt(id) {
     const tr = CJ.tracks.find((t) => t.id === id), eps = 0.25 / back.fps; let acc = 0;
     if (!tr) return null;
-    for (const c of tr.clips) { const d = CJ.clipOutDuration(c); if (back.time < acc + d - eps) return c.gap ? null : { name: c.name, still: !!c.still, mine: !!c.still && c.memo === MEMO, left: Math.round((back.time > acc + eps ? acc + d - back.time : d) * back.fps) }; acc += d; }
+    for (const c of tr.clips) { const d = CJ.clipOutDuration(c); if (back.time < acc + d - eps) return c.gap ? null : { name: c.name, still: !!c.still, mine: !!c.still && String(c.memo || '').startsWith(MEMO), left: Math.round((back.time > acc + eps ? acc + d - back.time : d) * back.fps) }; acc += d; }
     return null;
   }
   function checkBack() {
@@ -862,7 +1056,7 @@
     const at = rev;
     try {
       const file = new File([await toPng()], `${baseName}.png`, { type: 'image/png' });
-      await CJ.placeReference(file, $('backTrack').value, back.time, n / back.fps, false, MEMO, { overStill: true });
+      await CJ.placeReference(file, $('backTrack').value, back.time, n / back.fps, false, MEMO + (usesGen() ? '（生成塗りつぶし：Nano Banana 3）' : ''), { overStill: true });
       savedRev = at; shut();
     } catch (e) { console.error(e); toast('タイムラインに置けませんでした：' + ((e && e.message) || e), 6000); }
     checkBack();
