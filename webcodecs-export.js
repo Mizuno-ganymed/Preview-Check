@@ -651,7 +651,7 @@
     return s;
   }
   async function openSource(clip, startTime, notes) {
-    if (clip.seq) return new SeqFrameSource(clip.seq);
+    if (clip.seq) return clip.seq.openSource ? clip.seq.openSource(clip, notes) : new SeqFrameSource(clip.seq); // openSource：プロジェクトの素材（下の StackSource）
     try {
       const d = await demux(clip.file);
       if (clip.reverse) { const r = new ReverseSource(d); await r.init(); return r; } // 逆再生：後ろから前へ読める入口
@@ -732,7 +732,7 @@
     for (const p of plays) {
       if (signal.aborted) throw abortError();
       const c = p.clip;
-      if (!cache.has(c.file)) cache.set(c.file, await decodeAudio(c.file));
+      if (!cache.has(c.file)) cache.set(c.file, await decodeAudio(c.seq && c.seq.audioFile ? await c.seq.audioFile() : c.file)); // audioFile：プロジェクトの素材（中の音を混ぜたもの）
       const ab = cache.get(c.file);
       done++;
       onProgress(done / plays.length);
@@ -945,6 +945,62 @@
     } finally { trs.forEach(drop); }
     return notes;
   }
+  /*
+   * プロジェクトの素材（1211t から）：中のタイムラインを、1 枚ずつ重ねて作る。ほかの入口（DecodedSource など）と同じ使い方
+   *   job：{ tracks（下から順。pieces・opacity・mask）, width, height, fps, frames, fit, bg（何もない所の色。なければ透明）, tfAt, opAt, drawOver }
+   *   reverse：外のクリップが逆再生（後ろから前へ読む）
+   */
+  class StackSource {
+    constructor(job, reverse, notes) {
+      this.job = job; this.reverse = !!reverse; this.notes = notes || [];
+      this.rotation = 0; this.slow = false; this.n = -1; this.closed = false;
+      this.canvas = document.createElement('canvas');
+      this.canvas.width = job.width; this.canvas.height = job.height;
+      this.g = this.canvas.getContext('2d');
+      this.g.imageSmoothingQuality = 'high';
+      this.layer = document.createElement('canvas');
+      this.trs = job.tracks.map((tr) => {
+        const firstOut = new Map();
+        for (const p of tr.pieces) if (!firstOut.has(p.clip)) firstOut.set(p.clip, p.outStart);
+        return { ...tr, firstOut, source: null, clip: null, at: 0 };
+      });
+    }
+    drop(tr) { if (tr.source) tr.source.close(); tr.source = null; tr.clip = null; }
+    async frameAt(time) {
+      const { width: W, height: H, fps, frames, fit, tfAt, opAt, drawOver, bg } = this.job, g = this.g;
+      const n = clamp(Math.floor(time * fps + 1e-3), 0, frames - 1);
+      if (n === this.n) return this.canvas;
+      this.n = -1;
+      const t = n / fps + 1e-7;
+      if (bg) { g.fillStyle = bg; g.fillRect(0, 0, W, H); } else g.clearRect(0, 0, W, H);
+      for (const tr of this.trs) {
+        const p = tr.pieces.find((q) => t >= q.outStart && t < q.outStart + q.outDur);
+        if (!p || p.clip.gap) { this.drop(tr); continue; }
+        const clip = p.clip, src = pieceSrc(p, t, fps);
+        // 前から順にデコードする動画は、戻る・離れた所へ進むなら、開き直す
+        if (tr.clip !== clip || (tr.source instanceof DecodedSource && (src < tr.at - 1e-6 || src - tr.at > 2))) {
+          this.drop(tr);
+          tr.source = await openSource({ ...clip, reverse: !!clip.reverse !== this.reverse }, src, this.notes);
+          tr.clip = clip;
+          if (this.closed) { this.drop(tr); return null; }
+          if (tr.source.slow) this.slow = true;
+        }
+        tr.at = src;
+        const s = tr.source, img = await s.frameAt(src);
+        if (this.closed) return null;
+        if (!img) continue;
+        const [iw, ih] = s.size(img), ct = t - tr.firstOut.get(clip);
+        const [kimg, kw, kh] = keyedImage(clip, img, iw, ih, src, s.rotation);
+        compositeLayer(g, this.layer, W, H, (gg) => drawLayer(gg, W, H, kimg, kw, kh, s.rotation, fit, clip.flipH, clip.flipV, tfAt(clip, ct)), tr.opacity * opAt(clip, ct), tr.mask);
+      }
+      if (drawOver) drawOver(g, t, W, H);
+      this.n = n;
+      return this.canvas;
+    }
+    size() { return [this.job.width, this.job.height]; }
+    close() { this.closed = true; for (const tr of this.trs) this.drop(tr); }
+  }
+  const openStack = (job, reverse, notes) => new StackSource(job, reverse, notes);
   // 区間 p の、時刻 t に映す、元の動画の時刻（app.js の srcTimeInPiece と同じ）
   //   逆再生の区間（p.rev）：n フレーム目は、ふつうに再生したときの、後ろから n フレーム目と同じ絵
   function pieceSrc(p, t, fps) {
@@ -1585,5 +1641,5 @@
     return ts;
   }
   // features：外から使う入口があるかの目印（古い版には、この表がない。使う側は X.features && X.features.mixAudio のように確かめる）
-  window.ClipJoinerOffline = { supported, render, stills, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
+  window.ClipJoinerOffline = { supported, render, stills, openStack, renderAudio, pieceSrc, SR, frameTimes, openFrameSource, openReverseSource, drawSourceFrame, keyframeImages, features: { drawOver: true, mixAudio: true, color709: true, reverse: true }, _internal: { demux, timeStretch, rgbaToI420, i420Size, canvasReader } };
 })();
