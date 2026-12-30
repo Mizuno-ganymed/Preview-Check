@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script>/* これまでの公開用のアドレスで開いたときは、新しいアドレスの同じページへ移る（1210zr） */ if (location.hostname === 'motioncheck-video.kouitimizuno.workers.dev') { document.documentElement.hidden = true; location.replace('https://motioncheck.ganymed.app' + location.pathname + location.search + location.hash); }</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画像編集 — MotionCheck Video</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!-- 画像編集：1 枚の絵を直す（ブラシ・消しゴム・コピースタンプ・選択範囲・移動と変形・色の補正・生成塗りつぶし・切り出し・解像度変更・レイヤー・ガイド線）。
+     MotionCheck Video の中（iframe）で開くと、いまのフレームを受け取り、直した絵をタイムラインに静止画として戻せる。単独でも使える。
+     絵を外に送るのは、「生成塗りつぶし」で「送って作る」を押したときだけ（Google の Gemini API へ）。処理は image-editor.js、構図ガイドの描画は本体と同じ guides.js -->
+<style>
+/* 色とボタンは、本体の style.css に合わせる */
+:root{--bg:#15171c;--panel:#1d2027;--panel-2:#252932;--line:#333845;--text:#e6e8ee;--muted:#8c93a3;--accent:#4f8cff;--accent-2:#3a6fd8;--lit-y:#5a4710;--lit-y-edge:#e6b422;--danger:#ff5d5d;--warn:#f0a92c;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:13px/20px system-ui,-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:5px 11px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#4a5164;background:#2c313c}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent)}
+.btn.small{padding:2px 8px;font-size:12px}
+.btn.block{width:100%}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+header{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:14px;margin:0 8px 0 0}
+#srcInfo{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 60px;min-width:0}
+#zoomText{min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
+main{flex:1;min-height:0;display:grid;grid-template-columns:88px minmax(0,1fr) 270px}
+#tools{background:var(--panel);border-right:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:4px;overflow-y:auto}
+#tools button{background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:6px 2px;cursor:pointer;font-size:12px;line-height:1.3}
+#tools button:hover{border-color:#4a5164}
+#tools button.active,.seg button.active{background:var(--lit-y);border-color:var(--lit-y-edge);color:#fff}
+#tools hr{border:0;border-top:1px solid var(--line);width:100%;margin:3px 0}
+#stage{position:relative;overflow:hidden;background:#0e0f12;touch-action:none;user-select:none;-webkit-user-select:none}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+#badge{position:absolute;left:10px;top:10px;padding:2px 10px;border-radius:5px;background:var(--lit-y);border:1px solid var(--lit-y-edge);pointer-events:none}
+#toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:90%;padding:6px 14px;border-radius:7px;background:#2c313c;border:1px solid #4a5164;pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto}
+section{padding:10px 12px;border-bottom:1px solid var(--line)}
+h2{font-size:12px;margin:0 0 6px;color:var(--muted);font-weight:600}
+.row{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}
+.sl{display:grid;grid-template-columns:86px minmax(0,1fr) 44px;align-items:center;gap:6px;min-height:26px}
+.sl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
+input[type=number],select{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+input[type=number]{width:72px}
+input[type=color]{width:44px;height:28px;padding:2px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.sw{width:22px;height:22px;border-radius:5px;border:1px solid #6a7080;padding:0;cursor:pointer}
+.seg{display:inline-flex}
+.seg button{background:var(--panel-2);border:1px solid var(--line);padding:3px 10px;cursor:pointer}
+.seg button+button{margin-left:-1px}
+.btn.on{background:var(--lit-y);border-color:var(--lit-y-edge);color:#fff}
+.chk{display:flex;align-items:center;gap:6px;margin:4px 0}
+summary{cursor:pointer;padding:3px 0;color:var(--muted)}
+.row input[type=number]{width:66px}
+.note{margin:4px 0;color:var(--muted);font-size:12px}
+.note.warn{color:var(--warn)}
+#layers{display:flex;flex-direction:column;gap:3px;margin-bottom:6px}
+.layer{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2);padding:3px}
+.layer.active{border-color:var(--lit-y-edge);background:var(--lit-y)}
+.layer canvas{width:48px;height:27px;border-radius:3px;background:repeating-conic-gradient(#555 0 25%,#777 0 50%) 0 0/8px 8px}
+.layer .eye{border:0;background:none;cursor:pointer;width:42px;font-size:11px;padding:4px 0}
+.layer .eye[aria-pressed=false]{color:var(--muted);text-decoration:line-through}
+.layer .pick{flex:1;min-width:0;border:0;background:none;text-align:left;cursor:pointer;display:flex;gap:8px;align-items:center;padding:0}
+.layer .pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog{background:var(--panel);color:var(--text);border:1px solid #4a5164;border-radius:10px;max-width:420px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog p{margin:0 0 14px;white-space:pre-line}
+dialog .row{justify-content:flex-end}
+dialog .row.left{justify-content:flex-start}
+dialog.wide{width:560px;max-width:94vw}
+dialog.wide h1{margin:0 0 10px}
+dialog.wide p{margin:6px 0}
+dialog input[type=password]{display:block;width:100%;margin-top:4px;padding:6px 8px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px}
+#genPic{display:block;max-width:100%;max-height:44vh;margin:0 auto}
+textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+@media (max-width:760px){main{grid-template-columns:70px minmax(0,1fr) 220px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>画像編集</h1>
+  <button class="btn" id="openBtn">画像を開く…</button><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <button class="btn" id="undo" title="Ctrl+Z">元に戻す</button>
+  <button class="btn" id="redo" title="Ctrl+Shift+Z">やり直す</button>
+  <button class="btn" id="compare" title="押している間だけ、編集前の絵を出します（\ キー）">編集前を見る</button>
+  <button class="btn small" id="zoomOut" title="縮小" aria-label="縮小">−</button><span id="zoomText">100%</span><button class="btn small" id="zoomIn" title="拡大（ホイールでも）" aria-label="拡大">＋</button>
+  <button class="btn small" id="zoomFit" title="全体を出す（0）">全体</button><button class="btn small" id="zoom1" title="絵と画面の点を 1 対 1 にする（1）">等倍</button>
+  <span id="srcInfo"></span>
+  <button class="btn" id="saveBtn" title="いま見えている絵を、PNG で保存します">PNG で保存…</button>
+  <button class="btn" id="closeBtn" hidden>閉じる</button>
+</header>
+<main>
+  <nav id="tools" aria-label="道具"></nav>
+  <div id="stage"><canvas id="view"></canvas><div id="badge" hidden>編集前</div><div id="toast" role="status" hidden></div></div>
+  <aside>
+    <section id="opts"></section>
+    <section>
+      <h2>表示</h2>
+      <div class="row"><button class="btn small" id="showRulers" title="ルーラーの表示（R）">ルーラー</button><button class="btn small" id="showLines" title="ガイド線の表示（;）">ガイド線</button><button class="btn small" id="showComp" title="構図ガイドの表示（G）">構図ガイド</button></div>
+      <details><summary>ガイド線の使い方・設定</summary>
+        <p class="note">ルーラーから絵の上へドラッグすると、引けます。「移動・変形」か「手のひら」の道具、または Ctrl を押しながらで、動かせます。ルーラーに戻すと、消えます。</p>
+        <label class="chk"><input type="checkbox" id="snap">選ぶ・動かす・切り出すとき、線に吸い付く</label>
+        <div class="row"><button class="btn small" id="lineCenter">中央に引く</button><button class="btn small" id="lineClear">全部消す</button></div>
+      </details>
+      <details><summary>構図ガイドの種類</summary><div id="compKinds"></div></details>
+    </section>
+    <section>
+      <h2>レイヤー（上にあるものほど、手前）</h2>
+      <div id="layers"></div>
+      <label class="sl"><span>不透明度</span><input type="range" id="lOp" min="0" max="100"><output id="lOpO"></output></label>
+      <div class="row">
+        <button class="btn small" id="lAdd">追加</button><button class="btn small" id="lDup">複製</button>
+        <button class="btn small" id="lUp">上へ</button><button class="btn small" id="lDown">下へ</button>
+        <button class="btn small" id="lMerge" title="すぐ下のレイヤーと、1 枚にまとめます">下と結合</button><button class="btn small" id="lDel">削除</button>
+      </div>
+    </section>
+    <section id="backSec" hidden>
+      <h2>タイムラインに戻す</h2>
+      <div class="row"><label for="backTrack">置く所</label><select id="backTrack"></select></div>
+      <div class="row"><label for="backN">長さ</label><input type="number" id="backN" min="1" step="1" value="1"> フレーム</div>
+      <div class="row"><button class="btn small" id="backOne">1 フレームだけ</button><button class="btn small" id="backCut">カットの終わりまで</button></div>
+      <p class="note" id="backMsg" role="status"></p>
+      <button class="btn primary block" id="backBtn">静止画として置く</button>
+    </section>
+  </aside>
+</main>
+<dialog id="ask"><p id="askText"></p><div class="row"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
+<dialog id="genDlg" class="wide">
+  <h1>この絵を Google に送って、作ります</h1>
+  <canvas id="genPic"></canvas>
+  <p class="note">色の付いた所だけが、変わります（色は、送る絵には付きません）。</p>
+  <p id="genWords"></p><p class="note" id="genCost"></p><p class="note" id="genMsg" role="status"></p>
+  <div class="row"><button class="btn" id="genNo">やめる</button><button class="btn primary" id="genGo">送って作る</button></div>
+</dialog>
+<dialog id="genSet" class="wide">
+  <h1>生成塗りつぶしの設定</h1>
+  <p class="note">Google の Nano Banana 3（Gemini API）を使います。有料枠の API キーが要り、1 回ごとに料金がかかります（めやす：約 0.03〜0.05 ドル）。設定は、レイアウトカメラの「Nano Banana 3 の設定」と共通です。</p>
+  <label>API キー（このパソコンのブラウザにだけ保存し、Google の API のほかには送りません）<input type="password" id="setKey" autocomplete="off" spellcheck="false"></label>
+  <div class="row left"><button class="btn small" id="setTest">キーを確かめる</button></div>
+  <p class="note" id="setMsg" role="status"></p>
+  <div class="row left"><label for="setThink">考える深さ</label><select id="setThink"><option value="minimal">浅い（速い）</option><option value="medium">ふつう（おすすめ）</option><option value="high">深い（時間がかかる）</option></select><label for="setTime">待つ時間の上限</label><input type="number" id="setTime" min="30" max="1800" step="30"> 秒</div>
+  <label class="chk"><input type="checkbox" id="setOk">絵を Google に送ることを確認しました（作品の契約上、外に出してよい絵だけに使います）</label>
+  <div class="row"><button class="btn" id="setNo">閉じる</button><button class="btn primary" id="setSave">保存</button></div>
+</dialog>
+<script src="guides.js"></script>
+<script src="image-editor.js"></script>
+</body>
+</html>
