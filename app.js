@@ -60,17 +60,35 @@
     for (const c of children.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
     return e;
   }
+  /*
+   * お知らせ（toast）と、ドラッグ中の数字（showTip）を出す場所：動画ビューの、上の中央（1211v から。それまでは、押したボタンの上・カーソルの上・画面の下）
+   *   タイムラインのクリップに重ねないため。ソースの一覧を広げているときも、同じ場所（広げた一覧の上）に出す
+   *   ビューが見えていないとき（ダイアログ・人物マスクの画面・字幕エディタなどで隠れている、スクロールで外れている）は null
+   */
+  function viewSpot() {
+    const s = $('#stage'), r = s.getBoundingClientRect(), top = Math.max(0, r.top), bottom = Math.min(window.innerHeight, r.bottom);
+    if (r.width < 120 || bottom - top < 80) return null;
+    const x = r.left + r.width / 2, e = document.elementFromPoint(x, (top + bottom) / 2);
+    return e && (s.contains(e) || e.closest('.clips-panel')) ? { x, y: top + 12, w: r.width - 24 } : null;
+  }
   let toastTimer = 0;
-  // anchor（押したボタン）を渡すと、そのボタンの並び（アイコン）の真上に出す。
+  // anchor（押したボタン）：ソースの一覧のボタンなら、そのボタンの近くに出す（クリップには重ならない）。ビューが見えていないときは、どのボタンでも近くに出す。
   // どのボタンを押しても同じ位置になるよう、並び全体の中央にそろえる（アイコンには重ねない）
   function toast(msg, anchor, ms = 1800) {
     let t = $('.toast');
     if (!t) { t = el('div', { class: 'toast' }); document.body.append(t); }
     t.textContent = msg;
-    t.classList.remove('anchored');
+    t.classList.remove('anchored', 'in-view');
     t.classList.toggle('multi', String(msg).includes('\n')); // 複数行のお知らせ（改行をそのまま出す）
-    t.style.left = t.style.top = '';
-    if (anchor && anchor.isConnected) {
+    t.style.left = t.style.top = t.style.maxWidth = '';
+    const at = anchor && anchor.isConnected && anchor.closest('.clips-panel') ? null : viewSpot();
+    if (at) {
+      const d = $('.drag-tip');
+      t.classList.add('in-view');
+      t.style.left = at.x + 'px';
+      t.style.top = at.y + (d ? d.offsetHeight + 6 : 0) + 'px'; // ドラッグ中の数字が出ていれば、その下
+      t.style.maxWidth = Math.min(560, at.w) + 'px';
+    } else if (anchor && anchor.isConnected) {
       const group = anchor.closest('.acts, .pc-acts') || anchor;
       const g = group.getBoundingClientRect();
       t.classList.add('anchored');
@@ -4999,8 +5017,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211u'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-30 19:33:57'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211v'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-30 21:33:48'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -7727,7 +7745,7 @@
       }
       writeTf(c, tg.t, vals);
       tfVersion++;
-      showTip(ev.clientX, ev.clientY, label);
+      showTip(ev.clientX, ev.clientY, label, true);
     }, () => {
       stage.classList.remove('tf-dragging');
       tfTool.drag = null;
@@ -7837,7 +7855,18 @@
 
   // ドラッグ共通
   const tip = el('div', { class: 'drag-tip' });
-  function showTip(x, y, text) { tip.textContent = text; tip.style.left = x + 'px'; tip.style.top = y + 'px'; if (!tip.isConnected) document.body.append(tip); }
+  // ドラッグ中の数字。動画ビューに出す（viewSpot）。x, y：ビューが見えていないときの場所。here：ビューの中のドラッグ（カーソルのそばに出す）
+  function showTip(x, y, text, here) {
+    const at = here ? null : viewSpot();
+    tip.textContent = text;
+    tip.classList.toggle('in-view', !!at);
+    tip.style.left = (at ? at.x : x) + 'px';
+    tip.style.top = (at ? at.y : y) + 'px';
+    if (tip.isConnected) return;
+    document.body.append(tip);
+    const t = $('.toast.in-view');
+    if (t && at) t.style.opacity = '0'; // 前のお知らせに重ねない
+  }
   function hideTip() { tip.remove(); }
   /*
    * 横のドラッグで、カーソルがウインドウ（最大化しているときは画面）の端に着いたとき：
@@ -9718,7 +9747,7 @@
         if (p && p.clip.id !== state.selectedId) { state.autoSel = state.selectedId = p.clip.id; state.selectedKeyId = null; state.selectedSeg = 0; refreshAll(); }
       }
       const d = f - base;
-      showTip(ev.clientX, ev.clientY, `${f + 1} / ${n} フレーム（${d > 0 ? '+' : ''}${d} フレーム）`);
+      showTip(ev.clientX, ev.clientY, `${f + 1} / ${n} フレーム（${d > 0 ? '+' : ''}${d} フレーム）`, true);
     }, () => stage.classList.remove('scrubbing'));
   });
 
