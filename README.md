@@ -398,7 +398,12 @@ ComfyUI は、ほかのページ（MotionCheck Video）からの接続を、そ�
 - 置いた絵は、ほかの静止画と同じように、プロジェクトの中に保存します。クリップのメモに「画像編集」と入り、これで、画像編集で置いた絵かどうかを見分けています。
 - まだ置いていない直しがあるときは、「閉じる」を押したときと、ページを閉じるときに確かめます。
 - 開いている間は、本体のショートカットと貼り付けは効きません。録画・書き出し中は開けません。
-- **生成塗りつぶしだけは、絵を外に送ります**：Google の Nano Banana 3（Gemini API・有料）を使います。送る絵を見せたうえで、**送って作る** を押したときだけ送ります。めやすは 1 回 約 0.03〜0.05 ドル（ほかに、送る絵などの分）。API キーなどの設定は、レイアウトカメラの Nano Banana 3 と共通です。ほかの道具は、絵を外に送りません。**本物の Nano Banana 3 で作るところと、ペンの筆圧、Chromium 以外のブラウザは、まだ確かめていません。**
+- **生成塗りつぶし**：囲んだ所を、言葉で指示した絵で埋める、または消して周りになじませます。作る所を 3 つから選びます（道具の欄の「作る所」）。ほかの道具は、絵を外に送りません。
+  - **Google（Nano Banana 3）**：描き足し・消去。Gemini API（有料）を使います。毎回、送る絵を見せて、**送って作る** を押したときだけ送ります。めやすは 1 回で約 0.03〜0.05 ドル（ほかに、送る絵などの分）。API キーなどの設定は、レイアウトカメラの Nano Banana 3 と共通です。
+  - **自分のパソコン（ComfyUI）**：描き足し・消去。モデルは Qwen-Image-Edit（角度の LoRA は使いません）。設定は、レイアウトカメラの ComfyUI の設定と共通です（localStorage の `checkEditor.layoutCamera.qwen`。`url`・`unet`・`clip`・`vae`・`lightning`・`timeout`・`consent` だけを書き換え、ほかの項目は残します）。ComfyUI は `--enable-cors-header` を付けて起動します。このパソコンの ComfyUI なら、絵は外に出ず、確認の画面で止まらずに作り始めます。ほかのパソコンの URL のときは、そこへ絵を送るので、毎回、送る絵と送り先を見せて確かめます。
+  - **このブラウザの中（消すだけ）**：物を消して、周りになじませます（新しい物は描けません）。絵はどこにも送らず、料金・API キー・ComfyUI も要りません。はじめの 1 回は、約 37MB の AI モデル（LaMa）を読み込みます。ゴミ・細い線・小物向きで、広い範囲は、ぼけたり、色や輪郭がずれたりします。計算は `image-editor-worker.js`。`index.html` をファイルとして直接開いているとき（`file://`）は使えません。
+  - 生成塗りつぶしを使った絵を置くと、クリップのメモは「画像編集（生成塗りつぶし：○○）」になります。○○ は Nano Banana 3・Qwen-Image-Edit・LaMa のどれかで、いくつか使ったときは「・」でつなぎます。
+- **まだ確かめていないこと**：本物の Nano Banana 3 と ComfyUI で作るところ、実際の作品の絵での仕上がり、ペンの筆圧、Chromium 以外のブラウザ。
 - 公開サイト（Cloudflare）と、ウェブサーバーから開いた `index.html` で使えます。claude.ai のページと、スマホの大きさの画面では、ボタンを出しません（iPad の大きさでは出ます）。
 - 単独で `image-editor.html` を開くと、好きな画像を直して PNG で保存する道具として使えます。
 
@@ -1075,7 +1080,12 @@ OTIO のファイル（`.otio`、JSON の形）を読み込んで、同じ並び
 
 ## ライセンス
 
-[MIT License](LICENSE) です。同梱しているライブラリは、それぞれのライセンスに従います（`vendor/LICENSE.mp4box`、`vendor/LICENSE.mp4-muxer`、`vendor/three/LICENSE`、`vendor/ort/LICENSE`）。画面左上（「＋ 新規プロジェクト」の隣）の「⚙ 環境設定」の「このツールについて」からも確認できます。
+[MIT License](LICENSE) です。同梱しているライブラリは、それぞれのライセンスに従います（`vendor/LICENSE.mp4box`、`vendor/LICENSE.mp4-muxer`、`vendor/three/LICENSE`、`vendor/ort/LICENSE`）。同梱している AI モデルは、どちらも Apache-2.0 です（`models/LICENSE`、`models/LICENSE-lama.txt`）。
+
+- **LaMa（big-lama）**：画像編集の「このブラウザの中（消すだけ）」で使います。元は [advimman/lama](https://github.com/advimman/lama)、ONNX 版は [Carve/LaMa-ONNX](https://huggingface.co/Carve/LaMa-ONNX)、小さくした版は [othytenk/lama-int4-int8](https://huggingface.co/othytenk/lama-int4-int8)。学習に使われたデータは Places2。このツールでは、2 つに分割しただけです。
+- **Depth Anything V2 Small**：レイアウトカメラの奥行き推定で使います。
+
+画面左上（「＋ 新規プロジェクト」の隣）の「⚙ 環境設定」の「このツールについて」からも確認できます。
 
 ## ファイル構成
 
@@ -1088,14 +1098,15 @@ OTIO のファイル（`.otio`、JSON の形）を読み込んで、同じ並び
 - `manual.html` — 説明書（使う人向け。画面の上の「？ ヘルプ」から別のタブで開く。録画中は開けない。印刷・PDF 保存もできる）。画面写真は `manual-img/`（WebP）。画面の文言やボタンの場所を変えたときは、説明書の文と画面写真、冒頭と末尾の「版」の表記も直す
 - `layout-camera.html` — レイアウトカメラ（奥行き推定・立体化・カメラ操作・修正指示シート）
 - `image-editor.html` / `image-editor.js` — 画像編集（フレームを受け取って直し、静止画として戻す。単独でも使える）
+- `image-editor-worker.js` — 画像編集の「このブラウザの中（消すだけ）」の計算（LaMa をワーカーで動かす）
 - `qwen-guide.html` — レイアウトカメラの「Qwen-Image-Edit＋Multiple-Angles LoRA（ComfyUI）」の導入ガイド（図は `manual-img/qwen_*.webp`）
 - `subtitle.html` — 字幕エディタ（音声認識・字幕の編集・字幕入りの動画や SRT / WebVTT の書き出し）
 - `subtitle-worker.js` — 字幕エディタの音声認識（Whisper をワーカーで動かす）
 - `roto-lab.html` / `roto-lab.js` — 人物マスクを作る画面（動画の読み込み・クリック・追跡の操作・表示。本体の「人物マスクを作る…」から開く画面でもある）
 - `person-mask.js` — 人物マスクの中身（持ち方・保存の形・WebGL で絵にかける処理）。プレビュー・書き出し・作る画面が、同じものを使う
 - `roto-worker.js` — 人物マスクの追跡（EdgeTAM をワーカーで動かす）
-- `models/` — レイアウトカメラの AI モデル（Depth Anything V2 Small、int8。2つに分割）とライセンス
-- `vendor/three/`・`vendor/ort/` — three.js と ONNX Runtime Web（レイアウトカメラ用）
+- `models/` — AI モデルとライセンス。レイアウトカメラの奥行き推定（Depth Anything V2 Small、int8。`LICENSE`）と、画像編集で物を消す LaMa（int4 / int8。`LICENSE-lama.txt`）。どちらも 2 つに分割
+- `vendor/three/`・`vendor/ort/` — three.js（レイアウトカメラ用）と ONNX Runtime Web（レイアウトカメラの `layout-camera.html` と、画像編集の `image-editor-worker.js` が使う。更新・移動するときは両方に注意）
 - `quicktime.js` — アルファ付きなどの QuickTime を読む（MOV の目次、ProRes・Animation・PNG・圧縮なしのデコード、アルファの読み方）
 - `image-sequence.js` — PNG 連番を動画のように扱う（連番のまとめ方、必要なフレームだけのデコード、再生）
 - `comp.js` — プロジェクトの素材を、動画にせずに映す（中の動画を同時に動かして重ねる。音は、混ぜた 1 本を鳴らす）
@@ -1105,6 +1116,7 @@ OTIO のファイル（`.otio`、JSON の形）を読み込んで、同じ並び
 - `wrangler.jsonc`・`.assetsignore` — Cloudflare Workers での公開の設定（公開するファイルと、しないファイル）
 - `tests/` — 動作の確認（Playwright を使う node のスクリプト。結果を 1 行ずつ OK / NG で出す。公開サイトには載せない）
   - `image-editor.js` — 画像編集の道具と、本体とのやり取り。`node tests/image-editor.js`
+  - `image-editor-erase.js` — 画像編集の「このブラウザの中（消すだけ）」を、本物の LaMa で動かす。`node tests/image-editor-erase.js`
   - `prime-play.js` — 動画の下準備（iPhone・iPad、または `?prime`）の最中に再生を押しても、最初の 1 回で再生が始まること。`node tests/prime-play.js`（動画のフォルダを渡さないときは、ffmpeg で短い動画を作る）
 - `LICENSE` — ライセンス（MIT）
 - `vendor/` — 使用しているライブラリ

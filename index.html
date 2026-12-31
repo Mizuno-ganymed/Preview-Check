@@ -859,7 +859,10 @@ each under its own license (see the files next to them):
 - ONNX Runtime Web 1.31.1 — MIT License (vendor/ort/LICENSE)
 
 It also bundles the Depth Anything V2 Small depth estimation model (int8 quantized,
-split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE).</pre>
+split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE).
+
+It also bundles the LaMa (big-lama) object removal model (int4/int8 quantized, split into
+two files) in `models/`, under the Apache License 2.0 (models/LICENSE-lama.txt).</pre>
     </div>
     <div class="about-panel" id="depsPanel" hidden>
       <h5>依存ライブラリのライセンス</h5>
@@ -867,9 +870,10 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
         <li><b>mp4box.js</b>（BSD 3-Clause）— 動画ファイル（MP4）の読み取り。<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>mp4-muxer</b>（MIT）— 書き出す動画（MP4）の組み立て。<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>three.js</b>（MIT）— レイアウトカメラの 3D 表示。<a href="vendor/three/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
-        <li><b>ONNX Runtime Web</b>（MIT）— レイアウトカメラの奥行き推定（AI モデルの実行）。<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>ONNX Runtime Web</b>（MIT）— レイアウトカメラの奥行き推定と、画像編集の「このブラウザの中（消すだけ）」（AI モデルの実行）。<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>transformers.js</b>（Apache-2.0）— 字幕エディタの音声認識（AI モデルの実行）。使うときに jsDelivr から読み込みます。<a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">GitHub</a></li>
         <li><b>Depth Anything V2 Small</b>（AI モデル、Apache-2.0）— レイアウトカメラの奥行き推定。このパソコンのブラウザの中で動かします。<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>LaMa（big-lama）</b>（AI モデル、Apache-2.0）— 画像編集の「このブラウザの中（消すだけ）」。物を消して、周りになじませます。このパソコンのブラウザの中で動かします（学習に使われたデータは Places2）。元：<a href="https://github.com/advimman/lama" target="_blank" rel="noopener">advimman/lama</a>、ONNX 版：<a href="https://huggingface.co/Carve/LaMa-ONNX" target="_blank" rel="noopener">Carve/LaMa-ONNX</a>、小さくした版：<a href="https://huggingface.co/othytenk/lama-int4-int8" target="_blank" rel="noopener">othytenk/lama-int4-int8</a>（このツールで 2 つに分割）。<a href="models/LICENSE-lama.txt" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>EdgeTAM</b>（AI モデル、Apache-2.0）— 人物マスクの追跡。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします（実行の部品の ONNX Runtime Web は、jsDelivr から読み込みます）。<a href="https://github.com/facebookresearch/EdgeTAM" target="_blank" rel="noopener">GitHub</a></li>
         <li><b>Whisper</b>（AI モデル、MIT）— 字幕エディタの音声認識。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします。</li>
       </ul>
