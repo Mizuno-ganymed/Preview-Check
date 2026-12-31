@@ -1,5 +1,5 @@
 // 画像編集（image-editor.html）の処理。
-//   絵を外に送るのは、「生成塗りつぶし」で「送って作る」を押したときだけ（送り先は Google の Gemini API）
+//   絵を外に送るのは、「生成塗りつぶし」を使ったときだけ（送り先は、Google の Gemini API か、設定した ComfyUI の URL）。このパソコンの ComfyUI なら、外には出ない
 //   本体から：window.ImageEditor.open(canvas, info)。準備ができたら 'imageeditor-ready' を出す
 //     info = { time, timeText, fps, label, stamp }（openLayoutCamera が渡すものと同じ形。ほかの項目があってもよい）
 //   戻すとき：host.ClipJoiner.placeReference → host.ClipJoiner.closeImageEditor
@@ -273,7 +273,7 @@
     const m = mk(W, H), g = m.getContext('2d');
     for (const L of [low, up]) { g.globalAlpha = L.op / 100; g.drawImage(L.c, 0, 0); }
     const lg = low.c.getContext('2d'); lg.clearRect(0, 0, W, H); lg.drawImage(m, 0, 0);
-    low.op = 100; low.gen = low.gen || up.gen; touched(low); layers.splice(i, 1); active = low; refresh();
+    low.op = 100; low.gen = [...new Set([...(low.gen || []), ...(up.gen || [])])]; touched(low); layers.splice(i, 1); active = low; refresh();
   };
   let opHeld = false;
   $('lOp').oninput = () => { if (!opHeld) { settle(); record(stPart()); opHeld = true; } active.op = +$('lOp').value; $('lOpO').textContent = active.op + '%'; request(); };
@@ -318,7 +318,7 @@
   const masked = (src) => { const c = mk(W, H), g = c.getContext('2d'); g.drawImage(src, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(sel.mask, 0, 0); return c; };
   function punch(L, mask) { const g = L.c.getContext('2d'); g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(mask, 0, 0); g.restore(); touched(L); }
   const needSel = () => { settle(); if (sel) return true; toast('先に、範囲を選んでください（四角・なげなわ・自動選択）'); return false; };
-  const usesGen = () => layers.some((L) => L.visible && L.gen); // 生成塗りつぶしの絵が、見えているか
+  const usesGen = () => [...new Set(layers.flatMap((L) => (L.visible && L.gen) || []))]; // 見えている絵に使った、生成塗りつぶしの AI
   const selActs = {
     copy() { if (!needSel() || !roomForLayer()) return; const c = masked(composite()), ai = usesGen(); record(stPart()); insertLayer(newLayer(nextName('写し'), c)); active.gen = ai; refresh(); },
     cut() { if (!needSel() || !roomForLayer()) return; const t = target(); if (!t) return; const c = masked(t.L.c); record(pxPart(t.L, sel.bounds), stPart()); punch(t.L, sel.mask); const L = newLayer(nextName('切り抜き'), c); L.op = t.L.op; L.gen = t.L.gen; insertLayer(L); refresh(); },
@@ -574,9 +574,9 @@
       note('残したい所を、ドラッグで囲みます。枠の点で大きさ、枠の中で位置を変えられます。明るい所だけが残ります。')];
   }
 
-  // ---------- 生成塗りつぶし（Google の Nano Banana 3） ----------
-  // 選んだ所の周りを切り取った絵と、「変えてよい所だけ白」のマスクを送り、返ってきた絵を、選んだ所だけの新しいレイヤーにする。
-  //   ・絵を外に送るので、毎回、送る絵そのものを見せて、「送って作る」を押したときだけ送る
+  // ---------- 生成塗りつぶし（Google の Nano Banana 3、または自分のパソコンの ComfyUI で動く Qwen-Image-Edit） ----------
+  // 選んだ所の周りを切り取った絵と、「変えてよい所だけ白」のマスクを渡し、返ってきた絵を、選んだ所だけの新しいレイヤーにする。作る所ごとの違いは、GEN_BY にまとめる。
+  //   ・絵をこのパソコンの外に送るときは、毎回、送る絵そのものを見せて、「送って作る」を押したときだけ送る（このパソコンの ComfyUI なら、すぐ作り始める）
   //   ・選んだ所の外は、返ってきた絵を使わない（AI が外を少し変えてしまっても、元の絵のまま）
   //   ・API キーなどの設定は、レイアウトカメラ（layout-camera.html の nb）と同じ所に置き、共通にする。ほかの項目は、書き換えずに残す
   //   ・マスクの決まり（Google の文書）：base_image と同じ大きさの白黒の PNG。白（127 より上）だけが変わる。絵は 512×512 以上、2K の枠まで、縦横比は 8:1 まで
@@ -585,10 +585,10 @@
   const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const nbConf = () => { const c = { ...NB_DEFAULT, ...stored(NB_KEY) }; c.model = String(c.model || '').trim() || NB_DEFAULT.model; c.url = String(c.url || '').trim().replace(/\/+$/, '') || NB_DEFAULT.url; return c; };
-  const gen = { prompt: '', size: 'auto', soft: 2, ...stored(GEN_KEY) };
+  const gen = { prompt: '', by: 'google', keepIn: false, size: 'auto', soft: 2, ...stored(GEN_KEY) };
   let genGroup = null; // 同じ範囲で作った案：{ sel, list: [レイヤー] }
   let genStop = null;  // 作っている間の AbortController
-  const keepGen = () => store(GEN_KEY, { size: gen.size, soft: gen.soft });
+  const keepGen = () => store(GEN_KEY, { by: gen.by, size: gen.size, soft: gen.soft });
   const GEN_RATIOS = [[1, 1], [2, 3], [3, 2], [3, 4], [4, 3], [4, 5], [5, 4], [9, 16], [16, 9], [21, 9], [1, 4], [4, 1]], GEN_PATCH = 32, GEN_PATCHES = 2048;
   // 送る範囲：選んだ所に、周りの様子がわかるだけの余白を付ける。返ってくる絵の比率がずれないように、受け付ける比率に合わせる
   function genArea(b) {
@@ -597,12 +597,15 @@
     for (const k of [...GEN_RATIOS.map(([x, y]) => x / y), W / H]) { const x = Math.round(Math.max(w, h * k)), y = Math.round(Math.max(h, w / k)); if (x <= W && y <= H && (!best || x * y < best.w * best.h)) best = { w: x, h: y }; }
     const a = best || { w: Math.round(w), h: Math.round(h) };
     a.x = clamp(Math.round(b.x + b.w / 2 - a.w / 2), 0, W - a.w); a.y = clamp(Math.round(b.y + b.h / 2 - a.h / 2), 0, H - a.h);
-    // 送る大きさ：短い辺は 512 以上、32×32 のます目で 2048 個まで（1920×1080 が、ちょうど入る）
+    genBy().scale(a);
+    return a;
+  }
+  // 送る大きさ（Google）：短い辺は 512 以上、32×32 のます目で 2048 個まで（1920×1080 が、ちょうど入る）
+  function googleScale(a) {
     let k = Math.max(1, 512 / Math.min(a.w, a.h));
     const patches = (q) => Math.ceil(Math.round(a.w * q) / GEN_PATCH) * Math.ceil(Math.round(a.h * q) / GEN_PATCH);
     while (patches(k) > GEN_PATCHES) k *= 0.985;
     a.sw = Math.round(a.w * k); a.sh = Math.round(a.h * k);
-    return a;
   }
   const genOutSize = (a) => (gen.size !== 'auto' ? gen.size : Math.max(a.sw, a.sh) > 1100 ? '2K' : '1K');
   // 同じ範囲のまま、もう一度作るとき：前の案を外した絵から作り直して、案を足す
@@ -663,6 +666,153 @@
     if (!out.image) throw said('絵が返ってきませんでした。言葉を変えて、もう一度お試しください' + (out.text ? `（Google からの返事：${out.text.slice(0, 220)}）` : ''));
     try { return await createImageBitmap(new Blob([Uint8Array.from(atob(out.image.data.replace(/\s+/g, '')), (ch) => ch.charCodeAt(0))], { type: out.image.mime })); } catch { throw said('返ってきた絵を読めませんでした'); }
   }
+
+  // ---- 自分のパソコンの ComfyUI（Qwen-Image-Edit）。設定は、レイアウトカメラ（layout-camera.html の qw）と共通 ----
+  const QW_KEY = 'checkEditor.layoutCamera.qwen', QW_DEFAULT = { url: 'http://127.0.0.1:8188', unet: '', clip: '', vae: '', lightning: '', steps: '', cfg: '', timeout: 600, consent: false };
+  const qwUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
+  const qwConf = () => { const c = { ...QW_DEFAULT, ...stored(QW_KEY) }; c.url = qwUrl(c.url); return c; };
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^\[|\]$/g, ''); } catch { return ''; } };
+  const isLocal = (u) => { const h = hostOf(u); return h === 'localhost' || h.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(h) || h === '::1'; }; // このパソコン自身（絵が外に出ない）か
+  const isLan = (u) => { const h = hostOf(u); return /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(h) || h.endsWith('.local'); };
+  const qwFetch = (base, path, init = {}) => fetch(base + path, isLan(base) && location.protocol === 'https:' ? { ...init, targetAddressSpace: 'local' } : init);
+  const qwJson = (base, path, body, signal) => qwFetch(base, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+  const QW_CORS = '起動オプション --enable-cors-header を付けて、ComfyUI を起動し直してください';
+  const qwErrText = (e) => (e && e.said ? e.message : e instanceof TypeError ? 'ComfyUI につながりませんでした。ComfyUI が起動しているか、起動オプション --enable-cors-header を付けているか、URL、ブラウザの「このデバイスのほかのアプリやサービスへのアクセス」の許可を確認してください' : (e && e.message) || String(e));
+  // 約 100 万画素・縦横とも 16 の倍数（Qwen-Image-Edit が扱う大きさ）
+  function qwScale(a) { const k = Math.sqrt(1024 * 1024 / (a.w * a.h)); a.sw = Math.max(256, Math.round(a.w * k / 16) * 16); a.sh = Math.max(256, Math.round(a.h * k / 16) * 16); }
+  // この AI は、マスクの場所を絵として見られない。中身を使わないときは、変える所を単色で塗りつぶした絵を見せて、「この色の所を…」と伝える
+  const QW_MARK = '#ff00ff';
+  function qwPrompt(t, keepIn) {
+    const blend = 'Keep everything else exactly the same. Match the surrounding art style, line weight, coloring, shading, lighting and perspective, so that the result looks like one seamless original picture.';
+    if (keepIn && t) return `${t}\n${blend}`;
+    return (t ? `The flat magenta area is a hole in the picture. Fill the whole magenta area with: ${t}` : 'The flat magenta area is a hole in the picture. Fill the whole magenta area by naturally continuing the surrounding background, without adding any new object or character.') + `\nNo magenta may remain. ${blend}`;
+  }
+  // ComfyUI の標準ノードだけのワークフロー（API 形式）。絵と文の渡し方は、レイアウトカメラの qwGraph と同じ。角度の LoRA は使わず、マスクの所だけを描き直す
+  function qwGraph(img, prompt, seed, c) {
+    const v2511 = !/2509/.test(c.unet), fast = !!c.lightning, steps = +c.steps > 0 ? Math.round(+c.steps) : fast ? (/8.?steps/i.test(c.lightning) ? 8 : 4) : 20;
+    const cfg = c.cfg !== '' && c.cfg != null && isFinite(+c.cfg) ? +c.cfg : fast ? 1 : v2511 ? 4 : 2.5;
+    const node = (class_type, inputs) => ({ class_type, inputs }), text = (prompt) => node('TextEncodeQwenImageEditPlus', { clip: ['2', 0], vae: ['3', 0], image1: ['5', 0], prompt });
+    const g = {
+      1: node('UNETLoader', { unet_name: c.unet, weight_dtype: 'default' }), 2: node('CLIPLoader', { clip_name: c.clip, type: 'qwen_image' }), 3: node('VAELoader', { vae_name: c.vae }),
+      4: node('LoadImage', { image: img.base }), 5: node('LoadImage', { image: img.ref }), 6: node('LoadImageMask', { image: img.mask, channel: 'red' }),
+      7: node('ModelSamplingAuraFlow', { model: [fast ? '17' : '1', 0], shift: v2511 ? 3.1 : 3 }), 8: node('CFGNorm', { model: ['7', 0], strength: 1 }),
+      9: text(prompt), 10: text(''),
+      12: node('VAEEncode', { pixels: ['4', 0], vae: ['3', 0] }), 13: node('SetLatentNoiseMask', { samples: ['12', 0], mask: ['6', 0] }),
+      14: node('KSampler', { model: ['8', 0], seed, steps, cfg, sampler_name: 'euler', scheduler: 'simple', positive: [v2511 ? '18' : '9', 0], negative: [v2511 ? '19' : '10', 0], latent_image: ['13', 0], denoise: 1 }),
+      15: node('VAEDecode', { samples: ['14', 0], vae: ['3', 0] }), 16: node('PreviewImage', { images: ['15', 0] }), // できた絵は、ComfyUI の一時フォルダに置く（保存フォルダには、ためない）
+    };
+    if (fast) g[17] = node('LoraLoaderModelOnly', { model: ['1', 0], lora_name: c.lightning, strength_model: 1 });
+    if (v2511) for (const [to, from] of [[18, '9'], [19, '10']]) g[to] = node('FluxKontextMultiReferenceLatentMethod', { conditioning: [from, 0], reference_latents_method: 'index_timestep_zero' });
+    return g;
+  }
+  function qwPromptError(j, status) {
+    const names = { unet_name: '拡散モデル', clip_name: 'テキストエンコーダー', vae_name: 'VAE', lora_name: 'Lightning LoRA', image: '送った絵' }, miss = [], top = j && j.error;
+    for (const ne of Object.values((j && j.node_errors) || {})) for (const e of ne.errors || []) { const inp = e.extra_info && e.extra_info.input_name; miss.push(e.type === 'value_not_in_list' && inp ? `${names[inp] || inp}「${e.extra_info.received_value}」が、ComfyUI にありません。設定の「つないで、モデルを調べる」で選び直してください` : `${ne.class_type || ''}：${e.message || e.type}${e.details ? `（${e.details}）` : ''}`); }
+    if (top && top.type === 'missing_node_type') return `ComfyUI に、必要なノードがありません（${top.message || ''}）。ComfyUI を新しい版に更新してください`;
+    return 'ComfyUI が受け付けませんでした：' + (miss.length ? [...new Set(miss)].join('、') : (top && top.message) || status);
+  }
+  const wait = (ms, signal) => new Promise((ok, no) => { const stop = () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')); }, t = setTimeout(() => { signal.removeEventListener('abort', stop); ok(); }, ms); if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true }); });
+  const QW_ID = 'motioncheck-ie-' + Math.random().toString(36).slice(2, 10);
+  async function qwCall(q, c, words, signal) {
+    const base = c.url, keepIn = gen.keepIn && !!words, up = async (cv, name) => {
+      const fd = new FormData(), blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+      fd.append('image', blob, `${QW_ID}_${name}.png`); fd.append('type', 'input'); fd.append('overwrite', 'true'); // 同じ名前で上書きして、ためない
+      const r = await qwFetch(base, '/upload/image', { method: 'POST', body: fd, signal });
+      if (!r.ok) throw said(`ComfyUI に絵を渡せませんでした（${r.status}）${r.status === 403 ? '。' + QW_CORS : ''}`);
+      const j = await r.json(); return (j.subfolder ? j.subfolder + '/' : '') + j.name;
+    };
+    const img = { base: await up(q.base, 'base'), mask: await up(q.mask, 'mask') };
+    if (keepIn) img.ref = img.base; else {
+      const m = mk(q.a.sw, q.a.sh), g = m.getContext('2d'), d = q.mask.getContext('2d').getImageData(0, 0, q.a.sw, q.a.sh), n = parseInt(QW_MARK.slice(1), 16);
+      for (let i = 0; i < d.data.length; i += 4) { const on = d.data[i]; d.data[i] = n >> 16; d.data[i + 1] = (n >> 8) & 255; d.data[i + 2] = n & 255; d.data[i + 3] = on; }
+      const o = mk(q.a.sw, q.a.sh); o.getContext('2d').putImageData(d, 0, 0); g.drawImage(q.base, 0, 0); g.drawImage(o, 0, 0); img.ref = await up(m, 'ref');
+    }
+    let r = await qwJson(base, '/prompt', { prompt: qwGraph(img, qwPrompt(words, keepIn), Math.floor(Math.random() * 2 ** 48), c), client_id: QW_ID }, signal);
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || !j.prompt_id) throw said(qwPromptError(j, r.status));
+    const id = j.prompt_id;
+    try {
+      for (;;) { // できあがるのを待つ（/history に載ったら終わり）
+        await wait(1000, signal);
+        r = await qwFetch(base, '/history/' + encodeURIComponent(id), { signal }); if (!r.ok) continue;
+        const h = (await r.json().catch(() => ({})))[id]; if (!h) continue;
+        const st = h.status || {}, ms = st.messages || [];
+        if (st.status_str === 'error') {
+          if (ms.some((x) => x[0] === 'execution_interrupted')) throw said('ComfyUI 側で中止されました');
+          const e = (ms.find((x) => x[0] === 'execution_error') || [])[1] || {}, t = String(e.exception_message || '');
+          throw said(`ComfyUI で作れませんでした${e.node_type ? `（${e.node_type}）` : ''}：${t.trim().split('\n')[0].slice(0, 200)}${/out of memory|OOM|CUDA|allocat/i.test(t) ? '。GPU のメモリが足りない可能性があります（軽いモデルに替えるか、ほかの処理を止めてください）' : ''}`);
+        }
+        const im = Object.values(h.outputs || {}).flatMap((o) => o.images || [])[0];
+        if (!im) { if (st.completed === false) continue; throw said('ComfyUI の結果に、絵がありません'); }
+        r = await qwFetch(base, '/view?' + new URLSearchParams({ filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'temp' }), { signal });
+        if (!r.ok) throw said(`できた絵を受け取れませんでした（${r.status}）`);
+        try { return await createImageBitmap(await r.blob()); } catch (e) { if (signal.aborted) throw e; throw said('できた絵を読めませんでした'); }
+      }
+    } catch (e) {
+      // 中止・時間切れのときは、ComfyUI 側の処理も止める
+      if (signal.aborted) { qwJson(base, '/queue', { delete: [id] }).catch(() => {}); qwJson(base, '/interrupt', { prompt_id: id }).catch(() => {}); }
+      throw e;
+    }
+  }
+  async function qwList(base, folder, cls, input, signal) { // 新しい版：/models/フォルダ名。古い版：/object_info/ノード名
+    let r = await qwFetch(base, '/models/' + folder, { signal }); if (r.ok) { const j = await r.json().catch(() => null); if (Array.isArray(j)) return j.map(String); }
+    r = await qwFetch(base, '/object_info/' + cls, { signal }); const j = r.ok ? await r.json().catch(() => null) : null, sp = j && j[cls] && j[cls].input && j[cls].input.required && j[cls].input.required[input];
+    const list = sp && (Array.isArray(sp[0]) ? sp[0] : sp[1] && sp[1].options); return Array.isArray(list) ? list.map(String) : [];
+  }
+  // 設定画面の欄：[id, 設定の名前, 表示名, フォルダ, ノード, 入力, 選ぶ順]
+  const QW_FILES = [['qwUnet', 'unet', '拡散モデル', 'diffusion_models', 'UNETLoader', 'unet_name', () => [/qwen.*edit.*2511/i, /qwen.*edit.*2509/i, /qwen.*image.*edit/i]], ['qwClip', 'clip', 'テキストエンコーダー', 'text_encoders', 'CLIPLoader', 'clip_name', () => [/qwen.*2\.5.*vl.*7b/i, /qwen.*vl/i]],
+    ['qwVae', 'vae', 'VAE', 'vae', 'VAELoader', 'vae_name', () => [/qwen.*image.*vae/i, /qwen.*vae/i]], ['qwLight', 'lightning', 'Lightning LoRA', 'loras', 'LoraLoaderModelOnly', 'lora_name', (v) => [new RegExp(v + '.*lightning.*4steps', 'i'), new RegExp(v + '.*lightning', 'i')]]];
+  function qwSettings(why = '') {
+    const c = qwConf(), d = $('qwSet'), msg = (t, bad) => { $('qwMsg').textContent = t; $('qwMsg').classList.toggle('warn', !!bad); }, first = !c.unet;
+    const sync = () => { const u = qwUrl($('qwUrl').value); $('qwOut').hidden = !u || isLocal(u); };
+    $('qwUrl').value = c.url; $('qwTime').value = c.timeout; $('qwOk').checked = !!c.consent; for (const f of QW_FILES) $(f[0]).value = c[f[1]] || '';
+    sync(); $('qwUrl').oninput = sync; msg(why, !!why);
+    $('qwGo').onclick = async () => {
+      const base = qwUrl($('qwUrl').value); if (!hostOf(base)) { msg('ComfyUI の URL を、http:// から入れてください', true); return; }
+      msg('つないでいます…'); const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const r = await qwFetch(base, '/system_stats', { signal: ctl.signal }); if (!r.ok) throw said(`ComfyUI がエラーを返しました（${r.status}）。${r.status === 403 ? QW_CORS : 'URL を確認してください'}`);
+        const lists = await Promise.all(QW_FILES.map((f) => qwList(base, f[3], f[4], f[5], ctl.signal)));
+        QW_FILES.forEach((f, i) => {
+          const v = $(f[0]).value.trim(), l = lists[i]; $(f[0] + 'List').replaceChildren(...l.map((n) => el('option', { value: n })));
+          // 空欄と、ComfyUI にない名前だけ、それらしいファイルを入れる。Lightning は、空欄も選択のうちなので、はじめてのときだけ
+          if (f[1] === 'lightning' ? (first && !v) || (v && !l.includes(v)) : !l.includes(v)) { const tests = f[6](/2509/.test($('qwUnet').value) ? '2509' : '2511'); $(f[0]).value = tests.map((t) => l.find((n) => t.test(n))).find(Boolean) || ''; }
+        });
+        const need = QW_FILES.slice(0, 3).filter((f) => !$(f[0]).value).map((f) => `${f[2]}（models/${f[3]}）`);
+        msg(need.length ? `つながりましたが、見つからないファイルがあります：${need.join('、')}` : 'つながりました。モデルを選びました（違うときは、選び直してください）', need.length > 0);
+      } catch (e) { msg(e.name === 'AbortError' ? 'つながりませんでした：時間切れ' : qwErrText(e), true); } finally { clearTimeout(tm); }
+    };
+    $('qwSave').onclick = () => {
+      const n = { url: qwUrl($('qwUrl').value), timeout: clamp(Math.round(+$('qwTime').value) || 600, 30, 3600), consent: $('qwOk').checked }; for (const f of QW_FILES) n[f[1]] = $(f[0]).value.trim();
+      const bad = qwNotReady(n); if (bad) { msg(bad, true); return; }
+      if (!store(QW_KEY, { ...stored(QW_KEY), ...n })) { msg('このブラウザに保存できませんでした', true); return; }
+      d.close(); toast('設定を保存しました');
+    };
+    $('qwNo').onclick = () => d.close();
+    if (!d.open) d.showModal();
+  }
+  function qwNotReady(c) {
+    if (!hostOf(c.url)) return 'ComfyUI の URL を、http:// から入れてください';
+    if (!c.unet || !c.clip || !c.vae) return '「つないで、モデルを調べる」を押して、モデルを選んでください';
+    return !isLocal(c.url) && !c.consent ? '「このパソコンの外に絵を送ることを確認しました」に、チェックを入れてください' : '';
+  }
+
+  // 作る所ごとの違い。conf：設定、notReady：足りない設定（あれば理由）、out：絵がこのパソコンの外に出るか、make：作る
+  const GEN_BY = {
+    google: {
+      name: 'Google（Nano Banana 3）', mark: 'Nano Banana 3', scale: googleScale, conf: nbConf, notReady: (c) => (!c.key || !c.consent ? '設定' : ''), settings: () => genSettings(), out: () => true, limit: (c) => clamp(+c.timeout || 300, 30, 1800),
+      title: 'この絵を Google に送って、作ります', about: (c, size) => `送り先：Google（Gemini API）。料金のめやす：約 ${size === '2K' ? '0.05' : '0.03'} ドル（${size}。ほかに、送る絵などの分が少しかかります）`, busy: '1 分ほどかかることがあります', stopped: '中止しました（Google 側で作り終えていると、料金がかかることがあります）',
+      make: (q, c, words, size, signal) => genCall(q, c, genPrompt(words), size, signal), errText: (e) => genErrText(e),
+      note: '絵を Google に送って作ります。送る前に、送る絵を見せて確かめます。契約上、外に出してよい絵だけに使ってください。選んだ所の外は、変わりません。',
+    },
+    comfy: {
+      name: '自分のパソコン（ComfyUI）', mark: 'Qwen-Image-Edit', scale: qwScale, conf: qwConf, notReady: qwNotReady, settings: (why) => qwSettings(why), out: (c) => !isLocal(c.url), limit: (c) => clamp(+c.timeout || 600, 30, 3600),
+      title: 'ComfyUI（Qwen-Image-Edit）で作ります', about: (c) => (isLocal(c.url) ? 'このパソコンの中で作ります。絵は外に出ません。' : `送り先：${hostOf(c.url)}（このパソコンの外です）`), busy: 'はじめの 1 回は、モデルの読み込みに数分かかることがあります', stopped: '中止しました',
+      make: (q, c, words, size, signal) => qwCall(q, c, words, signal), errText: qwErrText,
+      note: '自分のパソコンで動いている ComfyUI で作ります。料金はかからず、絵は外に出ません（設定で、ほかのパソコンの URL を入れたときは、そこに送ります）。選んだ所の外は、変わりません。',
+    },
+  };
+  const genBy = () => GEN_BY[gen.by] || GEN_BY.google;
   // 選んだ所の形に切り抜く。soft：境目を、内側へ向かってぼかす幅（px）。外側には、はみ出さない
   function genCut(img, a, S, soft) {
     const c = mk(W, H), g = c.getContext('2d'), b = S.bounds;
@@ -685,8 +835,8 @@
     settle();
     if (!sel) { toast('先に、描き足す・消す範囲を囲んでください'); return; }
     if (!roomForLayer()) return;
-    const c = nbConf();
-    if (!c.key || !c.consent) { genSettings(); return; }
+    const by = genBy(), c = by.conf(), why = by.notReady(c);
+    if (why) { by.settings(why); return; }
     if (Math.max(W / H, H / W) > 8) { toast('細長すぎる絵（8:1 より長い）では、使えません'); return; }
     const q = genInput(), S = sel, size = genOutSize(q.a), words = gen.prompt.trim();
     if (!q.any) { toast('選んだ範囲が小さすぎます。もう少し広く囲んでください'); return; }
@@ -696,34 +846,35 @@
     tg.drawImage(sel.mask, q.a.x, q.a.y, q.a.w, q.a.h, 0, 0, q.a.sw, q.a.sh); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = '#ff3d6e'; tg.fillRect(0, 0, t.width, t.height);
     pg.globalAlpha = 0.45; pg.drawImage(t, 0, 0);
     $('genWords').textContent = words ? `指示：${words}` : '指示：なし（選んだ所にある物を消して、周りになじませます）';
-    $('genCost').textContent = `送り先：Google（Gemini API）。料金のめやす：約 ${size === '2K' ? '0.05' : '0.03'} ドル（${size}。ほかに、送る絵などの分が少しかかります）`;
+    $('genTitle').textContent = by.title; $('genCost').textContent = by.about(c, size);
     const ui = (state, msg = '') => { $('genGo').hidden = state === 'busy'; $('genGo').textContent = state === 'error' ? 'もう一度送る' : '送って作る'; $('genNo').textContent = state === 'busy' ? '中止' : 'やめる'; $('genMsg').textContent = msg; $('genMsg').classList.toggle('warn', state === 'error'); };
     ui('ask');
     const d = $('genDlg');
     $('genNo').onclick = () => d.close(); d.onclose = () => { if (genStop) genStop.abort(); };
     $('genGo').onclick = async () => {
       if (genStop) return;
-      const ctl = genStop = new AbortController(), t0 = Date.now(), limit = clamp(+c.timeout || 300, 30, 1800); let late = false;
-      const show = () => ui('busy', `作っています… ${Math.round((Date.now() - t0) / 1000)} 秒（1 分ほどかかることがあります）`);
+      const ctl = genStop = new AbortController(), t0 = Date.now(), limit = by.limit(c); let late = false;
+      const show = () => ui('busy', `作っています… ${Math.round((Date.now() - t0) / 1000)} 秒（${by.busy}）`);
       show(); const tick = setInterval(show, 500), tm = setTimeout(() => { late = true; ctl.abort(); }, limit * 1000);
       try {
-        const img = await genCall(q, c, genPrompt(words), size, ctl.signal);
+        const img = await by.make(q, c, words, size, ctl.signal);
         if (ctl.signal.aborted) return; // 中止と行きちがいに届いた絵は、使わない
-        genPut(img, q.a, S, words); d.close();
+        genPut(img, q.a, S, words, by.mark); d.close();
       } catch (e) {
-        if (!d.open) toast('中止しました（Google 側で作り終えていると、料金がかかることがあります）', 5000);
-        else ui('error', late ? `${limit} 秒待っても返事がないので、やめました` : genErrText(e));
+        if (!d.open) toast(by.stopped, 5000);
+        else ui('error', late ? `${limit} 秒待っても終わらないので、やめました` : by.errText(e));
       } finally { clearInterval(tick); clearTimeout(tm); if (genStop === ctl) genStop = null; }
     };
     d.showModal(); $('genGo').focus();
+    if (!by.out(c)) $('genGo').click(); // 絵が外に出ないときは、確かめずに、すぐ作り始める
   }
-  function genPut(img, a, S, words) {
+  function genPut(img, a, S, words, mark) {
     const off = Math.abs((img.width / img.height) / (a.w / a.h) - 1) > 0.03, old = genAgain(), cut = genCut(img, a, S, gen.soft);
     if (img.close) img.close();
     record(stPart());
     for (const L of old) L.visible = false;
     if (old.length) active = old[old.length - 1]; else { genGroup = { sel: S, list: [] }; active = layers[layers.length - 1]; } // 見えている絵から作ったので、いちばん手前に置く
-    const L = newLayer(nextName('生成') + (words ? `：${words.slice(0, 12)}` : '：消去'), cut); L.gen = true;
+    const L = newLayer(nextName('生成') + (words ? `：${words.slice(0, 12)}` : '：消去'), cut); L.gen = [mark];
     insertLayer(L); genGroup.list = [...old, L]; refresh();
     toast(off ? '返ってきた絵の縦横の比率が違ったので、少しずれているかもしれません' : old.length ? `別の案を足しました（${old.length + 1} 案め）` : '新しいレイヤーに入れました', 5000);
   }
@@ -739,13 +890,16 @@
   function genPanel() {
     const t = el('textarea', { id: 'genText', rows: 3, value: gen.prompt, placeholder: '例：窓の外に、夕焼けの街\n（空欄なら、消して周りになじませます）', ariaLabel: '作りたい物の指示', oninput: () => { gen.prompt = t.value; } });
     const s = el('select', { id: 'genSize', onchange: () => { gen.size = s.value; keepGen(); } }, [['auto', '自動'], ['1K', '1K（約 0.03 ドル）'], ['2K', '2K（約 0.05 ドル）']].map(([v, n]) => el('option', { value: v, textContent: n }))); s.value = gen.size;
-    return [el('p', { id: 'genInfo', className: 'note' }), t, slider('境目ぼかし', gen, 'soft', 0, 30, ' px', keepGen), el('label', { className: 'row' }, '細かさ', s),
-      el('div', { className: 'row' }, el('button', { id: 'genMake', className: 'btn primary', onclick: genRun }), btn('設定…', genSettings)),
+    const w = el('select', { id: 'genWho', onchange: () => { gen.by = w.value; keepGen(); options(); } }, Object.entries(GEN_BY).map(([v, o]) => el('option', { value: v, textContent: o.name }))), google = genBy() === GEN_BY.google; w.value = google ? 'google' : 'comfy';
+    return [el('p', { id: 'genInfo', className: 'note' }), el('label', { className: 'row' }, '作る所', w), t, google ? null : check('囲んだ所の、元の絵を元にする（色や形だけを変えたいとき。指示が要ります）', gen, 'keepIn'),
+      slider('境目ぼかし', gen, 'soft', 0, 30, ' px', keepGen), google ? el('label', { className: 'row' }, '細かさ', s) : null,
+      el('div', { className: 'row' }, el('button', { id: 'genMake', className: 'btn primary', onclick: genRun }), btn('設定…', () => genBy().settings())),
       el('div', { className: 'row', id: 'genNav' }, btn('前の案', () => genSwitch(-1)), el('span', { id: 'genN' }), btn('次の案', () => genSwitch(1))),
       note('消したい物は、輪郭より少し広めに囲むと、きれいに消えやすくなります。'),
-      note('絵を Google（Nano Banana 3）に送って作ります。送る前に、送る絵を見せて確かめます。契約上、外に出してよい絵だけに使ってください。選んだ所の外は、変わりません。')];
+      note(genBy().note)].filter(Boolean);
   }
   function genSettings() {
+    if ($('genSet').open) return;
     const c = nbConf(), d = $('genSet'), msg = (t, bad) => { $('setMsg').textContent = t; $('setMsg').classList.toggle('warn', !!bad); };
     $('setKey').value = c.key; $('setThink').value = c.thinking; $('setTime').value = c.timeout; $('setOk').checked = !!c.consent; msg('');
     $('setTest').onclick = async () => {
@@ -828,7 +982,7 @@
   }
   const note = (t) => el('p', { className: 'note', textContent: t });
   const btn = (t, fn, cls = 'small', title = '') => el('button', { className: 'btn ' + cls, textContent: t, title, onclick: fn });
-  const check = (t, obj, key) => { const i = el('input', { type: 'checkbox', checked: obj[key], onchange: () => { obj[key] = i.checked; } }); return el('label', { className: 'row' }, i, t); };
+  const check = (t, obj, key) => { const i = el('input', { type: 'checkbox', checked: obj[key], onchange: () => { obj[key] = i.checked; } }); return el('label', { className: 'chk' }, i, t); };
   function colorRow() {
     const i = el('input', { type: 'color', value: brush.color, ariaLabel: '色', oninput: () => { brush.color = i.value; } });
     return el('div', { className: 'row' }, i, recent.map((c) => { const b = el('button', { className: 'sw', title: c, onclick: () => { brush.color = c; options(); } }); b.style.background = c; return b; }));
@@ -1056,7 +1210,7 @@
     const at = rev;
     try {
       const file = new File([await toPng()], `${baseName}.png`, { type: 'image/png' });
-      await CJ.placeReference(file, $('backTrack').value, back.time, n / back.fps, false, MEMO + (usesGen() ? '（生成塗りつぶし：Nano Banana 3）' : ''), { overStill: true });
+      await CJ.placeReference(file, $('backTrack').value, back.time, n / back.fps, false, MEMO + (usesGen().length ? `（生成塗りつぶし：${usesGen().join('・')}）` : ''), { overStill: true });
       savedRev = at; shut();
     } catch (e) { console.error(e); toast('タイムラインに置けませんでした：' + ((e && e.message) || e), 6000); }
     checkBack();
