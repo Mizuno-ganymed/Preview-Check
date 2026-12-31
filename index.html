@@ -256,6 +256,7 @@
         <button class="btn icon" id="stepFwdBtn" title="1フレーム進む (→)。押し続けると繰り返します。ソース表示は元の動画の1フレーム、コンポジション表示は完成動画の1フレーム" aria-label="1フレーム進む"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 3h2v10H2zM5.5 3v10L13 8z"/></svg></button>
         <button class="btn icon" id="toEndBtn" title="末尾へ (End)" aria-label="末尾へ"><svg class="tp-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3v10l5-5zM7 3v10l5-5zM12.5 3h2v10h-2z"/></svg></button>
         <button class="btn icon" id="loopBtn" title="繰り返し再生 (l)：オフ。オンにすると、最後まで再生したあと、先頭に戻って再生を続けます" aria-label="繰り返し再生" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 7.5V6.5a2.5 2.5 0 0 1 2.5-2.5H12M9.8 1.8 12 4 9.8 6.2M13 8.5v1a2.5 2.5 0 0 1-2.5 2.5H4M6.2 9.8 4 12l2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="btn icon" id="slowBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="slowMenu" title="スロー再生 (y)">スロー</button>
         <button class="btn icon" id="cacheBtn" title="キャッシュ再生 (r)" aria-label="キャッシュ再生" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9.2 1.2 3.4 9h3.9l-.7 5.8L12.6 7H8.5z" fill="currentColor"/></svg></button>
         <button class="btn icon" id="fitBtn" title="再生画面を画面いっぱいに表示 (f)" aria-label="再生画面を画面にフィット" aria-pressed="false">
           <svg class="fit-on" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -496,6 +497,14 @@
     <button role="menuitem" id="openSavedBtn" title="絵を保存しているフォルダのパスをコピーします。はじめに 1 回だけ、フォルダのパスを登録します"><span class="cm-icon">📋</span><span>フォルダのパスをコピー</span></button>
     <button role="menuitem" id="memSaveBtn" disabled title="「記憶」（s キー）で覚えた絵を、PNG で保存します。まだ記憶していないときは押せません"><span class="cm-icon">◉</span><span>記憶した絵を PNG 保存</span></button>
     <button role="menuitem" id="saveFrameBtn" title="いまのフレームを、出力の解像度の PNG で保存します（ソース表示のときは、そのクリップのフレーム）。保存する絵（コンポジション・タイムラインごと・画面のまま）は、「実験機能」タブの「保存する絵」で選びます"><span class="cm-icon">▣</span><span>今のフレームを PNG 保存</span></button>
+  </div>
+  <!-- スロー再生のメニュー（再生ボタンの並びの「スロー」を押すと、ボタンの上に開く） -->
+  <div class="save-menu" id="slowMenu" role="menu" aria-label="再生の速さ" hidden>
+    <div class="cm-title">再生の速さ（見るときだけ）</div>
+    <button role="menuitemradio" data-rate="1"><span class="cm-icon"></span><span>ふつう</span></button>
+    <button role="menuitemradio" data-rate="0.5"><span class="cm-icon"></span><span>1/2 の速さ</span></button>
+    <button role="menuitemradio" data-rate="0.25"><span class="cm-icon"></span><span>1/4 の速さ</span></button>
+    <button role="menuitemradio" data-rate="0.125"><span class="cm-icon"></span><span>1/8 の速さ</span></button>
   </div>
   <div class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="ソースとタイムラインの切り替え">
     <button role="tab" data-mtab="clips" class="active" aria-selected="true">ソース <span id="mobileSrcCount" class="tab-count"></span></button>
@@ -850,7 +859,10 @@ each under its own license (see the files next to them):
 - ONNX Runtime Web 1.31.1 — MIT License (vendor/ort/LICENSE)
 
 It also bundles the Depth Anything V2 Small depth estimation model (int8 quantized,
-split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE).</pre>
+split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE).
+
+It also bundles the LaMa (big-lama) object removal model (int4/int8 quantized, split into
+two files) in `models/`, under the Apache License 2.0 (models/LICENSE-lama.txt).</pre>
     </div>
     <div class="about-panel" id="depsPanel" hidden>
       <h5>依存ライブラリのライセンス</h5>
@@ -858,9 +870,10 @@ split into two files) in `models/`, under the Apache License 2.0 (models/LICENSE
         <li><b>mp4box.js</b>（BSD 3-Clause）— 動画ファイル（MP4）の読み取り。<a href="vendor/LICENSE.mp4box" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>mp4-muxer</b>（MIT）— 書き出す動画（MP4）の組み立て。<a href="vendor/LICENSE.mp4-muxer" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>three.js</b>（MIT）— レイアウトカメラの 3D 表示。<a href="vendor/three/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
-        <li><b>ONNX Runtime Web</b>（MIT）— レイアウトカメラの奥行き推定（AI モデルの実行）。<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>ONNX Runtime Web</b>（MIT）— レイアウトカメラの奥行き推定と、画像編集の「このブラウザの中（消すだけ）」（AI モデルの実行）。<a href="vendor/ort/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>transformers.js</b>（Apache-2.0）— 字幕エディタの音声認識（AI モデルの実行）。使うときに jsDelivr から読み込みます。<a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">GitHub</a></li>
         <li><b>Depth Anything V2 Small</b>（AI モデル、Apache-2.0）— レイアウトカメラの奥行き推定。このパソコンのブラウザの中で動かします。<a href="models/LICENSE" target="_blank" rel="noopener">ライセンス</a></li>
+        <li><b>LaMa（big-lama）</b>（AI モデル、Apache-2.0）— 画像編集の「このブラウザの中（消すだけ）」。物を消して、周りになじませます。このパソコンのブラウザの中で動かします（学習に使われたデータは Places2）。元：<a href="https://github.com/advimman/lama" target="_blank" rel="noopener">advimman/lama</a>、ONNX 版：<a href="https://huggingface.co/Carve/LaMa-ONNX" target="_blank" rel="noopener">Carve/LaMa-ONNX</a>、小さくした版：<a href="https://huggingface.co/othytenk/lama-int4-int8" target="_blank" rel="noopener">othytenk/lama-int4-int8</a>（このツールで 2 つに分割）。<a href="models/LICENSE-lama.txt" target="_blank" rel="noopener">ライセンス</a></li>
         <li><b>EdgeTAM</b>（AI モデル、Apache-2.0）— 人物マスクの追跡。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします（実行の部品の ONNX Runtime Web は、jsDelivr から読み込みます）。<a href="https://github.com/facebookresearch/EdgeTAM" target="_blank" rel="noopener">GitHub</a></li>
         <li><b>Whisper</b>（AI モデル、MIT）— 字幕エディタの音声認識。初回だけ Hugging Face からダウンロードして、このパソコンのブラウザの中で動かします。</li>
       </ul>

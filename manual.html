@@ -168,7 +168,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="top-actions">
     <a class="btn primary no-print" id="openTool" href="index.html">ツールを開く</a>
     <button class="btn no-print" id="printBtn" type="button">印刷・PDF で保存</button>
-    <span class="ver">版 1211x の画面で説明しています</span>
+    <span class="ver">版 1211y の画面で説明しています</span>
   </div>
 </header>
 <nav class="toc" aria-label="目次">
@@ -213,7 +213,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
 
   <h3>動画はどこにも送りません</h3>
   <p>読み込んだ動画の処理と書き出しは、すべて手元のブラウザの中で行います。動画ファイルがインターネットに送られることはありません。アカウントの登録もいりません。テキストの音声入力で話した声も、ブラウザの中だけで文字にします（どこにも送りません）。</p>
-  <p>例外は、外部の AI を使うボタンを、自分で押したときだけです（レイアウトカメラと画像編集の Nano Banana 3、字幕エディタの AI で校正・翻訳など）。このときは、<b>そのボタンで使う絵や文字だけ</b>を送ります。動画ファイルは送りません。→ <a href="#lab">実験機能</a></p>
+  <p>例外は、外部の AI を使うボタンを、自分で押したときだけです（レイアウトカメラと画像編集の Nano Banana 3、ほかのパソコンで動かす ComfyUI、字幕エディタの AI で校正・翻訳など）。このときは、<b>そのボタンで使う絵や文字だけ</b>を送ります。動画ファイルは送りません。→ <a href="#lab">実験機能</a></p>
 
   <h3>使える環境</h3>
   <div class="tbl"><table class="wrap">
@@ -247,7 +247,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt><span class="n">2</span></dt><dd><b>ソース</b>読み込んだ素材の置き場です。動画の追加と、素材の一覧があります。検索・タグで絞り込んだり、一覧を動画ビューの所まで広げたりできます（→ <a href="#srcwide">4 章</a>）。素材を、下のコンポジションタイムラインへドラッグして、タイムラインを組み立てます（→ <a href="#place">タイムラインに置く</a>）。</dd>
     <dt><span class="n">3</span></dt><dd><b>重ねて表示・道具のボタン</b>上のバーの、<span class="ui">▶ 通常レンダリング</span> の右（仕切り線の先）に並びます。<span class="ui">構図ガイド</span> と、画面に重ねる表示（クリップ尺の倍率表示・フレーム番号・サムネイル表示）のオン／オフ、もう 1 本の仕切り線の先に、<span class="ui">✎ 鉛筆</span>・<span class="ui">マスク</span>・<span class="ui">✥ スライド</span>・<span class="ui">Ｔ テキスト</span> の道具です。</dd>
     <dt><span class="n">4</span></dt><dd><b>動画ビュー</b>再生する画面です。コンポジション表示では、ここに見えている絵がそのまま書き出されます。操作したときのお知らせや、ドラッグ中のフレーム数は、ここの上の方に、しばらく出ます（1211v から。録画・書き出しには入りません）。</dd>
-    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、<span class="ui">参考画追加</span>、再生・フレーム送り、繰り返し再生、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>／<span class="ui">保存</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
+    <dt><span class="n">5</span></dt><dd><b>再生ボタンの並び</b>いまの位置（時間とフレーム番号）、コマ落ちの表示、<span class="ui">参考画追加</span>、再生・フレーム送り、繰り返し再生、<a href="#slowplay">スロー再生</a>、キャッシュ再生、画面にフィット、<span class="ui">記憶</span>／<span class="ui">表示</span>／<span class="ui">保存</span>、<span class="ui">In</span>・<span class="ui">◆ キー</span>・<span class="ui">Out</span> が並びます。</dd>
     <dt><span class="n">6</span></dt><dd><b>右のパネル</b><span class="ui">プロパティ</span>（選んだクリップや道具の設定）、<span class="ui">構図ガイド</span>、<span class="ui">実験機能</span> の 3 つのタブです。</dd>
     <dt><span class="n">7</span></dt><dd><b>タイムライン</b>画面の下にあります。見出しの左端のスイッチ <span class="ui">ソース / コンポジション</span> で、中身を切り替えます（動画ビューも一緒に切り替わります）。<b>ソース</b>は、選んだクリップの元の動画です。黄色い IN / OUT のつまみで、頭とお尻を切ります。<b>コンポジション</b>は、完成形の並びです。A・B・C の 3 本があり、左の欄で表示・音声・不透明度などを設定します。スイッチの隣の <span class="ui">フレーム / 秒</span> で、目盛りの単位を切り替えます。</dd>
   </dl>
@@ -720,6 +720,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td>タイムラインの目盛りをクリック・ドラッグ、空いている所をクリック</td><td>その位置へ移動します。目盛りのほかの所のドラッグは、<a href="#boxsel">囲んで選ぶ</a>操作です（1211j から。スマホ・タブレットでは、これまでどおり、どこをなぞっても移動します）。クリップをクリックしたときは、<b>選ぶだけ</b>で、再生位置（白い線）は動きません（1211i から）。</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd>（先頭へ・末尾へのボタン）</td><td>先頭／末尾へ。</td></tr>
     <tr><td><kbd>l</kbd>（輪になった矢印のボタン）</td><td>繰り返し再生のオン／オフ。オンの間は、最後まで再生すると、先頭に戻って再生を続けます（コンポジション表示は全体、ソース表示は選んでいるクリップの元の動画）。オン／オフは、次に開いた時も覚えています。</td></tr>
+    <tr><td><kbd>y</kbd>（<span class="ui">スロー</span> ボタン）</td><td><a href="#slowplay">スロー再生</a>のオン／オフ。<kbd>y</kbd> は、最後に選んだ速さ（はじめは 1/2）とふつうの速さを切り替えます。ボタンを押すと、速さを選べます。</td></tr>
     <tr><td><kbd>r</kbd>（稲妻のボタン）</td><td><a href="#cacheplay">キャッシュ再生</a>のオン／オフ。オンの間は、再生の前にタイムラインを一度キャッシュに取り込み、それを再生します（パソコン）。</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選びます（左のソースの素材を選んでいるときは、前／次の素材）。</td></tr>
   </table></div>
@@ -751,6 +752,22 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li>再生中に、自分で位置を動かしたぶんは数えません（そこから数え直します）。</li>
     <li>計っているのは、<b>この画面での再生</b>です。<span class="ui">▶ 通常レンダリング</span> で書き出す動画は、再生の調子に関係なく、フレームが落ちません。<span class="ui">● チェック動画の録画</span> は、再生している画面をそのまま録るので、再生でコマが落ちると、録画でも落ちます（録画が終わると、録画中のコマ落ちの数が結果に出ます）。</li>
     <li>iPhone・iPad では計れないので、この表示は出ません。PNG 連番と静止画は計りません。</li>
+  </ul>
+
+  <h3 id="slowplay">スロー再生（見るときだけ、ゆっくり再生する）</h3>
+  <p>動きを細かく確かめたいときに、再生だけをゆっくりにします（1211y から）。</p>
+  <ol class="steps">
+    <li><p>再生ボタンの並びの <span class="ui">スロー</span> を押して、速さを選びます。<b>1/2</b>・<b>1/4</b>・<b>1/8</b> があります。</p></li>
+    <li><p>いつもどおり再生します。スローの間は、ボタンが黄色になって、選んだ速さが出ます。</p></li>
+    <li><p>戻すときは、<span class="ui">ふつう</span> を選ぶか、<kbd>y</kbd> を押します。</p></li>
+  </ol>
+  <figure><img src="manual-img/slowplay.webp" width="640" height="300" loading="lazy" alt="再生ボタンの並びの「スロー」を押して、速さのメニューを開いたところ"><figcaption>速さは、再生の途中でも変えられます。</figcaption></figure>
+  <ul>
+    <li><b>編集の内容は変わりません</b>。クリップの長さも、<span class="ui">▶ 通常レンダリング</span> で書き出す動画も、そのままです。クリップそのものを遅くして書き出したいときは、<b>伸縮率</b>を使います（<a href="#stretch">長さを伸び縮みさせる</a>）。</li>
+    <li>音も一緒に遅くなります。音の高さは変わりません。</li>
+    <li>ソース表示、繰り返し再生、範囲を決めた再生、キャッシュ再生でも効きます。</li>
+    <li><span class="ui">● チェック動画の録画</span> は、ふつうの速さで行います。録画を始めると、スロー再生はオフになります。</li>
+    <li>選んだ速さは、プロジェクトには保存しません。ページを開き直すと、ふつうの速さに戻ります。</li>
   </ul>
 
   <h3 id="cacheplay">キャッシュ再生（コマ落ち・引っかかりを避けて再生する）</h3>
@@ -805,7 +822,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <figcaption>プロパティ（クリップを選んだとき）</figcaption>
     </figure>
     <div class="split-text">
-      <h3>長さを伸び縮みさせる（伸縮率）</h3>
+      <h3 id="stretch">長さを伸び縮みさせる（伸縮率）</h3>
       <p><span class="ui">プロパティ</span> の <span class="ui">クリップの伸縮率（速度）</span> で変えます。伸縮率は「長さが何倍になるか」です。</p>
       <ul>
         <li><b>2倍</b>＝長さが 2 倍（半分の速さ・スロー）</li>
@@ -1498,7 +1515,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td>移動・変形</td><td>選んだ所やレイヤーを、動かす・大きさを変える・回す。</td></tr>
     <tr><td>色の補正</td><td>明るさ・コントラスト・鮮やかさ・色合い・赤 / 緑 / 青。</td></tr>
     <tr><td>切り出し・解像度変更</td><td>絵の範囲や、大きさを変える。大きさが変わった絵は、本体では、画面の大きさに合わせて表示されます。</td></tr>
-    <tr><td>生成塗りつぶし</td><td>選んだ所を、言葉で指示した絵で埋める、または消して周りになじませる（下の説明を読んでから使ってください）。</td></tr>
+    <tr><td>生成塗りつぶし</td><td>選んだ所を、言葉で指示した絵で埋める、または消して周りになじませる。絵を作る所を、3 つから選べます（→ <a href="#genfill">生成塗りつぶしの「作る所」</a>）。</td></tr>
     </tbody>
   </table></div>
   <ul>
@@ -1508,8 +1525,24 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><span class="ui">PNG で保存…</span> で、直した絵をファイルにもできます。</li>
     <li>スマホの大きさの画面と、claude.ai のページでは、このボタンは出ません。録画中は開けません。</li>
   </ul>
-  <p class="note"><b>生成塗りつぶしは、絵を外に送ります。</b>Google の Nano Banana 3（Gemini API・有料）を使う機能です。<span class="ui">作る…</span> を押すと、送る絵を見せて確かめる画面が出て、そこで <span class="ui">送って作る</span> を押したときだけ、その絵を Google に送ります。料金のめやすは、1 回 約 0.03〜0.05 ドルです（ほかに、送る絵などの分が少しかかります）。はじめに <span class="ui">設定…</span> で、自分の API キーを入れます（レイアウトカメラの Nano Banana 3 の設定と共通です）。作品の契約上、外部に出してよい絵だけに使ってください。ほかの道具は、絵を外に送りません。</p>
-  <p class="note">レイアウトカメラ・画像編集・字幕エディタは、公開サイトで開いたときに使えます。レイアウトカメラと字幕エディタは、初回だけ、AI のモデルを読み込むのに時間がかかります（字幕エディタの音声認識は、インターネット接続が必要です）。</p>
+  <h4 id="genfill">生成塗りつぶしの「作る所」</h4>
+  <p>左の道具で <b>生成塗りつぶし</b> を選び、直したい所の周りを、ぐるっとなぞって囲んでから、<span class="ui">作る…</span> を押します（<b>四角で選ぶ</b>・<b>なげなわ</b>・<b>自動選択</b> で選んだ範囲も使えます）。どこで絵を作るかは、設定の欄の <b>作る所</b> で選びます。</p>
+  <div class="tbl"><table class="wrap">
+    <thead><tr><th>作る所</th><th>できること</th><th>絵の送り先</th><th>要るもの・料金</th></tr></thead>
+    <tbody>
+    <tr><td><b>Google（Nano Banana 3）</b></td><td>描き足す・消す</td><td>Google に送ります。毎回、送る絵を見せて確かめ、<span class="ui">送って作る</span> を押したときだけ送ります。</td><td>API キーと料金。めやすは 1 回で約 0.03〜0.05 ドル（ほかに、送る絵などの分が少しかかります）</td></tr>
+    <tr><td><b>自分のパソコン（ComfyUI）</b></td><td>描き足す・消す</td><td>このパソコンの ComfyUI なら、外に出ません。ほかのパソコンの URL を設定したときは、そこへ送ります（毎回、送る絵と送り先を見せて確かめます）。</td><td>GPU のあるパソコン、ComfyUI、Qwen-Image-Edit のモデル。料金はかかりません</td></tr>
+    <tr><td><b>このブラウザの中（消すだけ）</b></td><td>消して、周りになじませる。新しい物は描けません</td><td>どこにも送りません</td><td>準備も料金も要りません。はじめの 1 回は、約 37MB の AI モデルを読み込みます</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li><b>Google</b>：はじめに <span class="ui">設定…</span> で、自分の API キーを入れます（レイアウトカメラの Nano Banana 3 の設定と共通です）。作品の契約上、外部に出してよい絵だけに使ってください。</li>
+    <li><b>自分のパソコン</b>：はじめに <span class="ui">設定…</span> で ComfyUI の URL を入れて、<span class="ui">つないで、モデルを調べる</span> を押します。設定は、レイアウトカメラの ComfyUI の設定と共通です。ComfyUI は、起動オプション <code>--enable-cors-header</code> を付けて起動しておきます。準備の手順は <a href="qwen-guide.html" target="_blank" rel="noopener">導入ガイド</a> にあります（角度の LoRA は、画像編集では使いません）。</li>
+    <li><b>このブラウザの中</b>：ゴミ・細い線・小物を消すのに向いています。広い範囲は、ぼけたり、色や輪郭がずれたりします。離れた所は、分けて消すときれいです。1 か所に 10〜20 秒ほどかかります。サイトで開いたときに使えます（<code>index.html</code> をファイルとして直接開いたときは、使えません）。</li>
+    <li>消したい物は、輪郭より少し広めに囲むと、きれいに消えやすくなります。</li>
+  </ul>
+  <p class="note"><b>画像編集で、絵を外に送ることがあるのは、生成塗りつぶしだけです。</b>ほかの道具は、絵を外に送りません。</p>
+  <p class="note">レイアウトカメラ・画像編集・字幕エディタは、公開サイトで開いたときに使えます。レイアウトカメラ・字幕エディタと、画像編集の「このブラウザの中（消すだけ）」は、初回だけ、AI のモデルを読み込むのに時間がかかります（字幕エディタの音声認識は、インターネット接続が必要です）。</p>
 </section>
 
 <!-- ============================================================ -->
@@ -1587,6 +1620,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1 フレーム戻る／進む（<kbd>Shift</kbd> を押しながらで 1 秒）</td></tr>
     <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>先頭／末尾へ</td></tr>
     <tr><td><kbd>l</kbd></td><td>繰り返し再生のオン／オフ</td></tr>
+    <tr><td><kbd>y</kbd></td><td>スロー再生のオン／オフ</td></tr>
     <tr><td><kbd>r</kbd></td><td>キャッシュ再生のオン／オフ（パソコン）</td></tr>
     <tr><td><kbd>m</kbd></td><td>ソース／コンポジションの切り替え</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>前／次のクリップを選ぶ（素材を選んでいるときは、前／次の素材）</td></tr>
@@ -1706,7 +1740,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
   </ul>
   <p>関連ページ：<a href="shortcuts.html">キーボードショートカット一覧</a>　／　<a href="guide-help.html">構図ガイドの説明</a>　／　<a href="qwen-guide.html">Qwen 導入ガイド</a></p>
   <footer>
-    <p>MotionCheck Video 説明書（版 1211x）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
+    <p>MotionCheck Video 説明書（版 1211y）　<a href="https://www.ganymed.jp/" target="_blank" rel="noopener">© 2026 ガニュメート Inc.</a></p>
   </footer>
 </section>
 </main>
