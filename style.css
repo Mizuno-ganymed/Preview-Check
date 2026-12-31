@@ -333,6 +333,9 @@ body.dragover .drop-veil { display: flex; }
 #cacheBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #cacheBtn.on.ready { background: var(--lit-g); border-color: var(--lit-g-edge); color: var(--lit-g-ink); }
 body.mobile #cacheBtn { display: none; }
+/* スロー再生：オン = 黄。文字（スロー／1/2 など）が変わっても、幅は変えない */
+.transport #slowBtn { width: 46px; padding-left: 0; padding-right: 0; font-size: 12.5px; line-height: 16px; letter-spacing: -.02em; }
+#slowBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); font-size: 14px; }
 #fitBtn .fit-off { display: none; }
 #fitBtn.on { background: var(--lit-y); border-color: var(--lit-y-edge); color: var(--lit-y-ink); }
 #fitBtn.on .fit-on { display: none; }
@@ -992,7 +995,8 @@ body.export-busy #recOutGroup { pointer-events: none; opacity: .45; }
 .lc-overlay { position: fixed; inset: 0; z-index: 150; background: #0b0c0ff2; display: flex; }
 .lc-overlay[hidden] { display: none; }
 .lc-overlay iframe { flex: 1; border: 0; width: 100%; height: 100%; background: #141518; }
-#layoutCamBtn { margin-top: 6px; }
+#layoutCamBtn, #imageEditBtn { margin-top: 6px; }
+@media (max-width: 700px), (max-height: 480px) { body.mobile #imageEditBtn { display: none; } } /* スマホの大きさでは、画像編集の絵を描く所が残らないので出さない（iPad では出す） */
 #subtitleBtn { margin-top: 6px; }
 #refDialog { width: min(520px, calc(100vw - 32px)); }
 #refDialog input[type=file] { width: 100%; margin-bottom: 8px; }
@@ -1187,7 +1191,7 @@ body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5
   body.mobile .mode-bar .seg-toggle button { padding-left: .5em; padding-right: .5em; }
 }
 /* 再生まわり：フレーム数、再生ボタン、イン点／アウト点の3段 */
-body.mobile .transport { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 clamp(5px, 2vw, 8px); padding: 8px 12px 10px; }
+body.mobile .transport { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 clamp(4px, 1.4vw, 8px); padding: 8px 12px 10px; }
 body.mobile .tp-left { flex: 0 0 100%; display: flex; justify-content: center; margin-bottom: 8px; }
 /* 3 段目は、In ・ 記憶 ・ 記憶を表示 ・ Out の順（In は記憶の隣、Out は記憶を表示の隣）。段の区切りは、transport::after */
 body.mobile .tp-center, body.mobile .tp-right { display: contents; }
@@ -1218,13 +1222,16 @@ body.mobile #imgSaveBtn .mem-long { display: none; }
 /* 「参考画追加」は、スマホ用の画面では出さない（再生ボタンの段に入らない。「詳細設定」→「実験機能」の「参考画をいまの位置に置く…」を使う） */
 body.mobile #refAddBtn { display: none; }
 body.mobile .save-menu button { padding: 12px 12px; font-size: 15px; }
-/* 1 段に 7 個（先頭・戻る・再生・進む・末尾・繰り返し・フィット）が並ぶ幅にする（幅 320 の画面でも折り返さない） */
-body.mobile .tp-center .btn.icon { width: clamp(34px, 10.8vw, 50px); min-height: 46px; font-size: 16px; }
-body.mobile .tp-center .btn.play { width: clamp(46px, 15vw, 68px); font-size: 20px; }
+/* 1 段に 8 個（先頭・戻る・再生・進む・末尾・繰り返し・スロー・フィット）が並ぶ幅にする（幅 320 の画面でも折り返さない） */
+body.mobile .tp-center .btn.icon { width: clamp(28px, 9.1vw, 50px); min-height: 46px; padding-left: 0; padding-right: 0; font-size: 16px; }
+body.mobile .tp-center .btn.icon svg { flex: none; }
+body.mobile .tp-center .btn.play { width: clamp(40px, 13vw, 68px); font-size: 20px; }
+body.mobile .transport #slowBtn { width: clamp(38px, 11.4vw, 54px); font-size: clamp(11px, 3.2vw, 14px); }
+body.mobile .transport #slowBtn.on { font-size: clamp(13px, 3.8vw, 16px); }
 body.mobile .tp-ico { width: 20px; height: 20px; }
 body.mobile .btn.play .tp-ico { width: 24px; height: 24px; }
 /* 画面にフィット中は、再生ボタンだけの1段にする */
-body.mobile.fit-view .transport { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px clamp(5px, 2vw, 8px); }
+body.mobile.fit-view .transport { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px clamp(4px, 1.4vw, 8px); }
 body.mobile.fit-view .tp-right { display: none; }
 body.mobile.fit-view .transport::after { display: none; }
 body.mobile.fit-view .tp-left { flex: 0 1 auto; margin-bottom: 0; }
