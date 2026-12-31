@@ -8,7 +8,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- 画像編集：1 枚の絵を直す（ブラシ・消しゴム・コピースタンプ・選択範囲・移動と変形・色の補正・生成塗りつぶし・切り出し・解像度変更・レイヤー・ガイド線）。
      MotionCheck Video の中（iframe）で開くと、いまのフレームを受け取り、直した絵をタイムラインに静止画として戻せる。単独でも使える。
-     絵を外に送るのは、「生成塗りつぶし」で「送って作る」を押したときだけ（Google の Gemini API へ）。処理は image-editor.js、構図ガイドの描画は本体と同じ guides.js -->
+     絵を外に送るのは、「生成塗りつぶし」で作ったときだけ（Google の Gemini API か、設定した ComfyUI の URL へ。このパソコンの ComfyUI なら、外には出ない）。処理は image-editor.js、構図ガイドの描画は本体と同じ guides.js -->
 <style>
 /* 色とボタンは、本体の style.css に合わせる */
 :root{--bg:#15171c;--panel:#1d2027;--panel-2:#252932;--line:#333845;--text:#e6e8ee;--muted:#8c93a3;--accent:#4f8cff;--accent-2:#3a6fd8;--lit-y:#5a4710;--lit-y-edge:#e6b422;--danger:#ff5d5d;--warn:#f0a92c;color-scheme:dark}
@@ -72,10 +72,11 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog p{margin:0 0 14px;white-space:pre-line}
 dialog .row{justify-content:flex-end}
 dialog .row.left{justify-content:flex-start}
-dialog.wide{width:560px;max-width:94vw}
+dialog.wide{width:560px;max-width:94vw;max-height:94vh;overflow:auto}
 dialog.wide h1{margin:0 0 10px}
 dialog.wide p{margin:6px 0}
-dialog input[type=password]{display:block;width:100%;margin-top:4px;padding:6px 8px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px}
+dialog a{color:#8ab4ff}
+dialog input[type=password],dialog input[type=text]{display:block;width:100%;margin-top:4px;padding:6px 8px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px}
 #genPic{display:block;max-width:100%;max-height:44vh;margin:0 auto}
 textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 @media (max-width:760px){main{grid-template-columns:70px minmax(0,1fr) 220px}}
@@ -131,7 +132,7 @@ textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:var(--
 </main>
 <dialog id="ask"><p id="askText"></p><div class="row"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
 <dialog id="genDlg" class="wide">
-  <h1>この絵を Google に送って、作ります</h1>
+  <h1 id="genTitle"></h1>
   <canvas id="genPic"></canvas>
   <p class="note">色の付いた所だけが、変わります（色は、送る絵には付きません）。</p>
   <p id="genWords"></p><p class="note" id="genCost"></p><p class="note" id="genMsg" role="status"></p>
@@ -146,6 +147,21 @@ textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:var(--
   <div class="row left"><label for="setThink">考える深さ</label><select id="setThink"><option value="minimal">浅い（速い）</option><option value="medium">ふつう（おすすめ）</option><option value="high">深い（時間がかかる）</option></select><label for="setTime">待つ時間の上限</label><input type="number" id="setTime" min="30" max="1800" step="30"> 秒</div>
   <label class="chk"><input type="checkbox" id="setOk">絵を Google に送ることを確認しました（作品の契約上、外に出してよい絵だけに使います）</label>
   <div class="row"><button class="btn" id="setNo">閉じる</button><button class="btn primary" id="setSave">保存</button></div>
+</dialog>
+<dialog id="qwSet" class="wide">
+  <h1>生成塗りつぶしの設定（ComfyUI）</h1>
+  <p class="note">自分のパソコンで動いている ComfyUI と、Qwen-Image-Edit のモデルを使います（GPU が要ります）。ComfyUI は、起動オプション <code>--enable-cors-header</code> を付けて起動しておいてください。設定は、レイアウトカメラの ComfyUI の設定と共通です。準備の手順は <a href="qwen-guide.html" target="_blank" rel="noopener">導入ガイド</a> にあります（「角度の LoRA」は、ここでは使いません）。</p>
+  <label>ComfyUI の URL<input type="text" id="qwUrl" placeholder="http://127.0.0.1:8188" spellcheck="false"></label>
+  <div class="row left"><button class="btn small" id="qwGo">つないで、モデルを調べる</button></div>
+  <p class="note" id="qwMsg" role="status"></p>
+  <label>拡散モデル<input type="text" id="qwUnet" list="qwUnetList" spellcheck="false" placeholder="例：qwen_image_edit_2511_fp8mixed.safetensors"></label>
+  <label>テキストエンコーダー<input type="text" id="qwClip" list="qwClipList" spellcheck="false" placeholder="例：qwen_2.5_vl_7b_fp8_scaled.safetensors"></label>
+  <label>VAE<input type="text" id="qwVae" list="qwVaeList" spellcheck="false" placeholder="例：qwen_image_vae.safetensors"></label>
+  <label>Lightning LoRA（速くする。空欄なら使いません）<input type="text" id="qwLight" list="qwLightList" spellcheck="false"></label>
+  <datalist id="qwUnetList"></datalist><datalist id="qwClipList"></datalist><datalist id="qwVaeList"></datalist><datalist id="qwLightList"></datalist>
+  <div class="row left"><label for="qwTime">待つ時間の上限</label><input type="number" id="qwTime" min="30" max="3600" step="30"> 秒</div>
+  <label class="chk" id="qwOut"><input type="checkbox" id="qwOk">この URL は、このパソコンの外です。このパソコンの外に絵を送ることを確認しました</label>
+  <div class="row"><button class="btn" id="qwNo">閉じる</button><button class="btn primary" id="qwSave">保存</button></div>
 </dialog>
 <script src="guides.js"></script>
 <script src="image-editor.js"></script>
