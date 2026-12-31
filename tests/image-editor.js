@@ -203,6 +203,43 @@ const server = http.createServer((q, r) => {
     reply = 'none'; await page.click('#genGo'); await page.waitForFunction(() => document.getElementById('genMsg').textContent.includes('blocked')); check('絵が返らないときも、理由を出す', true);
     reply = 'slow'; await page.click('#genGo'); await page.waitForTimeout(200); await page.click('#genNo'); await page.waitForTimeout(1800); check('中止すると、あとから届いた絵を使わない', (await info()).layers.length === 2 && !(await page.isVisible('#genDlg')));
 
+    // ---- 生成塗りつぶし（ComfyUI の代わりに、テストの中で返事をする） ----
+    reply = 'ok'; const googleSent = sent.length, comfy = { up: {}, prompts: [], posts: [], mode: 'ok' };
+    await page.evaluate(() => localStorage.setItem('checkEditor.layoutCamera.qwen', JSON.stringify({ lora: 'angles.safetensors', flip: true })));
+    const comfyRoute = async (route) => {
+      const q = route.request(), u = new URL(q.url()), head = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type' }, json = (o, status = 200) => route.fulfill({ status, headers: head, json: o });
+      if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: head });
+      if (u.pathname === '/system_stats') return json({ system: {} });
+      if (u.pathname.startsWith('/models/')) return json({ diffusion_models: ['flux.safetensors', 'qwen_image_edit_2511_fp8mixed.safetensors'], text_encoders: ['qwen_2.5_vl_7b_fp8_scaled.safetensors'], vae: ['ae.safetensors', 'qwen_image_vae.safetensors'], loras: ['angles.safetensors', 'Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors'] }[u.pathname.slice(8)] || []);
+      if (u.pathname === '/upload/image') { const b = q.postDataBuffer(), name = /filename="([^"]+)"/.exec(b.toString('latin1'))[1], at = b.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47])), end = b.indexOf(Buffer.from('IEND')) + 8; comfy.up[name] = b.subarray(at, end); return json({ name, subfolder: '', type: 'input' }); }
+      if (u.pathname === '/prompt') { const g = q.postDataJSON().prompt; comfy.prompts.push(g); if (comfy.mode === 'missing') return json({ error: { type: 'prompt_outputs_failed_validation' }, node_errors: { 1: { class_type: 'UNETLoader', errors: [{ type: 'value_not_in_list', extra_info: { input_name: 'unet_name', received_value: 'x.safetensors' } }] } } }, 400); return json({ prompt_id: 'p1' }); }
+      if (u.pathname === '/history/p1') return json(comfy.mode === 'slow' ? {} : comfy.mode === 'oom' ? { p1: { status: { status_str: 'error', messages: [['execution_error', { node_type: 'KSampler', exception_message: 'CUDA out of memory' }]] } } } : { p1: { status: { status_str: 'success', completed: true }, outputs: { 16: { images: [{ filename: 'r.png', subfolder: '', type: 'temp' }] } } } });
+      if (u.pathname === '/view') return route.fulfill({ status: 200, headers: head, contentType: 'image/png', body: fs.readFileSync(path.join(dir, 'g.png')) });
+      comfy.posts.push(u.pathname); return json({});
+    };
+    await page.route('http://127.0.0.1:8188/**', comfyRoute); await page.route('http://192.168.0.9:8188/**', comfyRoute);
+    await page.selectOption('#genWho', 'comfy'); await page.fill('#genText', ''); await page.click('#genMake');
+    check('ComfyUI：モデルを選んでいないときは、設定が開く', (await page.isVisible('#qwSet')) && !comfy.prompts.length);
+    await page.click('#qwGo'); await page.waitForFunction(() => document.getElementById('qwMsg').textContent.startsWith('つながりました'));
+    check('ComfyUI：モデルを自動で選ぶ', (await page.inputValue('#qwUnet')).includes('2511') && (await page.inputValue('#qwVae')) === 'qwen_image_vae.safetensors' && (await page.inputValue('#qwLight')).includes('Lightning'), await page.inputValue('#qwUnet'));
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'qwset.png') });
+    await page.click('#qwSave'); const qc = await page.evaluate(() => JSON.parse(localStorage.getItem('checkEditor.layoutCamera.qwen'))); check('ComfyUI：レイアウトカメラの、ほかの設定は残る', qc.lora === 'angles.safetensors' && qc.flip === true && qc.unet.includes('2511'), qc);
+    await page.click('#genMake'); await done();
+    check('ComfyUI：選んだ所だけが変わり、外は元のまま', near(await px(140, 140), [0, 255, 0, 255], 2) && near(await px(98, 140), GREY, 0) && near(await px(430, 230), BLUE, 0), await px(140, 140));
+    const cg = comfy.prompts[0], links = Object.values(cg).every((n) => Object.values(n.inputs).every((v) => !Array.isArray(v) || cg[v[0]])), use = (t) => Object.values(cg).filter((n) => n.class_type === t);
+    check('ComfyUI：ノードのつながりが切れておらず、マスクの所だけを描き直し、角度の LoRA は使わない', links && use('KSampler')[0].inputs.steps === 4 && cg[use('KSampler')[0].inputs.latent_image[0]].class_type === 'SetLatentNoiseMask' && !JSON.stringify(cg).includes('angles'), cg);
+    const pic = (name) => page.evaluate(async (s) => { const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + s)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, n = { w: c.width, h: c.height, white: 0, mag: 0, red: 0 }; for (let k = 0; k < d.length; k += 4) { if (d[k] === 255 && d[k + 1] === 255 && d[k + 2] === 255) n.white++; if (d[k] === 255 && !d[k + 1] && d[k + 2] === 255) n.mag++; if (d[k] > 200 && d[k + 1] < 60 && d[k + 2] < 60) n.red++; } return n; }, Object.entries(comfy.up).find(([k]) => k.endsWith(`_${name}.png`))[1].toString('base64'));
+    const [pb, pm, pr] = [await pic('base'), await pic('mask'), await pic('ref')];
+    check('ComfyUI：絵は 16 の倍数・約 100 万画素。変える所は、マスクで白、見せる絵で単色', pb.w % 16 === 0 && pb.h % 16 === 0 && Math.abs(pb.w * pb.h / 1048576 - 1) < 0.05 && pm.w === pb.w && pm.h === pb.h && pm.white > 5000 && pr.mag === pm.white && pr.red < pm.white * 0.03, { pb, pm, pr });
+    check('ComfyUI：Google には、何も送らない', sent.length === googleSent);
+    await page.keyboard.press('Control+z'); check('ComfyUI：元に戻すと、完全に元の絵', (await hash()) === h3);
+    await page.fill('#genText', '青い帽子にする'); await page.click('text=囲んだ所の、元の絵を元にする'); await page.click('#genMake'); await done();
+    const cg2 = comfy.prompts[1]; check('ComfyUI：元の絵を元にするときは、塗りつぶさない絵を見せる', cg2[5].inputs.image === cg2[4].inputs.image && cg2[9].inputs.prompt.startsWith('青い帽子') && !cg2[9].inputs.prompt.includes('magenta'), cg2[9]); await page.keyboard.press('Control+z');
+    comfy.mode = 'missing'; await page.click('#genMake'); await page.waitForFunction(() => document.getElementById('genMsg').textContent.includes('拡散モデル「x.safetensors」')); comfy.mode = 'oom'; await page.click('#genGo'); await page.waitForFunction(() => document.getElementById('genMsg').textContent.includes('GPU のメモリ')); check('ComfyUI：失敗したら、理由を出す', true);
+    comfy.mode = 'slow'; await page.click('#genGo'); await page.waitForTimeout(1300); await page.click('#genNo'); await page.waitForTimeout(300); check('ComfyUI：中止すると、ComfyUI 側も止める', comfy.posts.includes('/queue') && comfy.posts.includes('/interrupt') && (await info()).layers.length === 2, comfy.posts);
+    comfy.mode = 'ok'; await button('設定…'); await page.fill('#qwUrl', 'http://192.168.0.9:8188'); await page.click('#qwSave'); check('ComfyUI：ほかのパソコンに送るときは、確認するまで保存できない', await page.isVisible('#qwSet')); await page.check('#qwOk'); await page.click('#qwSave');
+    const n0 = comfy.prompts.length; await page.click('#genMake'); await page.waitForTimeout(300); check('ComfyUI：ほかのパソコンに送る前に、送り先を見せて確かめる', (await page.isVisible('#genGo')) && (await page.innerText('#genCost')).includes('192.168.0.9') && comfy.prompts.length === n0); await page.click('#genNo');
+
     // ---- 本体から開く ----
     const app = await br.newPage({ viewport: { width: 1400, height: 860 } });
     app.setDefaultTimeout(8000); app.on('pageerror', (e) => errors.push('本体: ' + e.message));
