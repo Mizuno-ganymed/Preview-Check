@@ -211,7 +211,7 @@
       for (const l of this.lanes) this._sync(l, now);
       this._audio(now);
     }
-    _native(p) { return p.type === 'play' && !p.rev; }
+    _native(p) { return p.type === 'play' && !p.rev && p.speed * this._rate >= 0.0625 - 1e-9; } // 動画の速さの下限より遅いとき（引き伸ばしたクリップのスロー再生）は、1 枚ずつ映す
     _sync(l, now) {
       const t = this._t + 1e-7, ps = l.tr.pieces, i = this._at(l, t);
       if (i < 0) { this._place(l, t); return; }

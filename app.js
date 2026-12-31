@@ -657,8 +657,20 @@
     const d = (srcT - p.srcStart) / p.speed;
     return p.rev ? Math.max(p.outStart, p.outStart + p.outDur - 1 / settings.fps - d) : p.outStart + d;
   }
+  /*
+   * スロー再生（見るときの速さ。1211y から）
+   *   再生だけをゆっくりにする。クリップの伸縮率・長さ・書き出し・チェック動画の録画には、影響しない。
+   *   ・動画（video 要素）は playbackRate に掛ける。静止・逆再生・何もない所は、時計の進みに掛ける。素材の中のプロジェクト（comp.js）と
+   *     PNG 連番は、playbackRate を受け取って、自分で進める
+   *   ・動画の速さには下限（0.0625 倍）がある。長く引き伸ばしたクリップをスローにして、それを下回る区間は、
+   *     完成動画のフレームごとに、動画をその位置へ動かして映す（nativePlay が false になる。slowShow）
+   *   ・分離した音・読み上げの声（ring）も、音の高さを保って遅くする
+   */
+  const VIEW_RATES = [1, 0.5, 0.25, 0.125], MIN_RATE = 0.0625;
+  let viewRate = 1, slowPick = 0.5; // slowPick：y キーで切り替えるスロー（最後に選んだもの）
+  const rateOf = (p) => clamp(p.speed * viewRate, MIN_RATE, 16); // その区間の動画の、いまの再生の速さ
   // いま、ふつうに再生する区間か（動画そのものを再生して進める。静止と逆再生は、時計で進める）
-  const nativePlay = (p) => p.type === 'play' && !p.rev;
+  const nativePlay = (p) => p.type === 'play' && !p.rev && p.speed * viewRate >= MIN_RATE - 1e-9;
   /*
    * 早回しの区間で、動画の処理が間に合わないとき
    *   動画（video 要素）は、速度を上げると、そのぶん速く絵を作らなければならない（60fps の素材を尺0.28倍にすると、毎秒 214 枚）。
@@ -670,7 +682,7 @@
    *   iPhone・iPad は、再生中に位置を動かすのに時間がかかる（1 秒前後）ので、これまでどおり
    */
   const FAST_LAG_SPEED = 1.5, FAST_LAG_SEC = 0.75, FAST_LAG_START_SEC = 2;
-  const lagPiece = (p) => !!p && nativePlay(p) && p.clip.lagSpeed != null && p.speed >= p.clip.lagSpeed - 1e-6;
+  const lagPiece = (p) => !!p && nativePlay(p) && p.clip.lagSpeed != null && p.speed * viewRate >= p.clip.lagSpeed - 1e-6;
 
   // ====================================================================
   // 出力解像度
@@ -1237,12 +1249,12 @@
     const target = pipTarget(c);
     const atEnd = target >= c.out - 0.02;
     if (state.playing && !atEnd && !c.reverse) {
-      if (v.paused) { requestSeek(v, target); v.playbackRate = 1; v.play().catch(() => {}); return; }
+      if (v.paused) { requestSeek(v, target); v.playbackRate = viewRate; v.play().catch(() => {}); return; }
       if (v.seeking) return;
       // 小さなずれはシークせずに再生速度を少し変えて追いつく（シーク中は映像が止まるため）
       const drift = target - v.currentTime;
-      if (Math.abs(drift) > 0.6) { v._adj = 0; requestSeek(v, Math.min(target + seekAhead(v, 1), c.out - 0.02)); }
-      else nudgeRate(v, 1, drift);
+      if (Math.abs(drift) > 0.6) { v._adj = 0; requestSeek(v, Math.min(target + seekAhead(v, viewRate), c.out - 0.02)); }
+      else nudgeRate(v, viewRate, drift);
     } else {
       if (!v.paused) v.pause();
       if (v.playbackRate !== 1) v.playbackRate = 1;
@@ -1475,11 +1487,71 @@
     sayBufs.set(id, { buf });
     return id;
   }
+  /*
+   * 決まった波形（読み上げの声・分離した音）を、いまの再生の速さで鳴らす
+   *   buf の from 秒から dur 秒ぶんを、頭が完成動画の t0 秒になる位置で。off：その中の、いまの位置
+   *   ・ふつうの速さ：そのまま鳴らす（BufferSource）
+   *   ・スロー再生：BufferSource で遅くすると、音が低くなる。音の高さを保つため、いまの位置を含む 60 秒までを WAV にして、audio 要素で鳴らす
+   *     （動画の音と同じく、ブラウザが高さを保って遅くする）。端末に再生を断られたら（iPhone・iPad）、低くなっても、BufferSource で鳴らす
+   */
+  const SLOW_PART = 60;
+  const slowParts = new Map(); // 「波形の名前＋範囲」→ { url, used }
+  let slowTape = false;
+  function slowFree(all = true) {
+    for (const [k, q] of slowParts) if (all || !q.used) { URL.revokeObjectURL(q.url); slowParts.delete(k); }
+  }
+  function slowWav(buf, from, dur) {
+    const sr = buf.sampleRate, i0 = Math.round(from * sr), n = Math.max(1, Math.min(buf.length - i0, Math.round(dur * sr)));
+    const ch = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i)), C = ch.length;
+    const b = new DataView(new ArrayBuffer(44)), str = (o, s) => { for (let i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); b.setUint32(4, 36 + n * C * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, C, true);
+    b.setUint32(24, sr, true); b.setUint32(28, sr * C * 2, true); b.setUint16(32, C * 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * C * 2, true);
+    const d = new Int16Array(n * C);
+    for (let c = 0; c < C; c++) for (let i = 0, x = ch[c]; i < n; i++) d[i * C + c] = clamp(x[i0 + i], -1, 1) * 32767;
+    return new Blob([b, d], { type: 'audio/wav' });
+  }
+  function ring(buf, from, off, dur, t0, key, out) {
+    const rate = viewRate;
+    if (rate === 1 || slowTape) {
+      const node = audioCtx.createBufferSource(), at = audioCtx.currentTime;
+      node.buffer = buf;
+      node.playbackRate.value = rate;
+      node.connect(out);
+      node.start(0, from + off, dur - off);
+      return { rate, end: dur, pos: () => (audioCtx.currentTime - at) * rate + off, stop() { try { node.stop(); } catch (_) { /* 止め済み */ } try { node.disconnect(); } catch (_) { /* */ } } };
+    }
+    const a = Math.floor(off / SLOW_PART) * SLOW_PART, b = Math.min(dur, a + SLOW_PART), id = [key, from, a, b].join('|');
+    let q = slowParts.get(id);
+    if (!q) {
+      if (slowParts.size > 12) slowFree(false);
+      slowParts.set(id, q = { url: URL.createObjectURL(slowWav(buf, from + a, b - a)), used: 0 });
+    }
+    q.used++;
+    const el = document.createElement('audio'), node = audioCtx.createMediaElementSource(el), born = performance.now();
+    node.connect(out);
+    let on = true, run = false;
+    const r = {
+      rate, end: b,
+      pos: () => (run || performance.now() - born > 1500 ? a + el.currentTime : state.progT - t0), // 動き出すまでは、ずれを見ない
+      stop() { if (!on) return; on = false; q.used--; el.pause(); node.disconnect(); el.removeAttribute('src'); el.load(); },
+    };
+    el.preload = 'auto';
+    el.defaultPlaybackRate = rate;
+    el.src = q.url;
+    el.playbackRate = rate;
+    el.addEventListener('loadedmetadata', () => {
+      if (!on) return;
+      el.currentTime = clamp(state.progT - t0 - a, 0, b - a);
+      el.play().then(() => { run = true; if (r.began) r.began(); }, (e) => { if (on && e && e.name === 'NotAllowedError') { slowTape = true; r.rate = 0; } });
+    }, { once: true });
+    return r;
+  }
+  // 鳴っている音が、いまの位置（その波形の中の時刻 x）と速さに合っているか。ずれていたら（シーク・繰り返し・動画の待ち）、鳴らし直す
+  const ringOk = (r, x) => r.rate === viewRate && x < r.end && Math.abs(r.pos() - x) < (viewRate === 1 ? 0.25 : 0.12);
   function sayStop(tid) {
     const s = sayLive.get(tid);
     if (!s) return;
-    try { s.node.stop(); } catch (_) { /* 止め済み */ }
-    try { s.node.disconnect(); } catch (_) { /* */ }
+    s.ring.stop();
     sayLive.delete(tid);
   }
   function sayStopAll() { for (const tid of [...sayLive.keys()]) sayStop(tid); }
@@ -1500,7 +1572,7 @@
       const x = textById(tid), e = on ? sayOf(x) : null;
       // 位置がずれたら（シーク・繰り返し・動画の待ち）、いったん止めて、下で鳴らし直す
       const ok = e && x.say.id === s.sayId && t >= x.t0 - 0.03 && t < x.t0 + e.buf.duration - 0.02
-        && Math.abs((audioCtx.currentTime - s.at) + s.off - (t - x.t0)) < 0.25;
+        && ringOk(s.ring, t - x.t0);
       if (!ok) sayStop(tid);
     }
     if (on) {
@@ -1517,11 +1589,7 @@
         const off = t - x.t0;
         if (off < 0 || off >= e.buf.duration - 0.04) continue;
         try {
-          const node = audioCtx.createBufferSource();
-          node.buffer = e.buf;
-          node.connect(sayBus);
-          node.start(0, off);
-          sayLive.set(x.id, { node, sayId: x.say.id, at: audioCtx.currentTime, off });
+          sayLive.set(x.id, { ring: ring(e.buf, 0, off, e.buf.duration, x.t0, 'say:' + x.say.id, sayBus), sayId: x.say.id });
         } catch (err) { console.warn(err); }
       }
     }
@@ -1859,8 +1927,8 @@
   function sepStop(id) {
     const s = sepLive.get(id);
     if (!s) return;
-    try { s.node.stop(); } catch (_) { /* 止め済み */ }
-    try { s.node.disconnect(); s.gain.disconnect(); } catch (_) { /* */ }
+    s.ring.stop();
+    try { s.gain.disconnect(); } catch (_) { /* */ }
     sepLive.delete(id);
   }
   function sepStopAll() { for (const id of [...sepLive.keys()]) sepStop(id); }
@@ -1871,9 +1939,9 @@
       s.vsig = sig;
       g.cancelScheduledValues(0);
       if (ks.length) {
-        const now = audioCtx.currentTime, cur = Math.max(0, now - s.at) + s.off;
+        const now = audioCtx.currentTime, cur = Math.max(0, s.ring.pos()), k1 = s.ring.rate || 1;
         g.setValueAtTime(clamp(volAt(a, cur), 0, 2), now);
-        for (const k of ks) if (k.t > cur) g.linearRampToValueAtTime(clamp(k.v, 0, 2), now + (k.t - cur));
+        for (const k of ks) if (k.t > cur) g.linearRampToValueAtTime(clamp(k.v, 0, 2), now + (k.t - cur) / k1);
       }
     }
     if (!ks.length) g.value = clamp(a.volume, 0, 2);
@@ -1888,7 +1956,7 @@
       const a = on ? aclipById(id) : null;
       // 位置がずれたら（シーク・繰り返し・動画の待ち）、いったん止めて、下で鳴らし直す
       const ok = a && atrackOf(a).on && sepBuf(a) && s.sig === sepSig(a) && t >= a.t0 - 0.03 && t < a.t0 + aclipDur(a) - 0.02 && t < end
-        && Math.abs((audioCtx.currentTime - s.at) + s.off - (t - a.t0)) < 0.25;
+        && ringOk(s.ring, t - a.t0);
       if (!ok) sepStop(id); else volLive(s, a);
     }
     if (!on) return;
@@ -1905,13 +1973,11 @@
       const off = t - a.t0, d = aclipDur(a);
       if (off < 0 || off >= d - 0.04 || t >= end) continue;
       try {
-        const node = audioCtx.createBufferSource(), gain = audioCtx.createGain();
-        node.buffer = buf;
-        const s = { node, gain, at: audioCtx.currentTime, off, sig: sepSig(a), vsig: null };
+        const gain = audioCtx.createGain();
+        const s = { ring: ring(buf, a.in, off, d, a.t0, 'sep:' + a.key, gain), gain, sig: sepSig(a), vsig: null };
+        s.ring.began = () => { s.vsig = null; }; // 動き出した時から、音量の変わり方を予約し直す
         volLive(s, a);
-        node.connect(gain);
         gain.connect(sepBus);
-        node.start(0, a.in + off, d - off);
         sepLive.set(a.id, s);
       } catch (err) { console.warn(err); }
     }
@@ -4212,7 +4278,7 @@
       }
       const v = c.video;
       if (vTime(v) >= c.duration - 0.05) requestSeek(v, 0);
-      v.playbackRate = 1;
+      v.playbackRate = viewRate;
       activeVideo = v;
       pauseAllExcept(v);
       playEl(v);
@@ -4281,6 +4347,54 @@
     try { localStorage.setItem('checkEditor.loop', loopOn ? '1' : '0'); } catch { /* 覚えられない環境 */ }
     if (!quiet) toast('繰り返し再生：' + (loopOn ? 'オン' : 'オフ'), b);
   }
+  // スロー再生：見るときの速さを変える（再生中なら、止めずに、その場で変える）
+  const rateName = (r) => (r === 1 ? 'ふつう' : `1/${Math.round(1 / r)}`);
+  function setViewRate(r, quiet) {
+    if (!VIEW_RATES.includes(r) || blockedWhileRec()) return;
+    if (r !== 1) slowPick = r;
+    if (r !== viewRate) {
+      viewRate = r;
+      sayStopAll(); sepStopAll(); // 次の回から、新しい速さで鳴らし直す
+      if (r === 1) slowFree();
+      if (state.playing) applyViewRate();
+    }
+    syncSlowBtn();
+    if (!quiet) toast(r === 1 ? '再生の速さ：ふつう' : `スロー再生：${rateName(r)} の速さ`, $('#slowBtn'));
+  }
+  function applyViewRate() {
+    const now = performance.now();
+    dropCut();
+    if (state.mode === 'source') { if (activeVideo) activeVideo.playbackRate = viewRate; return; }
+    if (state.cachePlay) { if (pcache.video) pcache.video.playbackRate = viewRate; return; }
+    syncStartAt = leadMovedAt = now;
+    for (const tr of tracks) {
+      const p = tr.video && tr.idx >= 0 ? tr.pieces[tr.idx] : null;
+      if (!p) continue;
+      const v = p.clip.video;
+      tr.pace = null;
+      if (nativePlay(p)) {
+        v.playbackRate = rateOf(p);
+        v._adj = 0; v._dr = null;
+        if (v.paused && !v._hold) { // 下限より遅い区間だった：動画の再生に戻す
+          const src = srcTimeInPiece(p, state.progT);
+          if (Math.abs(vTime(v) - src) > 0.02) requestSeek(v, src);
+          playEl(v);
+        }
+      } else {
+        if (!v.paused) v.pause();
+        v._hold = false;
+        tr.holdWallStart = now - ((state.progT - p.outStart) * 1000) / viewRate;
+      }
+    }
+  }
+  function syncSlowBtn() {
+    const b = $('#slowBtn'), on = viewRate !== 1;
+    b.classList.toggle('on', on);
+    b.textContent = on ? rateName(viewRate) : 'スロー';
+    b.title = `スロー再生 (y)：${on ? rateName(viewRate) + ' の速さ' : 'オフ'}。押すと、再生の速さを選べます。見るときの速さだけを変えます（クリップの長さや、書き出す動画は変わりません）`;
+    b.setAttribute('aria-label', 'スロー再生：' + (on ? rateName(viewRate) + ' の速さ' : 'オフ'));
+    for (const x of document.querySelectorAll('#slowMenu [data-rate]')) { const me = +x.dataset.rate === viewRate; x.classList.toggle('on', me); x.setAttribute('aria-checked', String(me)); x.querySelector('.cm-icon').textContent = me ? '✓' : ''; }
+  }
   // 最後まで来た：先頭から続ける（再生は止めない）
   function loopRestart() {
     dropCut();
@@ -4331,14 +4445,14 @@
       // 止まっているときに位置を動かしたら、1 フレームに満たないずれでもシークする
       //   （60fps の 1 フレームは 0.0167 秒。0.02 秒まで見逃すと、コマ送りが 2 回に 1 回しか絵に出ない）
       if (!contiguous && Math.abs(vTime(v) - src) > (forceSeek && !state.playing ? 0.001 : 0.02)) requestSeek(v, src);
-      v.playbackRate = clamp(p.speed, 0.0625, 16);
+      v.playbackRate = rateOf(p);
       v._adj = 0;
       if (!forceSeek) dropEnter(v, p);
       if (state.playing && v.paused) playEl(v);
     } else {
       if (!v.paused) v.pause();
       if (Math.abs(vTime(v) - src) > 0.001) requestSeek(v, src);
-      tr.holdWallStart = performance.now() - (t - p.outStart) * 1000;
+      tr.holdWallStart = performance.now() - ((t - p.outStart) * 1000) / viewRate;
     }
     // 次のクリップを先読みシーク
     const next = tr.pieces.slice(i + 1).find((q) => q.clip !== p.clip);
@@ -4398,10 +4512,15 @@
   function revShow(tr, p, t) {
     const v = p.clip.video, src = srcTimeInPiece(p, t);
     const rs = revSource(p.clip);
-    if (rs && !rs.error) { rs.want(src, p.speed); return; } // 絵は revImage が出す（動画は動かさない）
+    if (rs && !rs.error) { rs.want(src, p.speed * viewRate); return; } // 絵は revImage が出す（動画は動かさない）
     if (rs && rs.error) { revRelease(p.clip); p.clip.revSrc = false; } // 途中でデコードできなくなった：動画を動かす方式へ
     else if (p.clip.revSrc && !p.clip.seq) return; // 用意している途中：すぐ使えるようになる
     // 動画を 1 フレームずつ動かす。動かしている間は、直前の絵を重ねておく（ほかのトラックの絵を止めない）
+    if (Math.abs(vTime(v) - src) > 0.001) { snapTrack(tr); requestSeek(v, src); }
+  }
+  // 再生中：動画の速さの下限より遅い区間（長く引き伸ばしたクリップの、スロー再生）。完成動画のフレームごとに、その絵へ動かす
+  function slowShow(tr, p, t) {
+    const v = p.clip.video, src = srcTimeInPiece(p, Math.max(p.outStart, Math.floor(t * settings.fps + 1e-6) / settings.fps));
     if (Math.abs(vTime(v) - src) > 0.001) { snapTrack(tr); requestSeek(v, src); }
   }
   // 先導するトラックが逆再生の区間に入った直後：最初の絵が出来ているか（出来ていなければ、時計を進めずに待つ。長くても 1.5 秒）
@@ -4473,10 +4592,10 @@
   // 早回しの区間を先導している動画が、実時間どおりに進んでいるかを見る（tickProgram から、毎回呼ぶ）。追いつけていなければ true
   //   動き出すまでの時間は数えない（動画ごとに違う）：動き出した時から数える。実時間より先へ進んだら、そこから数え直す
   function leadLagging(lead, p, v, now, moving) {
-    if (IS_IOS || v.isSeq || p.speed < FAST_LAG_SPEED || moving || v.paused) { lead.pace = null; return false; }
+    if (IS_IOS || v.isSeq || p.speed * viewRate < FAST_LAG_SPEED || moving || v.paused) { lead.pace = null; return false; }
     const pc = lead.pace;
     if (!pc || pc.p !== p || pc.sync !== syncStartAt) { lead.pace = { p, sync: syncStartAt, wall: now, src: v.currentTime, run: false }; return false; }
-    const lag = (now - pc.wall) / 1000 - (v.currentTime - pc.src) / p.speed;
+    const lag = (now - pc.wall) / 1000 - (v.currentTime - pc.src) / (p.speed * viewRate);
     if (!pc.run) {
       if (v.currentTime !== pc.src) { pc.run = true; pc.wall = now; pc.src = v.currentTime; }
       return lag > FAST_LAG_START_SEC;
@@ -4495,10 +4614,11 @@
     if (!state.playing || !nativePlay(p)) {
       if (!v.paused) v.pause();
       if (state.playing && p.rev) revShow(tr, p, t);
+      else if (state.playing && p.type === 'play') slowShow(tr, p, t);
       else if (Math.abs(vTime(v) - src) > 0.001) requestSeek(v, src);
       return;
     }
-    const rate = clamp(p.speed, 0.0625, 16);
+    const rate = rateOf(p);
     const now = performance.now();
     if (v._hold) {
       // 先に進みすぎたので止めて、先導が追いつくのを待っている。追いついたら（動き出すまでの時間のぶん手前で）再生に戻す
@@ -4535,7 +4655,7 @@
     // 先に進みすぎたとき（動き出すのが先導より早かった、先導が読み込みで止まった、など）は、
     // 戻るシークや速度の変更はせず、この動画を止めて、先導が追いつくのを待つ（シークは絵が長く止まり、速度の変更はスマホで引っかかる）
     //   先導が端末に止められているときは、ここでは待たない（tickProgram が、ほかを消音にしてかけ直す）
-    if (selfMoving && !leadPaused && raw < -(leadMoving ? 0.2 : 0.12) * rate && raw > -3 * rate) {
+    if (selfMoving && !leadPaused && raw < -Math.max((leadMoving ? 0.2 : 0.12) * rate, viewRate < 1 ? 0.03 : 0) && raw > -3 * rate) {
       v.pause();
       v._hold = true;
       v._adj = 0; v._dr = null;
@@ -4555,7 +4675,7 @@
     const drift = GENTLE_SYNC ? v._dr : raw;
     // 大きくずれたらシーク。ただし立て続けにはシークしない（シークのたびに絵が止まる。その間は速度で詰める）
     //   iPhone・iPad は、再生中のシークに 1 秒前後かかり、終わった時にはまた遅れている。よほど離れたときだけにする
-    const seekAt = GENTLE_SYNC ? Math.max(1.2, rate * 0.5) : Math.max(0.35, rate * 0.25);
+    const seekAt = GENTLE_SYNC ? Math.max(1.2, rate * 0.5) : Math.max(0.35 * Math.max(viewRate, 0.3), rate * 0.25); // スローのときは、詰めるのにも時間がかかるので、早めにシークする
     if (Math.abs(raw) > seekAt && now - (v._syncSeekAt || 0) > (GENTLE_SYNC ? 4000 : 1500)) {
       snapTrack(tr);
       v._adj = 0; v._dr = null; v._syncSeekAt = now;
@@ -4594,7 +4714,7 @@
           if (leadWas && (v._hold || v._adj)) {
             const held = v._hold;
             v._hold = false; v._adj = 0; v._dr = null;
-            v.playbackRate = clamp(p.speed, 0.0625, 16);
+            v.playbackRate = rateOf(p);
             if (held && v.paused && !v.seeking && v._seekTarget == null) playEl(v);
           }
           leadWas = v;
@@ -4617,7 +4737,7 @@
         }
         // 早回しの区間：動画が実時間に追いつけていない。次の回から、この動画には時刻を決めさせない（時計で進めて、動画を合わせる）
         if (!done && leadLagging(lead, p, v, now, moving)) {
-          p.clip.lagSpeed = Math.min(p.clip.lagSpeed != null ? p.clip.lagSpeed : Infinity, p.speed);
+          p.clip.lagSpeed = Math.min(p.clip.lagSpeed != null ? p.clip.lagSpeed : Infinity, p.speed * viewRate);
           lead.pace = null;
           diag.lagged = (diag.lagged || 0) + 1;
         }
@@ -4640,16 +4760,17 @@
           leadMovedAt = now;
         }
       } else {
-        // 静止・逆再生：時計で進める
+        // 静止・逆再生（と、動画の速さの下限より遅い区間）：時計で進める
         leadWas = v;
         leadMovedAt = now;
         leadPaused = false;
         // 逆再生：区間に入った直後は、最初の絵が出来るまで進めない（長くても 1.5 秒）。その後は、間に合わない絵は飛ばして、実時間どおりに進める
-        if (p.rev && !revReady(lead, p, now)) lead.holdWallStart = now - (state.progT - p.outStart) * 1000;
+        if (p.rev && !revReady(lead, p, now)) lead.holdWallStart = now - ((state.progT - p.outStart) * 1000) / viewRate;
         // （区間に入った時刻は performance.now()、ここの now は画面の書き換えの時刻。入った直後は now の方が少し前のことがある：区間の頭より前へは戻さない）
-        state.progT = Math.max(p.outStart, p.outStart + (now - lead.holdWallStart) / 1000);
+        state.progT = Math.max(p.outStart, p.outStart + ((now - lead.holdWallStart) / 1000) * viewRate);
         if (state.progT >= p.outStart + p.outDur) done = true;
         else if (p.rev) revShow(lead, p, state.progT);
+        else if (p.type === 'play') slowShow(lead, p, state.progT);
       }
       if (done && R.on && p.outStart + p.outDur >= end - 1e-6) state.progT = end; // ワークエリアの終わりが、区間の切れ目：次の区間（次のカットの絵）には入らない
       else if (done) {
@@ -4661,7 +4782,7 @@
       leadWas = null;
       leadMovedAt = now;
       leadPaused = false;
-      state.progT += dt;
+      state.progT += dt * viewRate;
     }
     if (state.progT >= end - 1e-6) {
       const autoStop = liveRec() && $('#recAutoStop').checked; // 録画を「最後まで再生したら止める」にしているときは、繰り返さない
@@ -4816,7 +4937,7 @@
     if (n <= d.n) { if (n < d.n) Object.assign(d, { n, wall: now, pf, seq: drawSeq }); return; }
     drop.fed++; dropTotal.fed++;
     const gap = now - d.wall;
-    if (!d.first && gap > Math.max(STALL_MS, 2500 / fps)) {
+    if (!d.first && gap > Math.max(STALL_MS, 2500 / fps / viewRate)) {
       drop.stalls++; dropTotal.stalls++; drop.events++;
       if (drop.at.length < 200) drop.at.push({ t: d.n / fps, f: d.n + 1, stall: true, ms: Math.round(gap), who: [{ id: '', why: v.readyState < 3 || (dropJank.at > d.wall && dropJank.ms > 80) ? 'busy' : 'video' }] });
       if (gap > drop.maxStall) drop.maxStall = gap;
@@ -4847,7 +4968,7 @@
     state.playing = true;
     state.lastTick = 0;
     pcache.checkAt = performance.now();
-    v.playbackRate = 1;
+    v.playbackRate = viewRate;
     v.muted = false;
     cacheSeek(state.progT);
     const p = v.play();
@@ -5039,8 +5160,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-31 09:00:44'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211y'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-31 12:30:25'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -11322,6 +11443,7 @@
     // 保存先を先に決める（形式はブラウザが録画できるものに合わせる）
     const target = await chooseSaveTarget((pickMime() || 'video/webm').includes('mp4') ? 'mp4' : 'webm', undefined, 'rec');
     if (!target || state.exporting) return;
+    if (viewRate !== 1) { stop(); setViewRate(1, true); toast('録画は、ふつうの速さで行います（スロー再生は、オフにしました）', null, 3500); }
     let useMic = $('#recMic').checked;
     if (useMic) {
       try { await openMic(); } catch (e) {
@@ -14836,6 +14958,14 @@
    */
   const imgSaveBtn = $('#imgSaveBtn'), imgSaveMenu = $('#imgSaveMenu');
   const imgSaveOpen = () => !imgSaveMenu.hidden;
+  function menuAbove(btn, menu) {
+    const b = btn.getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    let top = b.top - m.height - 6; // ボタンの上。入らなければ下
+    if (top < 8) top = Math.min(b.bottom + 6, H - m.height - 8);
+    menu.style.left = clamp(b.right - m.width, 8, Math.max(8, W - m.width - 8)) + 'px';
+    menu.style.top = Math.max(8, top) + 'px';
+  }
   function closeImgSave() {
     if (!imgSaveOpen()) return;
     imgSaveMenu.hidden = true;
@@ -14847,18 +14977,35 @@
     imgSaveMenu.hidden = false;
     imgSaveBtn.classList.add('on');
     imgSaveBtn.setAttribute('aria-expanded', 'true');
-    const b = imgSaveBtn.getBoundingClientRect(), m = imgSaveMenu.getBoundingClientRect();
-    const W = window.innerWidth, H = window.innerHeight;
-    let top = b.top - m.height - 6; // ボタンの上。入らなければ下
-    if (top < 8) top = Math.min(b.bottom + 6, H - m.height - 8);
-    imgSaveMenu.style.left = clamp(b.right - m.width, 8, Math.max(8, W - m.width - 8)) + 'px';
-    imgSaveMenu.style.top = Math.max(8, top) + 'px';
+    menuAbove(imgSaveBtn, imgSaveMenu);
   }
   imgSaveBtn.addEventListener('click', () => { if (imgSaveOpen()) closeImgSave(); else openImgSave(); });
   imgSaveMenu.addEventListener('click', (e) => { if (e.target.closest('button')) closeImgSave(); });
   document.addEventListener('pointerdown', (e) => { if (imgSaveOpen() && !imgSaveMenu.contains(e.target) && !imgSaveBtn.contains(e.target)) closeImgSave(); }, true);
   window.addEventListener('resize', closeImgSave);
   window.addEventListener('blur', closeImgSave);
+  // スロー再生のメニュー（再生ボタンの並びの「スロー」）：開き方・しまい方は、画像保存のメニューと同じ
+  const slowBtn = $('#slowBtn'), slowMenu = $('#slowMenu');
+  const slowOpen = () => !slowMenu.hidden;
+  function closeSlow() {
+    if (!slowOpen()) return;
+    slowMenu.hidden = true;
+    slowBtn.setAttribute('aria-expanded', 'false');
+  }
+  slowBtn.addEventListener('click', () => {
+    if (slowOpen()) { closeSlow(); return; }
+    if (blockedWhileRec()) return;
+    closeClipMenu();
+    closeImgSave();
+    slowMenu.hidden = false;
+    slowBtn.setAttribute('aria-expanded', 'true');
+    menuAbove(slowBtn, slowMenu);
+  });
+  slowMenu.addEventListener('click', (e) => { const x = e.target.closest('[data-rate]'); if (x) { closeSlow(); setViewRate(+x.dataset.rate); slowBtn.blur(); } });
+  document.addEventListener('pointerdown', (e) => { if (slowOpen() && !slowMenu.contains(e.target) && !slowBtn.contains(e.target)) closeSlow(); }, true);
+  window.addEventListener('resize', closeSlow);
+  window.addEventListener('blur', closeSlow);
+  syncSlowBtn();
   {
     const b = $('#memShowBtn');
     b.addEventListener('pointerdown', (e) => {
@@ -15723,7 +15870,7 @@
     }
     const fps = settings.fps;
     if (liveRec() && ![' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'g', 'p', 'c', 'e', 'f', 's', 'd', 'l', 'Escape'].includes(k)) {
-      if (['i', 'o', 'k', 'b', 'x', 'm', '*', '＊', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
+      if (['i', 'o', 'k', 'b', 'x', 'm', 'y', '*', '＊', '[', ']', 'Delete', 'Backspace'].includes(k)) { e.preventDefault(); blockedWhileRec(); }
       return;
     }
     if (k !== 'ArrowLeft' && k !== 'ArrowRight') setStepHold(0);
@@ -15771,10 +15918,11 @@
       case 'f': e.preventDefault(); setFitView(!fitViewOn()); break;
       case 'l': e.preventDefault(); if (!e.repeat) setLoop(!loopOn); break;
       case 'r': e.preventDefault(); if (!e.repeat && !document.body.classList.contains('mobile')) setCacheMode(!pcache.on); break;
+      case 'y': e.preventDefault(); if (!e.repeat) setViewRate(viewRate === 1 ? slowPick : 1); break;
       case 'w': e.preventDefault(); if (!e.repeat) setSrcWide(!srcWideOn()); break;
       case 's': e.preventDefault(); if (!e.repeat) memStore(); break;
       case 'd': e.preventDefault(); if (!e.repeat) memPress(); break;
-      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (tail) { e.preventDefault(); clearTail(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } else if (pickedClip()) { e.preventDefault(); unpickClip(); } break;
+      case 'Escape': if (aclipMenu) { e.preventDefault(); closeAclipMenu(); } else if (clipMenu) { e.preventDefault(); closeClipMenu(); } else if (imgSaveOpen()) { e.preventDefault(); closeImgSave(); imgSaveBtn.focus(); } else if (slowOpen()) { e.preventDefault(); closeSlow(); slowBtn.focus(); } else if (tlActsId != null) { e.preventDefault(); closeTlActs(); } else if (keyPick.clip) { e.preventDefault(); endKeyPick(); } else if (tail) { e.preventDefault(); clearTail(); } else if (srcWideOn()) { e.preventDefault(); setSrcWide(false); } else if (fitViewOn()) { e.preventDefault(); setFitView(false); } else if (pickedClip()) { e.preventDefault(); unpickClip(); } break;
       case 'g': e.preventDefault(); setGuidesOn(!guides.enabled); break;
       case '[': cmdNudgeStretch(-1); break;
       case ']': cmdNudgeStretch(1); break;
@@ -15823,7 +15971,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setTail: (pick) => { tail = pick && pick.size ? { pick } : null; markTail(); }, undoStep: undo, redoStep: redo, setSourcesAudio, clickSource, duplicateAclip, get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, remakeNest, groupClips, ungroupClip, renameNest, cropClip, cropAclip, buildTrackPieces, srcFrameAt, cloneClip, layTrack, trackItems, projectDoc, inGroups, isComp, compOpen, sepLoad, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, closeImageEditor, openImageEditor, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setTail: (pick) => { tail = pick && pick.size ? { pick } : null; markTail(); }, undoStep: undo, redoStep: redo, setSourcesAudio, setViewRate, get viewRate() { return viewRate; }, get rings() { return { say: sayLive, sep: sepLive, parts: slowParts }; }, clickSource, duplicateAclip, get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, remakeNest, groupClips, ungroupClip, renameNest, cropClip, cropAclip, buildTrackPieces, srcFrameAt, cloneClip, layTrack, trackItems, projectDoc, inGroups, isComp, compOpen, sepLoad, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, closeImageEditor, openImageEditor, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
