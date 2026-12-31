@@ -1,5 +1,5 @@
 // 画像編集（image-editor.html）の処理。
-//   絵を外に送るのは、「生成塗りつぶし」を使ったときだけ（送り先は、Google の Gemini API か、設定した ComfyUI の URL）。このパソコンの ComfyUI なら、外には出ない
+//   絵を外に送るのは、「生成塗りつぶし」を使ったときだけ（送り先は、Google の Gemini API か、設定した ComfyUI の URL）。このパソコンの ComfyUI と「このブラウザの中」なら、外には出ない
 //   本体から：window.ImageEditor.open(canvas, info)。準備ができたら 'imageeditor-ready' を出す
 //     info = { time, timeText, fps, label, stamp }（openLayoutCamera が渡すものと同じ形。ほかの項目があってもよい）
 //   戻すとき：host.ClipJoiner.placeReference → host.ClipJoiner.closeImageEditor
@@ -574,7 +574,7 @@
       note('残したい所を、ドラッグで囲みます。枠の点で大きさ、枠の中で位置を変えられます。明るい所だけが残ります。')];
   }
 
-  // ---------- 生成塗りつぶし（Google の Nano Banana 3、または自分のパソコンの ComfyUI で動く Qwen-Image-Edit） ----------
+  // ---------- 生成塗りつぶし（Google の Nano Banana 3、自分のパソコンの ComfyUI で動く Qwen-Image-Edit、またはこのブラウザの中の LaMa） ----------
   // 選んだ所の周りを切り取った絵と、「変えてよい所だけ白」のマスクを渡し、返ってきた絵を、選んだ所だけの新しいレイヤーにする。作る所ごとの違いは、GEN_BY にまとめる。
   //   ・絵をこのパソコンの外に送るときは、毎回、送る絵そのものを見せて、「送って作る」を押したときだけ送る（このパソコンの ComfyUI なら、すぐ作り始める）
   //   ・選んだ所の外は、返ってきた絵を使わない（AI が外を少し変えてしまっても、元の絵のまま）
@@ -592,6 +592,7 @@
   const GEN_RATIOS = [[1, 1], [2, 3], [3, 2], [3, 4], [4, 3], [4, 5], [5, 4], [9, 16], [16, 9], [21, 9], [1, 4], [4, 1]], GEN_PATCH = 32, GEN_PATCHES = 2048;
   // 送る範囲：選んだ所に、周りの様子がわかるだけの余白を付ける。返ってくる絵の比率がずれないように、受け付ける比率に合わせる
   function genArea(b) {
+    if (genBy().area) return genBy().area(b);
     const pad = Math.max(64, Math.max(b.w, b.h) / 2), w = Math.min(W, Math.max(512, b.w + pad * 2)), h = Math.min(H, Math.max(512, b.h + pad * 2));
     let best = null;
     for (const k of [...GEN_RATIOS.map(([x, y]) => x / y), W / H]) { const x = Math.round(Math.max(w, h * k)), y = Math.round(Math.max(h, w / k)); if (x <= W && y <= H && (!best || x * y < best.w * best.h)) best = { w: x, h: y }; }
@@ -617,7 +618,7 @@
     g.imageSmoothingQuality = 'high'; g.drawImage(src, a.x, a.y, a.w, a.h, 0, 0, a.sw, a.sh);
     const mask = mk(a.sw, a.sh), m = mask.getContext('2d'); m.drawImage(sel.mask, a.x, a.y, a.w, a.h, 0, 0, a.sw, a.sh);
     const d = m.getImageData(0, 0, a.sw, a.sh); let any = false;
-    for (let i = 0; i < d.data.length; i += 4) { const v = d.data[i + 3] > 127 ? 255 : 0; any = any || !!v; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+    for (let i = 0; i < d.data.length; i += 4) { const v = d.data[i + 3] > (genBy().eraseOnly ? 0 : 127) ? 255 : 0; any = any || !!v; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
     m.putImageData(d, 0, 0);
     return { a, base, mask, any };
   }
@@ -797,6 +798,29 @@
     return !isLocal(c.url) && !c.consent ? '「このパソコンの外に絵を送ることを確認しました」に、チェックを入れてください' : '';
   }
 
+  // ---- このブラウザの中（LaMa）。消して、周りになじませるだけ。絵は、どこにも送らない。計算は image-editor-worker.js ----
+  let lama = null, lamaRest = 0; // 使い終わって 3 分たったら、メモリを空ける
+  const lamaEnd = () => { clearTimeout(lamaRest); if (lama) lama.terminate(); lama = null; };
+  const lamaArea = (b) => { const m = Math.max(512, Math.ceil(Math.max(b.w, b.h) / 2)), a = clipRect({ x: b.x - m, y: b.y - m, w: b.w + m * 2, h: b.h + m * 2 }); a.sw = a.w; a.sh = a.h; return a; }; // 縮めずに渡す
+  function lamaCall(q, signal, say) {
+    return new Promise((ok, no) => {
+      if (location.protocol === 'file:') { no(said('ファイルとして直接開いているときは使えません。サイトで開いてください')); return; }
+      clearTimeout(lamaRest);
+      const stop = () => { lamaEnd(); no(new DOMException('aborted', 'AbortError')); }, fail = (t) => { signal.removeEventListener('abort', stop); lamaEnd(); no(said(t)); }; // 計算の途中では止められないので、中止は、ワーカーごと終わらせる
+      signal.addEventListener('abort', stop, { once: true });
+      if (!lama) lama = new Worker('image-editor-worker.js');
+      lama.onerror = (e) => fail('計算の部品を読み込めませんでした。ページを読み込み直してください' + (e.message ? `（${e.message}）` : ''));
+      lama.onmessage = ({ data: m }) => {
+        if (m.step) { say(m.step); return; }
+        if (m.error) { fail(m.error); return; }
+        signal.removeEventListener('abort', stop); lamaRest = setTimeout(lamaEnd, 180000);
+        createImageBitmap(new ImageData(new Uint8ClampedArray(m.px), q.a.sw, q.a.sh)).then(ok, no);
+      };
+      const get = (c) => c.getContext('2d').getImageData(0, 0, q.a.sw, q.a.sh).data.buffer, px = get(q.base), mask = get(q.mask);
+      lama.postMessage({ px, mask, w: q.a.sw, h: q.a.sh }, [px, mask]);
+    });
+  }
+
   // 作る所ごとの違い。conf：設定、notReady：足りない設定（あれば理由）、out：絵がこのパソコンの外に出るか、make：作る
   const GEN_BY = {
     google: {
@@ -809,7 +833,13 @@
       name: '自分のパソコン（ComfyUI）', mark: 'Qwen-Image-Edit', scale: qwScale, conf: qwConf, notReady: qwNotReady, settings: (why) => qwSettings(why), out: (c) => !isLocal(c.url), limit: (c) => clamp(+c.timeout || 600, 30, 3600),
       title: 'ComfyUI（Qwen-Image-Edit）で作ります', about: (c) => (isLocal(c.url) ? 'このパソコンの中で作ります。絵は外に出ません。' : `送り先：${hostOf(c.url)}（このパソコンの外です）`), busy: 'はじめの 1 回は、モデルの読み込みに数分かかることがあります', stopped: '中止しました',
       make: (q, c, words, size, signal) => qwCall(q, c, words, signal), errText: qwErrText,
-      note: '自分のパソコンで動いている ComfyUI で作ります。料金はかからず、絵は外に出ません（設定で、ほかのパソコンの URL を入れたときは、そこに送ります）。選んだ所の外は、変わりません。',
+      keepIn: true, note: '自分のパソコンで動いている ComfyUI で作ります。料金はかからず、絵は外に出ません（設定で、ほかのパソコンの URL を入れたときは、そこに送ります）。選んだ所の外は、変わりません。',
+    },
+    local: {
+      name: 'このブラウザの中（消すだけ）', mark: 'LaMa', area: lamaArea, eraseOnly: true, conf: () => ({}), notReady: () => '', settings: null, out: () => false, limit: () => 900,
+      title: '選んだ所の物を消します', about: () => 'このブラウザの中で作ります。絵は、どこにも送りません。料金もかかりません。', busy: '準備しています', stopped: '中止しました',
+      make: (q, c, words, size, signal, say) => lamaCall(q, signal, say), errText: (e) => (e && e.message) || String(e),
+      note: '選んだ所にある物を消して、周りになじませます（新しい物は描けません）。絵はどこにも送らず、料金もかかりません。はじめの 1 回は、約 37MB の AI モデルを読み込みます。広い範囲ほど、ぼけやすくなります。離れた所は、分けて消すときれいです。同じ範囲なら、何度作っても同じ絵になります。',
     },
   };
   const genBy = () => GEN_BY[gen.by] || GEN_BY.google;
@@ -837,8 +867,8 @@
     if (!roomForLayer()) return;
     const by = genBy(), c = by.conf(), why = by.notReady(c);
     if (why) { by.settings(why); return; }
-    if (Math.max(W / H, H / W) > 8) { toast('細長すぎる絵（8:1 より長い）では、使えません'); return; }
-    const q = genInput(), S = sel, size = genOutSize(q.a), words = gen.prompt.trim();
+    if (!by.eraseOnly && Math.max(W / H, H / W) > 8) { toast('細長すぎる絵（8:1 より長い）では、使えません'); return; }
+    const q = genInput(), S = sel, size = genOutSize(q.a), words = by.eraseOnly ? '' : gen.prompt.trim();
     if (!q.any) { toast('選んだ範囲が小さすぎます。もう少し広く囲んでください'); return; }
     // 送る絵を、そのまま見せる（変わる所に、色を付ける）
     const p = $('genPic'), pg = p.getContext('2d'), t = mk(q.a.sw, q.a.sh), tg = t.getContext('2d');
@@ -853,13 +883,13 @@
     $('genNo').onclick = () => d.close(); d.onclose = () => { if (genStop) genStop.abort(); };
     $('genGo').onclick = async () => {
       if (genStop) return;
-      const ctl = genStop = new AbortController(), t0 = Date.now(), limit = by.limit(c); let late = false;
-      const show = () => ui('busy', `作っています… ${Math.round((Date.now() - t0) / 1000)} 秒（${by.busy}）`);
+      const ctl = genStop = new AbortController(), t0 = Date.now(), limit = by.limit(c); let late = false, step = by.busy;
+      const show = () => ui('busy', `作っています… ${Math.round((Date.now() - t0) / 1000)} 秒（${step}）`);
       show(); const tick = setInterval(show, 500), tm = setTimeout(() => { late = true; ctl.abort(); }, limit * 1000);
       try {
-        const img = await by.make(q, c, words, size, ctl.signal);
+        const img = await by.make(q, c, words, size, ctl.signal, (t) => { step = t; });
         if (ctl.signal.aborted) return; // 中止と行きちがいに届いた絵は、使わない
-        genPut(img, q.a, S, words, by.mark); d.close();
+        genPut(img, q.a, S, words, by); d.close();
       } catch (e) {
         if (!d.open) toast(by.stopped, 5000);
         else ui('error', late ? `${limit} 秒待っても終わらないので、やめました` : by.errText(e));
@@ -868,13 +898,13 @@
     d.showModal(); $('genGo').focus();
     if (!by.out(c)) $('genGo').click(); // 絵が外に出ないときは、確かめずに、すぐ作り始める
   }
-  function genPut(img, a, S, words, mark) {
-    const off = Math.abs((img.width / img.height) / (a.w / a.h) - 1) > 0.03, old = genAgain(), cut = genCut(img, a, S, gen.soft);
+  function genPut(img, a, S, words, by) {
+    const off = Math.abs((img.width / img.height) / (a.w / a.h) - 1) > 0.03, old = genAgain(), cut = genCut(img, a, S, by.eraseOnly ? 0 : gen.soft); // 「消すだけ」は、境目の色を合わせてあるので、ぼかさない
     if (img.close) img.close();
     record(stPart());
     for (const L of old) L.visible = false;
     if (old.length) active = old[old.length - 1]; else { genGroup = { sel: S, list: [] }; active = layers[layers.length - 1]; } // 見えている絵から作ったので、いちばん手前に置く
-    const L = newLayer(nextName('生成') + (words ? `：${words.slice(0, 12)}` : '：消去'), cut); L.gen = [mark];
+    const L = newLayer(nextName('生成') + (words ? `：${words.slice(0, 12)}` : '：消去'), cut); L.gen = [by.mark];
     insertLayer(L); genGroup.list = [...old, L]; refresh();
     toast(off ? '返ってきた絵の縦横の比率が違ったので、少しずれているかもしれません' : old.length ? `別の案を足しました（${old.length + 1} 案め）` : '新しいレイヤーに入れました', 5000);
   }
@@ -890,13 +920,13 @@
   function genPanel() {
     const t = el('textarea', { id: 'genText', rows: 3, value: gen.prompt, placeholder: '例：窓の外に、夕焼けの街\n（空欄なら、消して周りになじませます）', ariaLabel: '作りたい物の指示', oninput: () => { gen.prompt = t.value; } });
     const s = el('select', { id: 'genSize', onchange: () => { gen.size = s.value; keepGen(); } }, [['auto', '自動'], ['1K', '1K（約 0.03 ドル）'], ['2K', '2K（約 0.05 ドル）']].map(([v, n]) => el('option', { value: v, textContent: n }))); s.value = gen.size;
-    const w = el('select', { id: 'genWho', onchange: () => { gen.by = w.value; keepGen(); options(); } }, Object.entries(GEN_BY).map(([v, o]) => el('option', { value: v, textContent: o.name }))), google = genBy() === GEN_BY.google; w.value = google ? 'google' : 'comfy';
-    return [el('p', { id: 'genInfo', className: 'note' }), el('label', { className: 'row' }, '作る所', w), t, google ? null : check('囲んだ所の、元の絵を元にする（色や形だけを変えたいとき。指示が要ります）', gen, 'keepIn'),
-      slider('境目ぼかし', gen, 'soft', 0, 30, ' px', keepGen), google ? el('label', { className: 'row' }, '細かさ', s) : null,
-      el('div', { className: 'row' }, el('button', { id: 'genMake', className: 'btn primary', onclick: genRun }), btn('設定…', () => genBy().settings())),
+    const by = genBy(), w = el('select', { id: 'genWho', onchange: () => { gen.by = w.value; keepGen(); options(); } }, Object.entries(GEN_BY).map(([v, o]) => el('option', { value: v, textContent: o.name }))); w.value = GEN_BY[gen.by] ? gen.by : 'google';
+    return [el('p', { id: 'genInfo', className: 'note' }), el('label', { className: 'row' }, '作る所', w), by.eraseOnly ? null : t, by.keepIn ? check('囲んだ所の、元の絵を元にする（色や形だけを変えたいとき。指示が要ります）', gen, 'keepIn') : null,
+      by.eraseOnly ? null : slider('境目ぼかし', gen, 'soft', 0, 30, ' px', keepGen), by === GEN_BY.google ? el('label', { className: 'row' }, '細かさ', s) : null,
+      el('div', { className: 'row' }, el('button', { id: 'genMake', className: 'btn primary', onclick: genRun }), by.settings ? btn('設定…', () => genBy().settings()) : ''),
       el('div', { className: 'row', id: 'genNav' }, btn('前の案', () => genSwitch(-1)), el('span', { id: 'genN' }), btn('次の案', () => genSwitch(1))),
       note('消したい物は、輪郭より少し広めに囲むと、きれいに消えやすくなります。'),
-      note(genBy().note)].filter(Boolean);
+      note(by.note)].filter(Boolean);
   }
   function genSettings() {
     if ($('genSet').open) return;

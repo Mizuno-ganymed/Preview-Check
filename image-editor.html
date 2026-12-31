@@ -8,7 +8,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- 画像編集：1 枚の絵を直す（ブラシ・消しゴム・コピースタンプ・選択範囲・移動と変形・色の補正・生成塗りつぶし・切り出し・解像度変更・レイヤー・ガイド線）。
      MotionCheck Video の中（iframe）で開くと、いまのフレームを受け取り、直した絵をタイムラインに静止画として戻せる。単独でも使える。
-     絵を外に送るのは、「生成塗りつぶし」で作ったときだけ（Google の Gemini API か、設定した ComfyUI の URL へ。このパソコンの ComfyUI なら、外には出ない）。処理は image-editor.js、構図ガイドの描画は本体と同じ guides.js -->
+     絵を外に送るのは、「生成塗りつぶし」で作ったときだけ（Google の Gemini API か、設定した ComfyUI の URL へ。このパソコンの ComfyUI と「このブラウザの中」なら、外には出ない）。処理は image-editor.js、構図ガイドの描画は本体と同じ guides.js -->
 <style>
 /* 色とボタンは、本体の style.css に合わせる */
 :root{--bg:#15171c;--panel:#1d2027;--panel-2:#252932;--line:#333845;--text:#e6e8ee;--muted:#8c93a3;--accent:#4f8cff;--accent-2:#3a6fd8;--lit-y:#5a4710;--lit-y-edge:#e6b422;--danger:#ff5d5d;--warn:#f0a92c;color-scheme:dark}
@@ -134,7 +134,7 @@ textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:var(--
 <dialog id="genDlg" class="wide">
   <h1 id="genTitle"></h1>
   <canvas id="genPic"></canvas>
-  <p class="note">色の付いた所だけが、変わります（色は、送る絵には付きません）。</p>
+  <p class="note">色の付いた所だけが、変わります（色は、場所を見せるためのもので、絵には付きません）。</p>
   <p id="genWords"></p><p class="note" id="genCost"></p><p class="note" id="genMsg" role="status"></p>
   <div class="row"><button class="btn" id="genNo">やめる</button><button class="btn primary" id="genGo">送って作る</button></div>
 </dialog>
