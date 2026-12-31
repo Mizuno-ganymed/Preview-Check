@@ -5039,8 +5039,8 @@
    */
   const DIAG = /[?&]diag\b/.test(location.search);
   const APP_NAME = 'MotionCheck Video';
-  const BUILD = '1211w'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
-  const BUILD_DATE = '2026-12-30 22:15:03'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
+  const BUILD = '1211x'; // どの版を開いているかを見分けるための番号（環境設定の「このツールについて」にも出す）
+  const BUILD_DATE = '2026-12-31 09:00:44'; // 作った日時（日本時間）。BUILD を上げるときに、一緒に直す
   { const b = document.getElementById('buildId'); if (b) b.textContent = BUILD; }
   // 公開用と開発用のサイト：同じファイルを 2 つのサイトに出している（main → 開発用、release → 公開用。README の「公開」）。
   // 開発用のサイトで開いているときだけ、上のバーに「開発版」の目印を出す（版ごとの確認用のアドレス 〜-preview-check.… も開発用として扱う）
@@ -5431,7 +5431,7 @@
   document.addEventListener('paste', (e) => {
     const t = e.target, tag = ((t && t.tagName) || '').toLowerCase();
     if (tag === 'textarea' || tag === 'select' || (tag === 'input' && !['button', 'checkbox', 'radio', 'range', 'color', 'file'].includes(t.type)) || (t && t.isContentEditable)) return;
-    if (document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden || !$('#pmOverlay').hidden) return;
+    if (document.querySelector('dialog[open]') || overlayOpen()) return;
     const cd = e.clipboardData;
     if (!cd) return;
     const imgs = [];
@@ -10754,6 +10754,46 @@
     stage.focus && document.activeElement && document.activeElement.blur && document.activeElement.blur();
   }
   // ====================================================================
+  // 画像編集（image-editor.html を画面いっぱいに重ねて開く。1211x から）
+  //   いまのフレームを渡し、直した絵は placeReference で、同じ位置に静止画として戻ってくる（memo は「画像編集」で始まる。
+  //   もう一度開いて置くと、前に置いた静止画と入れ替わる）。元の映像は変えない
+  // ====================================================================
+  let ieFrame = null;
+  function openImageEditor() {
+    if (blockedWhileRec()) return;
+    stop();
+    const r = renderFrame($('#frameWhat').value === 'screen' ? 'all' : $('#frameWhat').value);
+    if (r.error) { showMessage(r.error); return; }
+    const T = snapOut(refStartTime());
+    const info = { time: T, timeText: `${Math.round(T * settings.fps) + 1} フレーム目・${fmt(T)}`, fps: settings.fps, label: r.label, stamp: frameStamp() };
+    const ov = $('#ieOverlay');
+    ov.hidden = false;
+    const send = () => {
+      try { ieFrame.contentWindow.ImageEditor.open(r.canvas, info); } catch (e) {
+        console.error(e);
+        closeImageEditor();
+        ieFrame.remove(); ieFrame = null; // もう一度押したときに、開き直せるように
+        showMessage(location.protocol === 'file:' ? '画像編集は、index.html をファイルとして直接開いているときは使えません。公開サイトで開いてください。'
+          : '画像編集を開けませんでした。もう一度押しても開けないときは、ページを読み込み直してください。');
+      }
+    };
+    if (!ieFrame) {
+      ieFrame = el('iframe', { src: 'image-editor.html', title: '画像編集' });
+      ov.append(ieFrame);
+      ieFrame.addEventListener('load', send, { once: true }); // 読み込みが終わった時点で、中の ImageEditor はできている
+    } else send();
+    if (!ieFrame) return;
+    ieFrame.focus();
+  }
+  function closeImageEditor() {
+    $('#ieOverlay').hidden = true;
+    stage.focus && document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  }
+  // 直した絵を、まだタイムラインに置いていないか（ページを閉じる前に確かめる）
+  const imageEditorPending = () => { try { return !$('#ieOverlay').hidden && !!ieFrame && ieFrame.contentWindow.ImageEditor.pending(); } catch { return false; } };
+  // 画面いっぱいに重ねて開いているもの（レイアウトカメラ・画像編集・字幕エディタ・人物マスク）があるか。あるときは、本体のキーの操作と貼り付けを止める
+  const overlayOpen = () => ['#lcOverlay', '#ieOverlay', '#subOverlay', '#pmOverlay'].some((q) => !$(q).hidden);
+  // ====================================================================
   // 字幕エディタ（subtitle.html を画面いっぱいに重ねて開く）
   //   選んでいるクリップ、または いまの編集結果（いったん書き出して）を渡す。
   //   字幕入りの動画は addSubtitledVideo でクリップとして戻ってくる
@@ -11714,12 +11754,13 @@
   $('#placeRefBtn').addEventListener('click', openPlaceRef);
   $('#refAddBtn').addEventListener('click', openPlaceRef); // 再生ボタンの並び（先頭へボタンの左隣）
   $('#layoutCamBtn').addEventListener('click', openLayoutCamera);
+  $('#imageEditBtn').addEventListener('click', openImageEditor);
   $('#subtitleBtn').addEventListener('click', openSubtitleEditor);
   // 「先に、プロジェクトを保存する」は、このブラウザに覚えておく
   try { $('#subSaveFirst').checked = localStorage.getItem(SUB_SAVE_KEY) === '1'; } catch { /* 覚えられない環境 */ }
   $('#subSaveFirst').addEventListener('change', (e) => { try { localStorage.setItem(SUB_SAVE_KEY, e.target.checked ? '1' : '0'); } catch { /* */ } });
   // claude.ai のページ（アーティファクト）では AI モデルのファイルを置けないので使わない
-  if (hosted) { $('#layoutCamBtn').hidden = true; $('#layoutCamNote').hidden = false; $('#subtitleBtn').hidden = true; $('#subtitleNote').hidden = false; }
+  if (hosted) { $('#layoutCamBtn').hidden = true; $('#imageEditBtn').hidden = true; $('#layoutCamNote').hidden = false; $('#subtitleBtn').hidden = true; $('#subtitleNote').hidden = false; }
   $('#seqDirInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; e.target.blur(); });
 
   /*
@@ -14479,12 +14520,12 @@
       const save = e.code === 'KeyS', open = e.code === 'KeyO' && !e.shiftKey;
       if (!save && !open) return;
       e.preventDefault();
-      if (e.repeat || document.querySelector('dialog[open]') || !$('#lcOverlay').hidden || !$('#subOverlay').hidden || !$('#pmOverlay').hidden) return;
+      if (e.repeat || document.querySelector('dialog[open]') || overlayOpen()) return;
       if (save) saveProject(e.shiftKey); else openProjectPick();
     });
     // 保存したプロジェクトに、まだ保存していない変更があるとき：ページを閉じる前に確かめる
     window.addEventListener('beforeunload', (e) => {
-      if (!project.name || !project.dirty || !anyMedia()) return;
+      if (!imageEditorPending() && (!project.name || !project.dirty || !anyMedia())) return;
       e.preventDefault();
       e.returnValue = '';
     });
@@ -15647,7 +15688,7 @@
     const tag = (e.target.tagName || '').toLowerCase();
     if ((tag === 'input' && ['text', 'number', 'search', 'email', 'url', 'password', 'tel'].includes(e.target.type)) || tag === 'textarea' || tag === 'select') return;
     if (document.querySelector('dialog[open]')) return; // ダイアログ表示中はショートカットを止める
-    if (!$('#lcOverlay').hidden || !$('#subOverlay').hidden || !$('#pmOverlay').hidden) return; // レイアウトカメラ・字幕エディタを開いている間も
+    if (overlayOpen()) return; // レイアウトカメラ・画像編集・字幕エディタなどを開いている間も
     // 文字キーは物理キー（e.code）で判定する。日本語入力がオンでも、
     // Shift なし（小文字）でそのまま反応するように。
     let k = e.code === 'Slash' && e.shiftKey ? '?' : (CODE_KEYS[e.code] || e.key); // ? は日本語入力オンでも反応させる
@@ -15782,7 +15823,7 @@
   window.addEventListener('resize', () => renderProgramTimeline());
 
   // テスト・デバッグ用
-  window.ClipJoiner = { setTail: (pick) => { tail = pick && pick.size ? { pick } : null; markTail(); }, undoStep: undo, redoStep: redo, setSourcesAudio, clickSource, duplicateAclip, get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, remakeNest, groupClips, ungroupClip, renameNest, cropClip, cropAclip, buildTrackPieces, srcFrameAt, cloneClip, layTrack, trackItems, projectDoc, inGroups, isComp, compOpen, sepLoad, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
+  window.ClipJoiner = { setTail: (pick) => { tail = pick && pick.size ? { pick } : null; markTail(); }, undoStep: undo, redoStep: redo, setSourcesAudio, clickSource, duplicateAclip, get workArea() { return workArea; }, set workArea(v) { workArea = v; workChanged(); }, playRange, cmdWork, buildFfmpeg, cmdMark, pickedClip, unpickClip, markFrame, clipPieces, get tlMarks() { return tlMarks; }, finishPath, pathSegs, boardCuts, boardFileName, openBoardDialog, saveBoard, project, unusedSources, removeUnusedSources, removeTail, slideTail, selectTail, clearTail, tailInfo, opAt, fadeOp, addOpKey, nestMake, nestOf, updateNest, nestCheckNewer, remakeNest, groupClips, ungroupClip, renameNest, cropClip, cropAclip, buildTrackPieces, srcFrameAt, cloneClip, layTrack, trackItems, projectDoc, inGroups, isComp, compOpen, sepLoad, srcTags, addTags, removeTag, srcFilter, clearSrcFilter, visibleSources, pickedSources, setSrcWide, placeInk, placeSounds, holdAround, setMovAlpha, volAt, addVolKey, deleteVolKey, clearVolKeys, fadeVol, anno, openPersonMask, closePersonMask, usePersonMask, shownTime, setLoop, get loop() { return loopOn; }, setCacheMode, pcache, cacheSig, buildCache, dropCache, mem, memStore, setMemShow, setOvPos, releaseCaches, bg, detectAudio, scrubBitmap, get clips() { return clips; }, get bin() { return bin; }, get activeTid() { return activeTid; }, get aclips() { return aclips; }, sepClip, unsepGroup, splitAclip, removeAclip, addVideoTrack, removeVideoTrack, addAudioTrack, removeAudioTrack, get atracks() { return atracks; }, moveAclip, selectAclip, sepMedia, sepOpt, sepLive, sepMixInto, sepInOutput, cmdCut, programJob, placeSource, removeSource, addSourceFrom, addStills, STILL_SEC, STILL_MANY, cmdAddGap, GAP_SEC, slideClip, addPastedImages, pastedFiles, buildOtio, openOtioDialog, saveOtio, otioToDoc, autoPlaceOn, sourceUses, seekSource, loadProject, get pieces() { buildPieces(); return pieces; }, get totalDur() { buildPieces(); return totalDur; }, state, settings, guides, addFiles, buildFfmpeg, setMode, play, stop, seekProgram, addKey, selectClip, refreshAll, commit, clipSegments, setSegSpeed, tfAt, setTfTool, moveClip, tracks, get stackOrder() { return stackOrder; }, placeReference, renderFrame, clipOutDuration, refDefaultDuration, saveBlobAs, closeLayoutCamera, openLayoutCamera, closeImageEditor, openImageEditor, openSubtitleEditor, closeSubtitleEditor, addSubtitledVideo, chooseSaveTarget, saveToTarget, explainDesktopError, currentFrameText, tfGizmoGeom, tfGizmoHit, tfTool, cmdKey, cmdAddTfKey, SPEED_KEYS, setFitView, applyUiMode, setSingleAudio, get singleAudio() { return singleAudio; }, srcBounds, nearestBound, clipOutFrames, cmdSetIn, cmdSetOut, cmdAddKey, setActiveTrack, setMaskTool, playEnd, buildFfmpegFull, splitFilterLines, get lastFf() { return lastFf; }, batScript: () => batScript(), shScript: () => shScript(), pickMime, sniffCodecs, qtNote, splitPlan, cmdSplit, duplicateClip, toggleReverse, srcTimeInPiece, revSource, get texts() { return texts; }, textTool, addText, removeText, selectText, setTextTool, drawTexts, textLayout, textTime, voice, voiceStart, voiceFinish, voiceStop, programJob, textsAsCues, receiveSubtitles, get subCtx() { return subCtx; }, get say() { return { opt: sayOpt, bufs: sayBufs, live: sayLive, count: sayCount(), inOutput: sayInOutput(), duckK: sayDuckK }; }, sayPut, sayMixInto, sayPreview, sayRemove, sayTick, get tlActs() { return tlActsId; }, openTlActs, closeTlActs, saveMemImage, openSavedFolder, copyImgDirPath, setTlZoom, tlZoomMax, get tlZoom() { return tlZoom.z; }, setMc3dLink, mc3dLinkFrame, get mc3dLink() { return mc3dLink; }, setImgDirPath, cleanDirPath, get imgDirPath() { return imgDirPath; }, get lastPngSave() { return lastPngSave; }, project, saveProject, openProjectFile, openProjectPick, projectDoc, get opening() { return opening; }, get undoDepth() { return undoStack.length; }, dropBetween, dropFeed, dropNote, dropDetail, DROP_OK, STALL_MS, get drop() { return { frames: drop.frames, stalls: drop.stalls, maxStall: drop.maxStall, fed: drop.fed, events: drop.events, at: drop.at.map((a) => ({ ...a, who: a.who ? a.who.map((w) => ({ ...w })) : undefined })), mode: drop.mode, total: { ...dropTotal } }; } };
 
   // 対応していないブラウザには、使えない機能があることを最初に知らせる（閉じたら次からは出さない）
   (function checkBrowser() {
